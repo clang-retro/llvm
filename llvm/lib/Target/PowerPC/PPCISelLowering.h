@@ -363,6 +363,12 @@ namespace llvm {
     TargetLowering::AtomicExpansionKind
     shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const override;
 
+    TargetLoweringBase::AtomicExpansionKind
+    shouldExpandAtomicLoadInIR(const LoadInst *LI) const override;
+
+    TargetLoweringBase::AtomicExpansionKind
+    shouldExpandAtomicStoreInIR(const StoreInst *SI) const override;
+
     TargetLowering::AtomicExpansionKind
     shouldExpandAtomicCmpXchgInIR(const AtomicCmpXchgInst *AI) const override;
 
