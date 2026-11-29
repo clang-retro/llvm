@@ -56,6 +56,7 @@ add_clang_library(clangDriver
   ToolChains/Arch/VE.cpp
   ToolChains/Arch/X86.cpp
   ToolChains/AIX.cpp
+  ToolChains/AIXPS2.cpp
   ToolChains/AmigaOS.cpp
   ToolChains/AtariTOS.cpp
   ToolChains/AMDGPU.cpp

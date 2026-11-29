@@ -56,6 +56,8 @@ TRIPLE_OS_ALIAS(Win32, "win32")
 TRIPLE_OS(ZOS, "zos", "OS390")
 TRIPLE_OS(Haiku, "haiku", "Haiku")
 TRIPLE_OS(RTEMS, "rtems", "RTEMS")
+// "aixps2" before "aix": the names are matched as prefixes, in order.
+TRIPLE_OS(AIXPS2, "aixps2", "Generic")
 TRIPLE_OS(AIX, "aix", "AIX")
 TRIPLE_OS(CUDA, "cuda", "Generic")
 TRIPLE_OS(NVCL, "nvcl", "Generic")

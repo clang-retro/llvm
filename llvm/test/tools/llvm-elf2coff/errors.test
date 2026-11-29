@@ -1,0 +1,46 @@
+## The text must leave room for the headers in its first page.
+# RUN: yaml2obj %s -DTEXT=0x1040 -DENTRY=0x1040 -o %t1.elf
+# RUN: not llvm-elf2coff %t1.elf -o %t1.coff 2>&1 | FileCheck %s --check-prefix=TEXT
+# TEXT: error: the text starts at 1040; it must start at least 168 bytes past a page boundary, to leave room for the headers in the first page of the file
+
+## The data must sit at its file offset modulo 4K.
+# RUN: yaml2obj %s -DDATA=0x400100 -o %t2.elf
+# RUN: not llvm-elf2coff %t2.elf -o %t2.coff 2>&1 | FileCheck %s --check-prefix=DATA
+# DATA: error: the data starts at 400100 but its offset in the file is D8; the two must be the same modulo 4K (link it at 0x400000 plus the text's end modulo 4K)
+
+## The entry point must be in the text.
+# RUN: yaml2obj %s -DENTRY=0x400000 -o %t3.elf
+# RUN: not llvm-elf2coff %t3.elf -o %t3.coff 2>&1 | FileCheck %s --check-prefix=ENTRY
+# ENTRY: error: the entry point isn't in the text
+
+## Not an executable, and not for the i386.
+# RUN: yaml2obj %s -DKIND=ET_REL -o %t4.o
+# RUN: not llvm-elf2coff %t4.o -o %t4.coff 2>&1 | FileCheck %s --check-prefix=REL
+# REL: error: {{.*}}: not a static executable
+# RUN: yaml2obj %s -DMACHINE=EM_68K -o %t5.elf
+# RUN: not llvm-elf2coff %t5.elf -o %t5.coff 2>&1 | FileCheck %s --check-prefix=MACHINE
+# MACHINE: error: {{.*}}: not an i386 ELF file
+
+## An unknown magic.
+# RUN: yaml2obj %s -o %t6.elf
+# RUN: not llvm-elf2coff %t6.elf -o %t6.coff --magic=xenix 2>&1 | FileCheck %s --check-prefix=MAGIC
+# MAGIC: error: unknown magic 'xenix'
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    [[KIND=ET_EXEC]]
+  Machine: [[MACHINE=EM_386]]
+  Entry:   [[ENTRY=0x10d0]]
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address: [[TEXT=0x10d0]]
+    Content: B8D8004000C39090
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: [[DATA=0x4000d8]]
+    Content: '2A000000'

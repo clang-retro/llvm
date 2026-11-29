@@ -996,6 +996,37 @@ public:
   }
 };
 
+// IBM AIX PS/2 (1.1 to 1.3) on 32-bit x86: a System V Release 3 kernel
+// (from Locus) with BSD additions, and COFF programs.
+template <typename Target>
+class LLVM_LIBRARY_VISIBILITY AIXPS2TargetInfo : public OSTargetInfo<Target> {
+protected:
+  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
+                    MacroBuilder &Builder) const override {
+    // What IBM's cc defined (from /etc/cc.cfg): _AIX, AIX, ps2, i386,
+    // _I386 and _U386. AIX and ps2 are in the user's namespace, so only
+    // outside strict modes, as with unix and i386.
+    DefineStd(Builder, "unix", Opts);
+    // The object files are ELF; only the linked program is COFF.
+    Builder.defineMacro("__ELF__");
+    Builder.defineMacro("_AIX");
+    Builder.defineMacro("_I386");
+    Builder.defineMacro("_U386");
+    Builder.defineMacro("__AIXPS2__");
+    if (Opts.GNUMode) {
+      Builder.defineMacro("AIX");
+      Builder.defineMacro("ps2");
+    }
+  }
+
+public:
+  AIXPS2TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : OSTargetInfo<Target>(Triple, Opts) {
+    // <stddef.h> on AIX PS/2: wchar_t is unsigned long.
+    this->WCharType = TargetInfo::UnsignedLong;
+  }
+};
+
 // 32-bit OS/2 (2.0 and later, LX executables)
 template <typename Target>
 class LLVM_LIBRARY_VISIBILITY OS2TargetInfo : public OSTargetInfo<Target> {

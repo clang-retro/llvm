@@ -367,7 +367,8 @@ public:
     CPM,          // CP/M: CP/M-86 on i8086 (CMD programs), CP/M-80 on z80
                   // and i8080 (COM programs)
     SCO,          // SCO UnixWare and OpenServer on 32-bit x86 (SVR4 ELF)
-    LastOSType = SCO
+    AIXPS2,       // IBM AIX PS/2 1.x on 32-bit x86 (SVR3 COFF programs)
+    LastOSType = AIXPS2
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -794,6 +795,10 @@ public:
 
   /// SCO UnixWare (2 and later) and OpenServer (5 and later) on 32-bit x86.
   bool isOSSCO() const { return getOS() == Triple::SCO; }
+
+  /// IBM AIX PS/2 (1.1 to 1.3) on 32-bit x86. Not AIX in the isOSAIX()
+  /// sense: none of the RS/6000 AIX ABI (XCOFF, TOC) applies.
+  bool isOSAIXPS2() const { return getOS() == Triple::AIXPS2; }
 
   /// OS/2: 16-bit OS/2 1.x (i8086, NE executables) or 32-bit OS/2 2.0 and
   /// later (i386, LX executables).

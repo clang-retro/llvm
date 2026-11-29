@@ -9,6 +9,19 @@ becomes one hunk, and each 32-bit absolute relocation becomes a
 `HUNK_RELOC32` entry. The program starts at the first byte of the first
 hunk. clang's `m68k-amigaos` driver runs it after linking.
 
+## llvm-elf2coff
+
+Turns a static i386 ELF executable into a demand-paged (`ZMAGIC`) System
+V Release 3 COFF executable, with the `.text`, `.data` and `.bss`
+sections and, with `--symbols`, a COFF symbol table. `--magic=aixps2`
+gives the IBM AIX PS/2 magic (0x175), and the default, `--magic=i386`,
+the System V one (0x14c). The sections keep the addresses they were
+linked at: the kernel pages each in from its file offset, so the text has
+to start past the headers in a page (0xd0 bytes in, or more) and the data
+at an address that matches its offset in the file modulo 4K. clang's
+`i386-ibm-aixps2` driver runs it after linking, with a linker script that
+puts them there.
+
 ## llvm-elf2tos
 
 Turns an m68k ELF executable, linked with `--emit-relocs`, into an Atari

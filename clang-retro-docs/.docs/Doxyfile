@@ -15,6 +15,7 @@ INPUT                  = clang/lib/Driver/ToolChains/MSDOS.h \
                          clang/lib/Driver/ToolChains/MacOSClassic.cpp \
                          llvm/tools/llvm-elf2hunk \
                          llvm/tools/llvm-elf2tos \
+                         llvm/tools/llvm-elf2coff \
                          llvm/lib/MC/OMFObjectWriter.cpp \
                          llvm/lib/MC/MCOMFStreamer.cpp \
                          llvm/include/llvm/MC/MCOMFObjectWriter.h \

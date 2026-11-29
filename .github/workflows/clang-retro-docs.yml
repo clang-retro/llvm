@@ -9,9 +9,9 @@ name: Docs
 on:
   push:
     branches: [main]
-    paths: ['clang-retro-docs/**', 'llvm/include/llvm/MC/*OMF*', 'llvm/lib/MC/*OMF*', 'llvm/tools/llvm-elf2tos/**', 'llvm/tools/llvm-elf2hunk/**', 'clang/lib/Driver/ToolChains/**', '.github/workflows/clang-retro-docs.yml']
+    paths: ['clang-retro-docs/**', 'llvm/include/llvm/MC/*OMF*', 'llvm/lib/MC/*OMF*', 'llvm/tools/llvm-elf2tos/**', 'llvm/tools/llvm-elf2coff/**', 'llvm/tools/llvm-elf2hunk/**', 'clang/lib/Driver/ToolChains/**', '.github/workflows/clang-retro-docs.yml']
   pull_request:
-    paths: ['clang-retro-docs/**', 'llvm/include/llvm/MC/*OMF*', 'llvm/lib/MC/*OMF*', 'llvm/tools/llvm-elf2tos/**', 'llvm/tools/llvm-elf2hunk/**', 'clang/lib/Driver/ToolChains/**', '.github/workflows/clang-retro-docs.yml']
+    paths: ['clang-retro-docs/**', 'llvm/include/llvm/MC/*OMF*', 'llvm/lib/MC/*OMF*', 'llvm/tools/llvm-elf2tos/**', 'llvm/tools/llvm-elf2coff/**', 'llvm/tools/llvm-elf2hunk/**', 'clang/lib/Driver/ToolChains/**', '.github/workflows/clang-retro-docs.yml']
   workflow_dispatch:
 
 permissions:
@@ -47,6 +47,7 @@ jobs:
             clang/lib/Driver/ToolChains/MacOSClassic.cpp
             llvm/tools/llvm-elf2hunk
             llvm/tools/llvm-elf2tos
+            llvm/tools/llvm-elf2coff
             llvm/lib/MC/OMFObjectWriter.cpp
             llvm/lib/MC/MCOMFStreamer.cpp
             llvm/include/llvm/MC/MCOMFObjectWriter.h

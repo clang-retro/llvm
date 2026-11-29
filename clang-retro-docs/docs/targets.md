@@ -23,6 +23,7 @@ puts it.
 | Mac OS X 10.0 to 10.5, PowerPC | `powerpc-apple-darwin`, `powerpc-apple-macosx10.X` | Mach-O | `ld64` | Mach-O | [dos-sdk: Mac OS X](https://clang-retro.github.io/dos-sdk/mac/macosx/) |
 | SGI IRIX 5.3 and 6.x, MIPS | `mips-sgi-irix6.5` (o32), `mips64-sgi-irix6.5` with `-mabi=n32` or `-mabi=64` | ELF | lld | ELF program | [picolibc: IRIX](https://clang-retro.github.io/picolibc/irix/) |
 | SCO UnixWare 2 and later, OpenServer 5 and later | `i386-pc-sco` | ELF | lld | static SVR4 ELF program | [sco-sdk](https://github.com/clang-retro/sco-sdk) |
+| IBM AIX PS/2 1.1 to 1.3 | `i386-ibm-aixps2` | ELF | lld with `aixps2.ld`, then `llvm-elf2coff` | static i386 COFF program | [aix-sdk](https://github.com/clang-retro/aix-sdk) |
 
 ## MS-DOS, 16-bit Windows and OS/2 1.x
 
@@ -159,3 +160,24 @@ and `usr/lib`. Programs are static ELF executables linked with lld at
 builtins, and without a build ID, `PT_GNU_RELRO` or `PT_GNU_STACK`. SCO's
 own shared libraries are not used; picolibc's SCO layer makes the system
 calls.
+
+## IBM AIX PS/2
+
+`i386-ibm-aixps2` compiles for IBM AIX PS/2 (1.1 to 1.3, a System V
+Release 3 kernel from Locus with BSD additions) on 32-bit x86. It is not
+AIX in LLVM's sense (`isOSAIX()`): nothing of the RS/6000 AIX ABI
+applies. The default CPU is the i386, or the CPU of the arch name
+(`i486-ibm-aixps2`), with x87 floating point. `wchar_t` is
+`unsigned long`. clang defines `__unix__`, `_AIX`, `_I386`, `_U386` and
+`__AIXPS2__`, and `unix`, `AIX` and `ps2` outside strict ANSI modes, as
+IBM's `cc` did.
+
+The sysroot (by default `i386-ibm-aixps2/` next to `bin/`) has
+`usr/include` and `usr/lib`. Programs are linked with lld into a static
+ELF file, with `crt1.o`, `-lc` and the builtins and the layout of the
+sysroot's `aixps2.ld`, and `llvm-elf2coff` writes the COFF program (magic
+0x175). The text starts at 0x10d0, a page above where AIX PS/2's `ld`
+puts it, and the data at 0x400000 plus the text's end modulo 4K. IBM's
+own (shared) libraries are not used; picolibc's AIX PS/2 layer makes the
+system calls.
+
