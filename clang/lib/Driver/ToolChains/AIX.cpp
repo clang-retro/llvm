@@ -167,6 +167,10 @@ static void constructRetroLinkJob(const Tool &T, Compilation &C,
     std::string Imports = TC.GetFilePath("unix.exp");
     if (TC.getVFS().exists(Imports))
       CmdArgs.push_back(Args.MakeArgString("-bI:" + Imports));
+    // An older SDK sysroot exports errno from the program instead.
+    std::string Exports = TC.GetFilePath("libc.exp");
+    if (TC.getVFS().exists(Exports))
+      CmdArgs.push_back(Args.MakeArgString("-bE:" + Exports));
   }
 
   C.addCommand(std::make_unique<Command>(
