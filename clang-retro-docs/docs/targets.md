@@ -176,8 +176,9 @@ The sysroot (by default `i386-ibm-aixps2/` next to `bin/`) has
 `usr/include` and `usr/lib`. Programs are linked with lld into a static
 ELF file, with `crt1.o`, `-lc` and the builtins and the layout of the
 sysroot's `aixps2.ld`, and `llvm-elf2coff` writes the COFF program (magic
-0x175). The text starts at 0x10d0, a page above where AIX PS/2's `ld`
-puts it, and the data at 0x400000 plus the text's end modulo 4K. IBM's
+0x175). The text starts at 0x100d0, 64K above where AIX PS/2's `ld`
+puts it (Linux, where the programs are tested, maps nothing lower on most
+distributions), and the data at 0x400000 plus the text's end modulo 4K. IBM's
 own (shared) libraries are not used; picolibc's AIX PS/2 layer makes the
 system calls.
 
