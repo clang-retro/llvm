@@ -33,6 +33,17 @@
 // RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=AIX7
 // AIX7: "-L{{.*}}aix_retro_tree/usr/lib/aix7"
+
+// AIX 3's directory has its own C library, built for the POWER.
+// RUN: %clang -### --target=powerpc-ibm-aix3.2 -fuse-ld=lld \
+// RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=AIX3
+// AIX3: "-cc1" {{.*}}"-target-cpu" "rios1"
+// AIX3: "{{.*}}aix_retro_tree/usr/lib/aix3{{/|\\\\}}crt0.o"
+// AIX3-SAME: "-L{{.*}}aix_retro_tree/usr/lib/aix3"
+// AIX3-SAME: "-lc" "-laix"
+// AIX3-SAME: "{{.*}}aix_retro_tree/usr/lib/aix3{{/|\\\\}}libclang_rt.builtins.a"
+// AIX3-SAME: "-bI:{{.*}}aix_retro_tree/usr/lib/aix3{{/|\\\\}}unix.exp"
 // AIX7: "-bI:{{.*}}aix_retro_tree/usr/lib/aix7{{/|\\\\}}unix.exp"
 
 // RUN: %clang -### --target=powerpc-ibm-aix4.3 -fuse-ld=lld -nostdlib \

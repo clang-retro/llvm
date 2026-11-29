@@ -153,11 +153,12 @@ static void constructRetroLinkJob(const Tool &T, Compilation &C,
     // release's directory (see the toolchain's constructor).
     if (TC.getVFS().exists(TC.GetFilePath("libaix.a")))
       CmdArgs.push_back("-laix");
-    // The builtins from the resource directory, or else from the sysroot,
-    // where the clang-retro package puts them.
-    std::string RT = TC.getCompilerRT(Args, "builtins");
+    // The builtins from the sysroot, where the clang-retro package puts them
+    // (AIX 3's, for the POWER, in its release directory), or else from the
+    // resource directory.
+    std::string RT = TC.GetFilePath("libclang_rt.builtins.a");
     if (!TC.getVFS().exists(RT))
-      RT = TC.GetFilePath("libclang_rt.builtins.a");
+      RT = TC.getCompilerRT(Args, "builtins");
     if (TC.getVFS().exists(RT))
       CmdArgs.push_back(Args.MakeArgString(RT));
   }
@@ -444,12 +445,15 @@ AIX::AIX(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
   // The kernel exports some calls under names that changed between AIX
   // releases (getpid is _getpid from 5.1, open is kopen in 7), so the SDK
   // has an import list and a small library for each group of releases,
-  // ahead of the rest of usr/lib. A triple without a version is a current
-  // AIX.
+  // ahead of the rest of usr/lib. AIX 3's directory also has the C library
+  // and the rest built for the POWER, which lacks some PowerPC instructions.
+  // A triple without a version is a current AIX.
   if (Retro) {
     unsigned Major = Triple.getOSMajorVersion();
-    const char *Release =
-        Major == 0 || Major >= 6 ? "aix7" : Major == 5 ? "aix5" : "aix4";
+    const char *Release = Major == 0 || Major >= 6 ? "aix7"
+                          : Major == 5             ? "aix5"
+                          : Major == 4             ? "aix4"
+                                                   : "aix3";
     getLibraryPaths().push_back(SysRoot + "/usr/lib/" + Release);
     getFilePaths().push_back(SysRoot + "/usr/lib/" + Release);
   }
