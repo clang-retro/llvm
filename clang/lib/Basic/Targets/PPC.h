@@ -112,6 +112,7 @@ public:
               .Case("440", ArchDefineName)
               .Case("450", ArchDefineName | ArchDefine440)
               .Case("601", ArchDefineName)
+              .Case("rios1", ArchDefineName)
               .Case("602", ArchDefineName | ArchDefinePpcgr)
               .Case("603", ArchDefineName | ArchDefinePpcgr)
               .Case("603e", ArchDefineName | ArchDefine603 | ArchDefinePpcgr)

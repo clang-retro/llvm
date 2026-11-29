@@ -44,6 +44,11 @@
 // NOSTDLIB-NOT: "-bI:
 
 // The default processor follows the AIX release.
+// RUN: %clang -### -c --target=powerpc-ibm-aix3.2 %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=RIOS1
+// RIOS1: "-target-cpu" "rios1"
+// RUN: %clang -### -c --target=powerpc-ibm-aix -mcpu=power %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=RIOS1
 // RUN: %clang -### -c --target=powerpc-ibm-aix6.1 %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=PWR4
 // PWR4: "-target-cpu" "pwr4"

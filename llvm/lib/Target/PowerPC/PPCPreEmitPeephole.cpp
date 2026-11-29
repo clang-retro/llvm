@@ -397,7 +397,89 @@ static bool hasPCRelativeForm(MachineInstr &Use) {
       return !InstrsToErase.empty();
     }
 
+    // The POWER architecture (FeaturePOWER1) has no subf: replace it with
+    // instructions POWER has, without touching the carry, which may be live.
+    // Then check that nothing else from PowerPC alone is left.
+    bool fixupForPOWER1(MachineFunction &MF) {
+      const PPCInstrInfo *TII = MF.getSubtarget<PPCSubtarget>().getInstrInfo();
+      bool Changed = false;
+      for (MachineBasicBlock &MBB : MF) {
+        for (MachineInstr &MI : llvm::make_early_inc_range(MBB)) {
+          unsigned Opc = MI.getOpcode();
+          if (Opc == PPC::SUBF || Opc == PPC::SUBF_rec) {
+            // subf D, A, B is D = B - A.
+            bool Rec = Opc == PPC::SUBF_rec;
+            Register D = MI.getOperand(0).getReg();
+            Register A = MI.getOperand(1).getReg();
+            Register B = MI.getOperand(2).getReg();
+            const DebugLoc &DL = MI.getDebugLoc();
+            if (A == B) {
+              BuildMI(MBB, MI, DL, TII->get(Rec ? PPC::XOR_rec : PPC::XOR), D)
+                  .addReg(D, RegState::Undef)
+                  .addReg(D, RegState::Undef);
+            } else if (D != B) {
+              // D = -A + B.
+              BuildMI(MBB, MI, DL, TII->get(PPC::NEG), D).addReg(A);
+              BuildMI(MBB, MI, DL, TII->get(Rec ? PPC::ADD4_rec : PPC::ADD4), D)
+                  .addReg(D)
+                  .addReg(B);
+            } else {
+              // D is B: D = ~(~B + A).
+              BuildMI(MBB, MI, DL, TII->get(PPC::NOR), D).addReg(D).addReg(D);
+              BuildMI(MBB, MI, DL, TII->get(PPC::ADD4), D).addReg(D).addReg(A);
+              BuildMI(MBB, MI, DL, TII->get(Rec ? PPC::NOR_rec : PPC::NOR), D)
+                  .addReg(D)
+                  .addReg(D);
+            }
+            MI.eraseFromParent();
+            Changed = true;
+            continue;
+          }
+          switch (Opc) {
+          case PPC::EXTSB:
+          case PPC::EXTSB_rec:
+          case PPC::DIVW:
+          case PPC::DIVW_rec:
+          case PPC::DIVWU:
+          case PPC::DIVWU_rec:
+          case PPC::MULHW:
+          case PPC::MULHW_rec:
+          case PPC::MULHWU:
+          case PPC::MULHWU_rec:
+          case PPC::FADDS:
+          case PPC::FSUBS:
+          case PPC::FMULS:
+          case PPC::FDIVS:
+          case PPC::FMADDS:
+          case PPC::FMSUBS:
+          case PPC::FNMADDS:
+          case PPC::FNMSUBS:
+          case PPC::FCTIW:
+          case PPC::FCTIWZ:
+          case PPC::STFIWX:
+          case PPC::LWARX:
+          case PPC::STWCX:
+          case PPC::FSELD:
+          case PPC::FSELS:
+          case PPC::FSQRT:
+          case PPC::FSQRTS:
+          case PPC::FRES:
+          case PPC::FRSQRTE:
+            MF.getFunction().getContext().emitError(
+                Twine("the POWER architecture has no ") + TII->getName(Opc) +
+                " (in " + MF.getName() + ")");
+            return Changed;
+          default:
+            break;
+          }
+        }
+      }
+      return Changed;
+    }
+
     bool runOnMachineFunction(MachineFunction &MF) override {
+      if (MF.getSubtarget<PPCSubtarget>().isPOWER1())
+        fixupForPOWER1(MF);
       CLOpts = &MF.getSubtarget<PPCSubtarget>().getCLOpts();
       // If the user wants to set the DSCR using command-line options,
       // load in the specified value at the start of main.

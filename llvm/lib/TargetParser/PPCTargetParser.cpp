@@ -51,6 +51,7 @@ StringRef normalizeCPUName(StringRef CPUName) {
       .Cases({"common", "405"}, "generic")
       .Cases({"ppc440", "440fp"}, "440")
       .Cases({"630", "power3"}, "pwr3")
+      .Cases({"power", "rios", "rsc"}, "rios1")
       .Case("G3", "g3")
       .Case("G4", "g4")
       .Case("G4+", "g4+")
@@ -111,6 +112,9 @@ StringRef getNormalizedPPCTargetCPU(const Triple &T, StringRef CPUName) {
     // Older AIX releases run on older processors: AIX 4 and 5 on the first
     // PowerPCs, AIX 6 and 7.1 on POWER4 and later.
     unsigned Major = T.getOSMajorVersion();
+    // AIX 3 on the POWER processors of the first RS/6000s.
+    if (Major != 0 && Major < 4 && T.isArch32Bit())
+      return "rios1";
     if (Major != 0 && Major < 6 && T.isArch32Bit())
       return "601";
     if (Major != 0 && T.getOSVersion() < VersionTuple(7, 2))
