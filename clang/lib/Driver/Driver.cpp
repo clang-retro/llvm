@@ -9,6 +9,7 @@
 #include "clang/Driver/Driver.h"
 #include "ClangCLArgs.h"
 #include "ToolChains/AIX.h"
+#include "ToolChains/AIXPS2.h"
 #include "ToolChains/AMDGPU.h"
 #include "ToolChains/AVR.h"
 #include "ToolChains/AmigaOS.h"
@@ -6395,6 +6396,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       break;
     case llvm::Triple::SCO:
       TC = std::make_unique<toolchains::SCO>(*this, Target, Args);
+      break;
+    case llvm::Triple::AIXPS2:
+      TC = std::make_unique<toolchains::AIXPS2>(*this, Target, Args);
       break;
     case llvm::Triple::CUDA:
       TC = std::make_unique<toolchains::NVPTXToolChain>(*this, Target, Args);

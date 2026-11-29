@@ -635,6 +635,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
                                                                    Opts);
     case llvm::Triple::SCO:
       return std::make_unique<SCOTargetInfo<X86_32TargetInfo>>(Triple, Opts);
+    case llvm::Triple::AIXPS2:
+      return std::make_unique<AIXPS2TargetInfo<X86_32TargetInfo>>(Triple, Opts);
     case llvm::Triple::Win32: {
       switch (Triple.getEnvironment()) {
       case llvm::Triple::Cygnus:
