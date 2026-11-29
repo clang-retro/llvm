@@ -1,5 +1,6 @@
 // The clang-retro AIX SDK: -fuse-ld=lld links static programs with xcoff-ld,
-// the SDK's crt0.o and C library, and the list of /unix system calls.
+// the SDK's crt0.o and C library, and the list of /unix system calls for
+// the AIX release.
 
 // RUN: %clang -### --target=powerpc-ibm-aix4.3 -fuse-ld=lld \
 // RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
@@ -10,12 +11,29 @@
 // LINK:      "{{.*}}xcoff-ld{{(.exe)?}}" "-b32" "-bpT:0x10000000" "-bpD:0x20000000"
 // LINK-SAME: "-o" "{{[^"]*}}"
 // LINK-SAME: "{{.*}}aix_retro_tree{{/|\\\\}}usr{{/|\\\\}}lib{{/|\\\\}}crt0.o"
+// LINK-SAME: "-L{{.*}}aix_retro_tree/usr/lib/aix4"
 // LINK-SAME: "-L{{.*}}aix_retro_tree/usr/lib" "-L{{.*}}aix_retro_tree/lib"
-// LINK-SAME: "{{.*}}.o" "-lc"
+// LINK-SAME: "{{.*}}.o" "-lc" "-laix"
 // LINK-SAME: "{{.*}}aix_retro_tree{{/|\\\\}}usr{{/|\\\\}}lib{{/|\\\\}}libclang_rt.builtins.a"
-// LINK-SAME: "-bI:{{.*}}aix_retro_tree{{/|\\\\}}usr{{/|\\\\}}lib{{/|\\\\}}unix.exp"
-// LINK-SAME: "-bE:{{.*}}aix_retro_tree{{/|\\\\}}usr{{/|\\\\}}lib{{/|\\\\}}libc.exp"
+// LINK-SAME: "-bI:{{.*}}aix_retro_tree/usr/lib/aix4{{/|\\\\}}unix.exp"
+// LINK-NOT:  "-bE:
 // LINK-NOT:  "-bcdtors
+
+// Each group of AIX releases has its own import list: 4.1 to 4.3, 5.1 to
+// 5.3, and 6.1 and later (and a triple with no version).
+// RUN: %clang -### --target=powerpc-ibm-aix5.3 -fuse-ld=lld \
+// RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=AIX5
+// AIX5: "-L{{.*}}aix_retro_tree/usr/lib/aix5"
+// AIX5: "-bI:{{.*}}aix_retro_tree/usr/lib/aix5{{/|\\\\}}unix.exp"
+// RUN: %clang -### --target=powerpc-ibm-aix7.2 -fuse-ld=lld \
+// RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=AIX7
+// RUN: %clang -### --target=powerpc-ibm-aix -fuse-ld=lld \
+// RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=AIX7
+// AIX7: "-L{{.*}}aix_retro_tree/usr/lib/aix7"
+// AIX7: "-bI:{{.*}}aix_retro_tree/usr/lib/aix7{{/|\\\\}}unix.exp"
 
 // RUN: %clang -### --target=powerpc-ibm-aix4.3 -fuse-ld=lld -nostdlib \
 // RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
@@ -24,7 +42,6 @@
 // NOSTDLIB-NOT: crt0.o
 // NOSTDLIB-NOT: "-lc"
 // NOSTDLIB-NOT: "-bI:
-// NOSTDLIB-NOT: "-bE:
 
 // The default processor follows the AIX release.
 // RUN: %clang -### -c --target=powerpc-ibm-aix6.1 %s 2>&1 \

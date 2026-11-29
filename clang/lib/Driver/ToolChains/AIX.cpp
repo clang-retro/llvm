@@ -110,8 +110,8 @@ static bool hasExportListLinkerOpts(const ArgStringList &CmdArgs) {
 
 // Link a static program for an older AIX with xcoff-ld and the clang-retro
 // SDK: its crt0.o and C library, which call the kernel through the system
-// calls that /unix exports, listed in unix.exp. Nothing from an AIX system is
-// needed to build.
+// calls that /unix exports, listed in the release's unix.exp. Nothing from an
+// AIX system is needed to build.
 static void constructRetroLinkJob(const Tool &T, Compilation &C,
                                   const JobAction &JA, const InputInfo &Output,
                                   const InputInfoList &Inputs,
@@ -149,6 +149,10 @@ static void constructRetroLinkJob(const Tool &T, Compilation &C,
     if (D.CCCIsCXX() && TC.ShouldLinkCXXStdlib(Args))
       TC.AddCXXStdlibLibArgs(Args, CmdArgs);
     CmdArgs.push_back("-lc");
+    // The calls whose kernel names differ between AIX releases, from the
+    // release's directory (see the toolchain's constructor).
+    if (TC.getVFS().exists(TC.GetFilePath("libaix.a")))
+      CmdArgs.push_back("-laix");
     // The builtins from the resource directory, or else from the sysroot,
     // where the clang-retro package puts them.
     std::string RT = TC.getCompilerRT(Args, "builtins");
@@ -158,14 +162,11 @@ static void constructRetroLinkJob(const Tool &T, Compilation &C,
       CmdArgs.push_back(Args.MakeArgString(RT));
   }
   if (!Args.hasArg(options::OPT_nostdlib)) {
-    // The kernel calls the C library makes, and the symbols it exports to
-    // the loader (errno, which the kernel sets).
+    // The kernel calls and data (errno) the C library imports from /unix,
+    // as the program's AIX release exports them.
     std::string Imports = TC.GetFilePath("unix.exp");
     if (TC.getVFS().exists(Imports))
       CmdArgs.push_back(Args.MakeArgString("-bI:" + Imports));
-    std::string Exports = TC.GetFilePath("libc.exp");
-    if (TC.getVFS().exists(Exports))
-      CmdArgs.push_back(Args.MakeArgString("-bE:" + Exports));
   }
 
   C.addCommand(std::make_unique<Command>(
@@ -434,6 +435,19 @@ AIX::AIX(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
       SysRoot = std::string(Dir);
       Retro = true;
     }
+  }
+
+  // The kernel exports some calls under names that changed between AIX
+  // releases (getpid is _getpid from 5.1, open is kopen in 7), so the SDK
+  // has an import list and a small library for each group of releases,
+  // ahead of the rest of usr/lib. A triple without a version is a current
+  // AIX.
+  if (Retro) {
+    unsigned Major = Triple.getOSMajorVersion();
+    const char *Release =
+        Major == 0 || Major >= 6 ? "aix7" : Major == 5 ? "aix5" : "aix4";
+    getLibraryPaths().push_back(SysRoot + "/usr/lib/" + Release);
+    getFilePaths().push_back(SysRoot + "/usr/lib/" + Release);
   }
 
   getLibraryPaths().push_back(SysRoot + "/usr/lib");
