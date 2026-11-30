@@ -128,7 +128,7 @@ void amigaos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     if (Amiga != "libamiga.a")
       CmdArgs.push_back("-lamiga");
     // The builtins from the resource directory, or else from the sysroot,
-    // where the clang-dos package puts them.
+    // where the clang-retro package puts them.
     std::string RT = TC.getCompilerRT(Args, "builtins");
     if (!TC.getVFS().exists(RT))
       RT = TC.GetFilePath("libclang_rt.builtins.a");

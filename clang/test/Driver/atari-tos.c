@@ -24,7 +24,7 @@
 // LINK-SAME: "--start-group" "-lc" "--end-group"
 // LINK-NEXT: "{{[^"]*}}llvm-elf2tos{{(.exe)?}}" "[[ELF]]" "-o" "hello.prg" "--symbols"
 
-// With the sysroot of the clang-dos package: tos.ld, libgem.a and the
+// With the sysroot of the clang-retro package: tos.ld, libgem.a and the
 // builtins.
 // RUN: %clang -### --target=m68k-atari-tos --sysroot=%S/Inputs/atari_tos_tree \
 // RUN:   -resource-dir=%S/Inputs/resource_dir %s -o hello.prg 2>&1 \

@@ -75,7 +75,7 @@ clang --target=i386-pc-os2 -Os hello.c -o hello.exe
 
 ## Getting it
 
-Most people want the [clang-dos toolchain
+Most people want the [clang-retro toolchain
 package](https://clang-retro.github.io/dos-sdk/toolchain/), which has
 this clang, lld, JWlink and a sysroot for every target, for Linux and
 Windows hosts. Its nightly build follows the `main` branch here.
