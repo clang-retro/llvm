@@ -28,7 +28,7 @@
 // LINK-NEXT: "{{[^"]*}}llvm-elf2hunk{{(.exe)?}}" "[[ELF]]" "-o" "hello" "--symbols"
 
 // With the NDK's OS call stubs (libamiga.a) and the builtins in the
-// sysroot, as the clang-dos package has them, both are linked.
+// sysroot, as the clang-retro package has them, both are linked.
 // RUN: %clang -### --target=m68k-amigaos --sysroot=%S/Inputs/amigaos_tree \
 // RUN:   -resource-dir=%S/Inputs/resource_dir %s -o hello 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=TREE
