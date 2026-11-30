@@ -735,7 +735,10 @@ void TargetPassConfig::addIRPasses() {
 
   // For MachO, lower @llvm.global_dtors into @llvm.global_ctors with
   // __cxa_atexit() calls to avoid emitting the deprecated __mod_term_func.
+  // NeXTSTEP has no __cxa_atexit: its static programs keep the destructors
+  // in __TEXT,__destructor, which the start code runs.
   if (TM->getTargetTriple().isOSBinFormatMachO() &&
+      !TM->getTargetTriple().isOSNeXTSTEP() &&
       !Opts.disable_atexit_based_global_dtor_lowering)
     addPass(createLowerGlobalDtorsLegacyPass());
 

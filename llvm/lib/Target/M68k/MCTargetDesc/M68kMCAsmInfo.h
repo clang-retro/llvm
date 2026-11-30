@@ -14,6 +14,7 @@
 #ifndef LLVM_LIB_TARGET_M68K_MCTARGETDESC_M68KMCASMINFO_H
 #define LLVM_LIB_TARGET_M68K_MCTARGETDESC_M68KMCASMINFO_H
 
+#include "llvm/MC/MCAsmInfoDarwin.h"
 #include "llvm/MC/MCAsmInfoELF.h"
 
 namespace llvm {
@@ -25,6 +26,16 @@ class M68kELFMCAsmInfo : public MCAsmInfoELF {
 public:
   explicit M68kELFMCAsmInfo(const Triple &Triple,
                             const MCTargetOptions &Options);
+};
+
+/// The assembler properties of NeXTSTEP and OPENSTEP on 68k, which use
+/// Mach-O object files.
+class M68kMachOMCAsmInfo : public MCAsmInfoDarwin {
+  virtual void anchor();
+
+public:
+  explicit M68kMachOMCAsmInfo(const Triple &Triple,
+                              const MCTargetOptions &Options);
 };
 
 namespace M68k {

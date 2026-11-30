@@ -24,6 +24,7 @@ puts it.
 | SGI IRIX 5.3 and 6.x, MIPS | `mips-sgi-irix6.5` (o32), `mips64-sgi-irix6.5` with `-mabi=n32` or `-mabi=64` | ELF | lld | ELF program | [picolibc: IRIX](https://clang-retro.github.io/picolibc/irix/) |
 | SCO UnixWare 2 and later, OpenServer 5 and later | `i386-pc-sco` | ELF | lld | static SVR4 ELF program | [sco-sdk](https://github.com/clang-retro/sco-sdk) |
 | IBM AIX PS/2 1.1 to 1.3 | `i386-ibm-aixps2` | ELF | lld with `aixps2.ld`, then `llvm-elf2coff` | static i386 COFF program | [aix-sdk](https://github.com/clang-retro/aix-sdk) |
+| NeXTSTEP 3, OPENSTEP 4 (68k, i386) | `m68k-next-nextstep3`, `i386-next-nextstep3` (or `openstep4.2`) | Mach-O | `ld_classic` (Apple cctools 877.8) | static Mach-O program | [nextstep-sdk](https://github.com/clang-retro/nextstep-sdk) |
 
 ## MS-DOS, 16-bit Windows and OS/2 1.x
 
@@ -182,3 +183,26 @@ distributions), and the data at 0x400000 plus the text's end modulo 4K. IBM's
 own (shared) libraries are not used; picolibc's AIX PS/2 layer makes the
 system calls.
 
+## NeXTSTEP and OPENSTEP
+
+`m68k-next-nextstep3` and `i386-next-nextstep3` compile for NeXTSTEP 3
+and OPENSTEP 4 (`openstep` is a second name for the same OS) on the 68k
+and the i386. Objects are Mach-O. The default CPUs are the 68030 (use
+`-mcpu=68040` for the 68040 subtype) and the i486. `-arch m68k` and
+`-arch i386` select the processor, as in NeXT's `cc`. Code is static and
+not position-independent: `-fPIC` has no effect. On the 68k, data aligns
+to 2 bytes, structures return in `a1`, and `float` and `double` use
+software floating point. clang defines `NeXT`, `__NeXT__`, `__MACH__`,
+`__NEXTSTEP__` (the major version, by default 3), `__ARCHITECTURE__`
+and `__BIG_ENDIAN__` or `__LITTLE_ENDIAN__`.
+
+The sysroot (by default `m68k-next-nextstep/` or `i386-next-nextstep/`
+next to `bin/`) has `usr/include` and `usr/lib`. Programs are linked
+with `ld_classic -arch <arch> -static -e start`, with `crt0.o`, `-lc`
+and the builtins. Weak definitions go in coalesced sections, and static
+constructors and destructors in `__TEXT,__constructor` and
+`__TEXT,__destructor`, because `ld_classic` accepts nothing else in a
+static program. `llvm-ar` writes the index of a 68k archive in
+big-endian byte order, as `ld_classic` expects. NeXT's shared libraries
+are not used; picolibc's NeXTSTEP layer makes the BSD system calls
+(`trap #4` on the 68k, `lcall $0x2b,$0` on the i386).

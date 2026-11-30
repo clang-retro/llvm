@@ -63,7 +63,10 @@ CodeModel::Model getEffectiveCodeModel(const Triple &TT,
     // Atari TOS loads text, data and bss together, but a program with more
     // than 32K of code can't reach its data PC-relative either, and every
     // 32-bit address becomes an entry in the PRG relocation table.
-    if (TT.isOSAmigaOS() || TT.isOSTOS())
+    // NeXTSTEP puts code and data in separate Mach-O segments, which are
+    // more than 32K apart in most programs. Use 32-bit absolute addresses, as
+    // NeXT's gcc did.
+    if (TT.isOSAmigaOS() || TT.isOSTOS() || TT.isOSNeXTSTEP())
       return CodeModel::Large;
     return CodeModel::Small;
   } else if (CM == CodeModel::Kernel) {
@@ -84,7 +87,10 @@ M68kTargetMachine::M68kTargetMachine(const Target &T, const Triple &TT,
                                ::getEffectiveCodeModel(TT, CM, JIT), OL),
       CLOpts(cl::LibraryOptionsContext::get<M68kOptions>(
           Options.MCOptions.LibraryOptions)),
-      TLOF(std::make_unique<M68kELFTargetObjectFile>()),
+      TLOF(TT.isOSBinFormatMachO()
+               ? std::unique_ptr<TargetLoweringObjectFile>(
+                     std::make_unique<TargetLoweringObjectFileMachO>())
+               : std::make_unique<M68kELFTargetObjectFile>()),
       Subtarget(TT, CPU, FS, *this) {
   initAsmInfo();
 }

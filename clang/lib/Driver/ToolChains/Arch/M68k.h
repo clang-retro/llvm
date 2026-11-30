@@ -12,6 +12,7 @@
 #include "clang/Driver/Driver.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/Option/Option.h"
+#include "llvm/TargetParser/Triple.h"
 #include <string>
 #include <vector>
 
@@ -20,7 +21,10 @@ namespace driver {
 namespace tools {
 namespace m68k {
 
-std::string getM68kTargetCPU(const llvm::opt::ArgList &Args);
+/// Get the LLVM name of the 68k CPU. Without -mcpu or -m680x0, NeXTSTEP
+/// (when \p Triple is given) defaults to the 68030, the oldest NeXT CPU.
+std::string getM68kTargetCPU(const llvm::opt::ArgList &Args,
+                             const llvm::Triple *Triple = nullptr);
 
 void getM68kTargetFeatures(const Driver &D, const llvm::Triple &Triple,
                            const llvm::opt::ArgList &Args,

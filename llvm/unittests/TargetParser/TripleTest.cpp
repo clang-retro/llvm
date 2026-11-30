@@ -199,6 +199,22 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_FALSE(T.isOSAIX());
   EXPECT_TRUE(Triple("powerpc-ibm-aix7.2").isOSAIX());
 
+  T = Triple("m68k-next-nextstep3");
+  EXPECT_EQ(Triple::m68k, T.getArch());
+  EXPECT_EQ(Triple::NeXT, T.getVendor());
+  EXPECT_EQ(Triple::NeXTSTEP, T.getOS());
+  EXPECT_EQ(Triple::MachO, T.getObjectFormat());
+  EXPECT_TRUE(T.isOSNeXTSTEP());
+  EXPECT_FALSE(T.isOSDarwin());
+  EXPECT_EQ(VersionTuple(3), T.getOSVersion());
+
+  T = Triple("i386-next-openstep4.2");
+  EXPECT_EQ(Triple::x86, T.getArch());
+  EXPECT_EQ(Triple::NeXT, T.getVendor());
+  EXPECT_EQ(Triple::NeXTSTEP, T.getOS());
+  EXPECT_EQ(Triple::MachO, T.getObjectFormat());
+  EXPECT_TRUE(T.isOSNeXTSTEP());
+
   T = Triple("powerpc-apple-macosclassic");
   EXPECT_EQ(Triple::ppc, T.getArch());
   EXPECT_EQ(Triple::Apple, T.getVendor());

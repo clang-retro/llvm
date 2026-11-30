@@ -70,6 +70,8 @@ llvm::Triple::ArchType darwin::getArchTypeForMachOArchName(StringRef Str) {
              llvm::Triple::ppc)
       .Cases({"ppc750", "ppc7400", "ppc7450", "ppc970"}, llvm::Triple::ppc)
       .Case("ppc64", llvm::Triple::ppc64)
+      // NeXTSTEP and OPENSTEP (-arch m68k, as in NeXT's cc).
+      .Case("m68k", llvm::Triple::m68k)
       .Cases({"amdgpu", "amdgcn"}, llvm::Triple::amdgpu)
       .Case("r600", llvm::Triple::r600)
       .Case("nvptx", llvm::Triple::nvptx)

@@ -913,6 +913,40 @@ public:
       : OSTargetInfo<Target>(Triple, Opts) {}
 };
 
+// NeXTSTEP 3.x and OPENSTEP 4.x on 68k and i386.
+template <typename Target>
+class LLVM_LIBRARY_VISIBILITY NeXTSTEPTargetInfo : public OSTargetInfo<Target> {
+protected:
+  /// Define what NeXT's cc (gcc 2.x) defined: NeXT, unix, __MACH__, the
+  /// byte order and __ARCHITECTURE__, plus __NeXT__ and __NEXTSTEP__ with
+  /// its major version, which is 4 for OPENSTEP.
+  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
+                    MacroBuilder &Builder) const override {
+    DefineStd(Builder, "NeXT", Opts);
+    DefineStd(Builder, "unix", Opts);
+    Builder.defineMacro("__MACH__");
+    Builder.defineMacro("__NEXTSTEP__",
+                        Twine(Triple.getOSMajorVersion()
+                                  ? Triple.getOSMajorVersion()
+                                  : 3));
+    if (Triple.isLittleEndian())
+      Builder.defineMacro("__LITTLE_ENDIAN__");
+    else
+      Builder.defineMacro("__BIG_ENDIAN__");
+    Builder.defineMacro("__ARCHITECTURE__",
+                        Triple.getArch() == llvm::Triple::m68k ? "\"m68k\""
+                                                               : "\"i386\"");
+    if (Opts.C11) {
+      Builder.defineMacro("__STDC_NO_ATOMICS__");
+      Builder.defineMacro("__STDC_NO_THREADS__");
+    }
+  }
+
+public:
+  NeXTSTEPTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : OSTargetInfo<Target>(Triple, Opts) {}
+};
+
 // SGI IRIX 5.x and 6.x on MIPS.
 template <typename Target>
 class LLVM_LIBRARY_VISIBILITY IRIXTargetInfo : public OSTargetInfo<Target> {

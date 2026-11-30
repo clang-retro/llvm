@@ -665,6 +665,27 @@ static void writeSymbolTable(raw_ostream &Out, object::Archive::Kind Kind,
   writeSymbolTableHeader(Out, Kind, Deterministic, HeaderSize, PrevMemberOffset,
                          NextMemberOffset);
 
+  // Apple's classic tools (cctools ranlib and ld_classic) keep the BSD
+  // table of contents in the byte order of the archive's objects. So it is
+  // big-endian for big-endian Mach-O objects (68k, PowerPC, SPARC, HP-PA).
+  bool BigEndianTOC = false;
+  if (isBSDLike(Kind))
+    for (const MemberData &M : Members)
+      if (const auto *MachO =
+              dyn_cast_or_null<object::MachOObjectFile>(M.SymFile.get())) {
+        BigEndianTOC = !MachO->isLittleEndian();
+        break;
+      }
+  auto printNBits = [&](raw_ostream &Out, object::Archive::Kind Kind,
+                        uint64_t Val) {
+    if (!BigEndianTOC)
+      return ::printNBits(Out, Kind, Val);
+    if (is64BitKind(Kind))
+      support::endian::write<uint64_t>(Out, Val, llvm::endianness::big);
+    else
+      support::endian::write<uint32_t>(Out, Val, llvm::endianness::big);
+  };
+
   if (isBSDLike(Kind))
     printNBits(Out, Kind, NumSyms * 2 * OffsetSize);
   else

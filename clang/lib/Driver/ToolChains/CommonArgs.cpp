@@ -812,7 +812,7 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
     return "";
 
   case llvm::Triple::m68k:
-    return m68k::getM68kTargetCPU(Args);
+    return m68k::getM68kTargetCPU(Args, &T);
 
   case llvm::Triple::mips:
   case llvm::Triple::mipsel:

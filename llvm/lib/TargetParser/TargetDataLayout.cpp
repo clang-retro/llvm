@@ -139,6 +139,12 @@ static std::string computeM68kDataLayout(const Triple &TT) {
     return "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-i64:16:32-f32:16:32-"
            "f64:16:32-n8:16:32-a:0:16-S16";
 
+  // NeXTSTEP aligns like the other gcc m68k systems, but its Mach-O symbols
+  // have a leading underscore.
+  if (TT.isOSNeXTSTEP())
+    return "E-m:o-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-i64:16:32-f32:16:32-"
+           "f64:16:32-n8:16:32-a:0:16-S16";
+
   // M68k pointers are always 32 bit wide even for 16-bit CPUs.
   // The ABI only specifies 16-bit alignment.
   // On at least the 68020+ with a 32-bit bus, there is a performance benefit
