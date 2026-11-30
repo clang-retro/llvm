@@ -386,6 +386,9 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       return std::make_unique<AmigaOSTargetInfo<M68kTargetInfo>>(Triple, Opts);
     case llvm::Triple::TOS:
       return std::make_unique<TOSTargetInfo<M68kTargetInfo>>(Triple, Opts);
+    case llvm::Triple::NeXTSTEP:
+      return std::make_unique<NeXTSTEPTargetInfo<M68kTargetInfo>>(Triple,
+                                                                  Opts);
     default:
       return std::make_unique<M68kTargetInfo>(Triple, Opts);
     }
@@ -637,6 +640,9 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       return std::make_unique<SCOTargetInfo<X86_32TargetInfo>>(Triple, Opts);
     case llvm::Triple::AIXPS2:
       return std::make_unique<AIXPS2TargetInfo<X86_32TargetInfo>>(Triple, Opts);
+    case llvm::Triple::NeXTSTEP:
+      return std::make_unique<NeXTSTEPTargetInfo<X86_32TargetInfo>>(Triple,
+                                                                    Opts);
     case llvm::Triple::Win32: {
       switch (Triple.getEnvironment()) {
       case llvm::Triple::Cygnus:

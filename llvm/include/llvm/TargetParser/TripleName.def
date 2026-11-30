@@ -99,6 +99,8 @@ TRIPLE_OS(OS2, "os2", "OS2")
 TRIPLE_OS(IRIX, "irix", "IRIX")
 TRIPLE_OS(CPM, "cpm", "Generic")
 TRIPLE_OS(SCO, "sco", "SCO_SV")
+TRIPLE_OS(NeXTSTEP, "nextstep", "Generic")
+TRIPLE_OS_ALIAS(NeXTSTEP, "openstep")
 
 #undef TRIPLE_OS
 #undef TRIPLE_OS_ALIAS
@@ -213,6 +215,7 @@ TRIPLE_VENDOR(SCEI, "scei")
 TRIPLE_VENDOR_ALIAS(SCEI, "sie")
 TRIPLE_VENDOR(SUSE, "suse")
 TRIPLE_VENDOR(Meta, "meta")
+TRIPLE_VENDOR(NeXT, "next")
 
 #undef TRIPLE_VENDOR
 #undef TRIPLE_VENDOR_ALIAS

@@ -157,7 +157,9 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
     = Ctx->getMachOSection("__DATA", "__const", 0,
                            SectionKind::getReadOnlyWithRel());
 
-  if (ArchTy == Triple::ppc || ArchTy == Triple::ppc64) {
+  // NeXTSTEP's programs are linked by ld_classic, which takes weak
+  // definitions only in coalesced sections.
+  if (ArchTy == Triple::ppc || ArchTy == Triple::ppc64 || T.isOSNeXTSTEP()) {
     TextCoalSection
       = Ctx->getMachOSection("__TEXT", "__textcoal_nt",
                              MachO::S_COALESCED |

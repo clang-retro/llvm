@@ -17,6 +17,7 @@
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/BinaryFormat/MachO.h"
+#include "llvm/BinaryFormat/MachO.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCELFObjectWriter.h"
@@ -262,6 +263,27 @@ public:
   }
 };
 
+/// The assembler backend of 68k Mach-O (NeXTSTEP and OPENSTEP).
+/// The assembler back end for 68k Mach-O objects (NeXTSTEP).
+class M68kMachOAsmBackend : public M68kAsmBackend {
+  uint32_t CPUSubtype;
+
+public:
+  /// Make the back end. Code for the 68040 gets that CPU subtype; all other
+  /// code runs on every NeXT 68k machine.
+  M68kMachOAsmBackend(const Target &T, const MCSubtargetInfo &STI)
+      : M68kAsmBackend(T, STI),
+        CPUSubtype(STI.getCPU().equals_insensitive("m68040")
+                       ? MachO::CPU_SUBTYPE_MC68040
+                       : MachO::CPU_SUBTYPE_MC680x0_ALL) {}
+
+  /// Make the Mach-O object writer.
+  std::unique_ptr<MCObjectTargetWriter>
+  createObjectTargetWriter() const override {
+    return createM68kMachObjectWriter(CPUSubtype);
+  }
+};
+
 } // end anonymous namespace
 
 MCAsmBackend *llvm::createM68kAsmBackend(const Target &T,
@@ -269,6 +291,8 @@ MCAsmBackend *llvm::createM68kAsmBackend(const Target &T,
                                          const MCRegisterInfo &MRI,
                                          const MCTargetOptions &Options) {
   const Triple &TheTriple = STI.getTargetTriple();
+  if (TheTriple.isOSBinFormatMachO())
+    return new M68kMachOAsmBackend(T, STI);
   uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TheTriple.getOS());
   return new M68kELFAsmBackend(T, STI, OSABI);
 }

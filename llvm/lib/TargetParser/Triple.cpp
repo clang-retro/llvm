@@ -984,6 +984,10 @@ Triple::SubArchType Triple::parseSubArch(StringRef SubArchName) {
 }
 
 static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
+  // NeXTSTEP and OPENSTEP use Mach-O on every processor (68k, i386, SPARC
+  // and HP-PA).
+  if (T.isOSNeXTSTEP())
+    return Triple::MachO;
   switch (T.getArch()) {
   case Triple::UnknownArch:
   case Triple::aarch64:

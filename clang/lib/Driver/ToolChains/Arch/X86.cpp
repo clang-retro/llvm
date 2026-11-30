@@ -142,6 +142,14 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
         .Case("i686", "pentiumpro")
         .Default("i386");
 
+  // NeXTSTEP for Intel needs at least a 486 and does not save SSE
+  // registers.
+  if (Triple.isOSNeXTSTEP())
+    return llvm::StringSwitch<std::string>(Triple.getArchName())
+        .Case("i586", "pentium")
+        .Case("i686", "pentiumpro")
+        .Default("i486");
+
   switch (Triple.getOS()) {
   case llvm::Triple::NetBSD:
     return "i486";

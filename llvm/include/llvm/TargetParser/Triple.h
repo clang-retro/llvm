@@ -303,7 +303,8 @@ public:
     OpenEmbedded,
     Intel,
     Meta,
-    LastVendorType = Meta
+    NeXT,
+    LastVendorType = NeXT
   };
   enum OSType {
     UnknownOS,
@@ -368,7 +369,8 @@ public:
                   // and i8080 (COM programs)
     SCO,          // SCO UnixWare and OpenServer on 32-bit x86 (SVR4 ELF)
     AIXPS2,       // IBM AIX PS/2 1.x on 32-bit x86 (SVR3 COFF programs)
-    LastOSType = AIXPS2
+    NeXTSTEP,     // NeXTSTEP 3.x and OPENSTEP 4.x (Mach-O) on 68k and i386
+    LastOSType = NeXTSTEP
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -799,6 +801,11 @@ public:
   /// IBM AIX PS/2 (1.1 to 1.3) on 32-bit x86. Not AIX in the isOSAIX()
   /// sense: none of the RS/6000 AIX ABI (XCOFF, TOC) applies.
   bool isOSAIXPS2() const { return getOS() == Triple::AIXPS2; }
+
+  /// NeXTSTEP 3.x and OPENSTEP 4.x ("openstep" is an alias) on 68k and i386.
+  /// The object files are Mach-O, but the OS is not Darwin: it has no dyld
+  /// before OPENSTEP 4.0 and none of the Mac OS X load commands.
+  bool isOSNeXTSTEP() const { return getOS() == Triple::NeXTSTEP; }
 
   /// OS/2: 16-bit OS/2 1.x (i8086, NE executables) or 32-bit OS/2 2.0 and
   /// later (i386, LX executables).

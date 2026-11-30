@@ -78,7 +78,11 @@ static MCSubtargetInfo *createM68kMCSubtargetInfo(const Triple &TT,
 static MCAsmInfo *createM68kMCAsmInfo(const MCRegisterInfo &MRI,
                                       const Triple &TT,
                                       const MCTargetOptions &TO) {
-  MCAsmInfo *MAI = new M68kELFMCAsmInfo(TT, TO);
+  MCAsmInfo *MAI;
+  if (TT.isOSBinFormatMachO())
+    MAI = new M68kMachOMCAsmInfo(TT, TO);
+  else
+    MAI = new M68kELFMCAsmInfo(TT, TO);
 
   // Initialize initial frame state.
   // Calculate amount of bytes used for return address storing

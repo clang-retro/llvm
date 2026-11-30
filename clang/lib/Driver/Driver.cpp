@@ -15,6 +15,7 @@
 #include "ToolChains/AmigaOS.h"
 #include "ToolChains/Arch/RISCV.h"
 #include "ToolChains/AtariTOS.h"
+#include "ToolChains/NeXTSTEP.h"
 #include "ToolChains/BareMetal.h"
 #include "ToolChains/CPM80.h"
 #include "ToolChains/CSKYToolChain.h"
@@ -6399,6 +6400,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       break;
     case llvm::Triple::AIXPS2:
       TC = std::make_unique<toolchains::AIXPS2>(*this, Target, Args);
+      break;
+    case llvm::Triple::NeXTSTEP:
+      TC = std::make_unique<toolchains::NeXTSTEP>(*this, Target, Args);
       break;
     case llvm::Triple::CUDA:
       TC = std::make_unique<toolchains::NVPTXToolChain>(*this, Target, Args);

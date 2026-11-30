@@ -1229,6 +1229,14 @@ static Error checkThreadCommand(const MachOObjectFile &Obj,
                               "flavor number " + Twine(nflavor) + " in " +
                               CmdName + " command");
       }
+    } else if (cputype == MachO::CPU_TYPE_MC680x0) {
+      // NeXTSTEP's 68k thread states (registers, FPU) are not described
+      // here; check only that each one is inside the command.
+      if (state + (uint64_t)count * sizeof(uint32_t) > end)
+        return malformedError("load command " + Twine(LoadCommandIndex) +
+                              " thread state extends past end of command in " +
+                              CmdName + " command");
+      state += count * sizeof(uint32_t);
     } else {
       return malformedError("unknown cputype (" + Twine(cputype) + ") load "
                             "command " + Twine(LoadCommandIndex) + " for " +
@@ -2757,6 +2765,8 @@ StringRef MachOObjectFile::getFileFormatName() const {
       return "Mach-O arm64 (ILP32)";
     case MachO::CPU_TYPE_POWERPC:
       return "Mach-O 32-bit ppc";
+    case MachO::CPU_TYPE_MC680x0:
+      return "Mach-O m68k";
     case MachO::CPU_TYPE_RISCV:
       return "Mach-O 32-bit RISC-V";
     default:
@@ -2792,6 +2802,8 @@ Triple::ArchType MachOObjectFile::getArch(uint32_t CPUType, uint32_t CPUSubType)
     return Triple::ppc;
   case MachO::CPU_TYPE_POWERPC64:
     return Triple::ppc64;
+  case MachO::CPU_TYPE_MC680x0:
+    return Triple::m68k;
   case MachO::CPU_TYPE_RISCV:
     return Triple::riscv32;
   default:
@@ -2946,6 +2958,22 @@ Triple MachOObjectFile::getArchTriple(uint32_t CPUType, uint32_t CPUSubType,
     default:
       return Triple();
     }
+  case MachO::CPU_TYPE_MC680x0:
+    switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
+    case MachO::CPU_SUBTYPE_MC680x0_ALL:
+    case MachO::CPU_SUBTYPE_MC68040:
+    case MachO::CPU_SUBTYPE_MC68030_ONLY:
+      if (McpuDefault)
+        *McpuDefault = (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) ==
+                               MachO::CPU_SUBTYPE_MC68040
+                           ? "M68040"
+                           : "M68030";
+      if (ArchFlag)
+        *ArchFlag = "m68k";
+      return Triple("m68k-next-nextstep");
+    default:
+      return Triple();
+    }
   case MachO::CPU_TYPE_POWERPC64:
     switch (CPUSubType & ~MachO::CPU_SUBTYPE_MASK) {
     case MachO::CPU_SUBTYPE_POWERPC_ALL:
@@ -2979,12 +3007,12 @@ bool MachOObjectFile::isValidArch(StringRef ArchFlag) {
 }
 
 ArrayRef<StringRef> MachOObjectFile::getValidArchs() {
-  static const std::array<StringRef, 22> ValidArchs = {{
+  static const std::array<StringRef, 23> ValidArchs = {{
       "i386",          "x86_64", "x86_64h", "armv4t",      "arm",
       "armv5e",        "armv6",  "armv6m",  "armv7",       "armv7em",
       "armv7k",        "armv7m", "armv7s",  "armv8m.base", "armv8m.main",
       "armv8.1m.main", "arm64",  "arm64e",  "arm64e.x1",   "arm64_32",
-      "ppc",           "ppc64",
+      "ppc",           "ppc64",  "m68k",
   }};
 
   return ValidArchs;
