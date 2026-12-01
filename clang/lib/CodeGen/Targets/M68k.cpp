@@ -37,6 +37,27 @@ public:
       I.info = classifyPascalType(I.type, false);
   }
 
+  /// Read a variadic argument. Each argument takes one or more 4-byte stack
+  /// slots, and va_arg does not align a slot more than that, as in GCC
+  /// (PARM_BOUNDARY is 32). Thus a double or long long, which NetBSD and
+  /// Linux align to 8 bytes in memory, is read from a 4-byte slot. The LLVM
+  /// va_arg instruction would align it to 8 bytes and read the wrong words.
+  RValue EmitVAArg(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
+                   AggValueSlot Slot) const override {
+    if (isAggregateTypeForABI(Ty))
+      return DefaultABIInfo::EmitVAArg(CGF, VAListAddr, Ty, Slot);
+    const CharUnits SlotSize = CharUnits::fromQuantity(4);
+    TypeInfoChars Info = getContext().getTypeInfoInChars(Ty);
+    Address Addr = emitVoidPtrDirectVAArg(
+        CGF, VAListAddr, CGF.ConvertTypeForMem(Ty), Info.Width, Info.Align,
+        SlotSize, /*AllowHigherAlign=*/false, /*ForceRightAdjust=*/false);
+    // The stack is only as aligned as a pointer: 4 bytes on NetBSD, else 2.
+    CharUnits StackAlign = getContext().toCharUnitsFromBits(
+        getTarget().getPointerAlign(LangAS::Default));
+    Addr = Addr.withAlignment(std::min(SlotSize, StackAlign));
+    return CGF.EmitLoadOfAnyValue(CGF.MakeAddrLValue(Addr, Ty), Slot);
+  }
+
 private:
   ABIArgInfo classifyPascalType(QualType Ty, bool IsReturn) const {
     if (Ty->isVoidType())
