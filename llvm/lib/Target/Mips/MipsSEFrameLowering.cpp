@@ -255,6 +255,24 @@ void ExpandPseudo::expandStoreACC(MachineBasicBlock &MBB, Iter I,
 
 bool ExpandPseudo::expandCopy(MachineBasicBlock &MBB, Iter I) {
   Register Src = I->getOperand(1).getReg();
+
+  // MIPS I to V with 32-bit FPU registers do arithmetic, mov.s included,
+  // only on even registers. A copy from or to an odd register (the high
+  // half of a double) goes through a GPR:
+  //  mfc1 $vr, src
+  //  mtc1 $vr, dst
+  Register Dst = I->getOperand(0).getReg();
+  if (!Subtarget.hasMips32() && !Subtarget.isFP64bit() &&
+      Mips::FGR32RegClass.contains(Dst, Src) &&
+      ((RegInfo.getEncodingValue(Dst) | RegInfo.getEncodingValue(Src)) & 1)) {
+    Register VR = MRI.createVirtualRegister(&Mips::GPR32RegClass);
+    DebugLoc DL = I->getDebugLoc();
+    BuildMI(MBB, I, DL, TII.get(Mips::MFC1), VR)
+        .addReg(Src, getKillRegState(I->getOperand(1).isKill()));
+    BuildMI(MBB, I, DL, TII.get(Mips::MTC1), Dst).addReg(VR, RegState::Kill);
+    return true;
+  }
+
   std::pair<unsigned, unsigned> Opcodes = getMFHiLoOpc(Src);
 
   if (!Opcodes.first)
