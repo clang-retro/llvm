@@ -19,8 +19,6 @@
 
 using namespace llvm;
 
-void PPCELFMCAsmInfo::anchor() { }
-
 constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> ELFAtSpecifierDefs[] = {
     {{"DTPREL"}, PPC::S_DTPREL},
     {{"GOT"}, PPC::S_GOT},
