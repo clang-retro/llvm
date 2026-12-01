@@ -101,7 +101,17 @@ private:
   // Internally __sharded_dynamic_bitset allocates a dynamic array of __aligned_cache_line,
   // instead of allocating raw "size_t[]" and using an explicit "align_val_t" in the new expression.
   // This approach meshes better with TMO rewrites and conditional availability of aligned allocation.
-  struct alignas(hardware_destructive_interference_size) __aligned_cache_line {
+  //
+  // Some targets cannot use aligned allocation (for example Mac OS X before
+  // 10.13). There, the cache lines use the default new alignment. Each shard
+  // still has the size of whole cache lines, but shards can share a cache
+  // line at their edges.
+#  if _LIBCPP_HAS_ALIGNED_ALLOCATION
+  static constexpr size_t __cache_line_alignment_ = hardware_destructive_interference_size;
+#  else
+  static constexpr size_t __cache_line_alignment_ = __STDCPP_DEFAULT_NEW_ALIGNMENT__;
+#  endif
+  struct alignas(__cache_line_alignment_) __aligned_cache_line {
     static constexpr size_t __bits_per_cacheline_  = hardware_destructive_interference_size * CHAR_BIT;
     static constexpr size_t __words_per_cacheline_ = hardware_destructive_interference_size / sizeof(size_t);
     size_t __words_[__words_per_cacheline_];
