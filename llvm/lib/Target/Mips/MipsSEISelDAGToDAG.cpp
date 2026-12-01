@@ -308,10 +308,22 @@ bool MipsSEDAGToDAGISel::selectAddrFrameIndexOffset(
         if (Base.getOperand(1).getOpcode() == MipsISD::Lo ||
             Base.getOperand(1).getOpcode() == MipsISD::GPRel) {
           SDValue Opnd0 = Base.getOperand(1).getOperand(0);
-          if (isa<ConstantPoolSDNode>(Opnd0) || isa<JumpTableSDNode>(Opnd0))
+          if (ConstantPoolSDNode *CP = dyn_cast<ConstantPoolSDNode>(Opnd0)) {
+            // The offset goes into the %lo of the constant pool entry:
+            // 4($2) alone would lose the %lo($CPI1_0) part of the address.
             Base = Base.getOperand(0);
-          else if (GlobalAddressSDNode *GA =
-                       dyn_cast<GlobalAddressSDNode>(Opnd0)) {
+            int64_t CPOffset = CP->getOffset() + CN->getZExtValue();
+            if (CP->isMachineConstantPoolEntry())
+              Offset = CurDAG->getTargetConstantPool(
+                  CP->getMachineCPVal(), MVT::i32, CP->getAlign(), CPOffset,
+                  CP->getTargetFlags());
+            else
+              Offset = CurDAG->getTargetConstantPool(
+                  CP->getConstVal(), MVT::i32, CP->getAlign(), CPOffset,
+                  CP->getTargetFlags());
+            return true;
+          } else if (GlobalAddressSDNode *GA =
+                         dyn_cast<GlobalAddressSDNode>(Opnd0)) {
             Base = Base.getOperand(0);
             const GlobalValue *GV = GA->getGlobal();
             int64_t GAOffset = GA->getOffset();
