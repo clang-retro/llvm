@@ -28,8 +28,13 @@
  *
  * Also fall back on AIX to allow additional definitions and
  * implementation-defined values.
+ *
+ * Also fall back on 16-bit x86 (DOS and 16-bit Windows): the C library
+ * declares the x87 control functions of the DOS compilers (_control87 and
+ * the others) in its <float.h>.
  */
-#if (defined(__MINGW32__) || defined(_MSC_VER) || defined(_AIX)) &&            \
+#if (defined(__MINGW32__) || defined(_MSC_VER) || defined(_AIX) ||             \
+     defined(__I86__)) &&                                                       \
     __STDC_HOSTED__ && __has_include_next(<float.h>)
 
 #  include_next <float.h>
