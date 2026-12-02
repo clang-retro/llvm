@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "NeXTSTEP.h"
+#include "clang/Basic/ObjCRuntime.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
@@ -55,6 +56,12 @@ const char *NeXTSTEP::getLinkerArchName() const {
   if (getTriple().getArch() == llvm::Triple::m68k)
     return "m68k";
   return "i386";
+}
+
+/// Use NeXT's run time: the fragile ABI of Mac OS X 10.0, which keeps the
+/// classes in the __OBJC segment.
+ObjCRuntime NeXTSTEP::getDefaultObjCRuntime(bool isNonFragile) const {
+  return ObjCRuntime(ObjCRuntime::FragileMacOSX, VersionTuple(10, 0));
 }
 
 /// Add the resource directory and the sysroot's usr/include.
