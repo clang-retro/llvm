@@ -53,6 +53,9 @@ public:
   /// NeXT's linker has no use for the DWARF unwind or debug sections of
   /// newer Mach-O files, so -g uses the old DWARF 2.
   unsigned GetDefaultDwarfVersion() const override { return 2; }
+  /// Objective-C uses NeXT's run time: the fragile ABI with the __OBJC
+  /// segment, which the C library of the sysroot supplies.
+  ObjCRuntime getDefaultObjCRuntime(bool isNonFragile) const override;
 
   void
   AddClangSystemIncludeArgs(const llvm::opt::ArgList &DriverArgs,

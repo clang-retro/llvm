@@ -61,3 +61,10 @@
 // DEF: #define __NEXTSTEP__ 3
 // DEF: #define __NeXT__ 1
 // DEF-NOT: #define __APPLE__
+
+// Objective-C uses NeXT's fragile run time.
+// RUN: %clang -### -c --target=m68k-next-nextstep3 -x objective-c %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=OBJC
+// RUN: %clang -### -c --target=i386-next-nextstep3 -x objective-c %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=OBJC
+// OBJC: "-fobjc-runtime=macosx-fragile-10.0"
