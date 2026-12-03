@@ -68,3 +68,15 @@
 // RUN: %clang -### -c --target=i386-next-nextstep3 -x objective-c %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=OBJC
 // OBJC: "-fobjc-runtime=macosx-fragile-10.0"
+
+// Constant strings (@"...") are NeXT's: objects of NXConstantString, not
+// CoreFoundation strings. An option on the command line still wins.
+// RUN: %clang -### -c --target=m68k-next-nextstep3 -x objective-c %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CSTR
+// CSTR: "-fconstant-string-class" "NXConstantString"
+// CSTR: "-fno-constant-cfstrings"
+// RUN: %clang -### -c --target=i386-next-nextstep3 -x objective-c \
+// RUN:   -fconstant-string-class=MyString -fconstant-cfstrings %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CSTR-USER
+// CSTR-USER: "-fconstant-string-class" "MyString"
+// CSTR-USER-NOT: "-fno-constant-cfstrings"
