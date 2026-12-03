@@ -194,7 +194,11 @@ not position-independent: `-fPIC` has no effect. On the 68k, data aligns
 to 2 bytes, structures return in `a1`, and `float` and `double` use
 software floating point. clang defines `NeXT`, `__NeXT__`, `__MACH__`,
 `__NEXTSTEP__` (the major version, by default 3), `__ARCHITECTURE__`
-and `__BIG_ENDIAN__` or `__LITTLE_ENDIAN__`.
+and `__BIG_ENDIAN__` or `__LITTLE_ENDIAN__`. Objective-C uses NeXT's
+fragile run time (`-fobjc-runtime=macosx-fragile-10.0`). A constant
+string (`@"..."`) is an object of the class `NXConstantString`
+(`-fconstant-string-class=NXConstantString -fno-constant-cfstrings`).
+An option on the command line changes these defaults.
 
 The sysroot (by default `m68k-next-nextstep/` or `i386-next-nextstep/`
 next to `bin/`) has `usr/include` and `usr/lib`. Programs are linked
