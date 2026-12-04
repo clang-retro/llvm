@@ -6,38 +6,41 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include <__assert>
-#include <__atomic/atomic.h>
-#include <__atomic/memory_order.h>
 #include <__config>
-#include <__mutex/once_flag.h>
-#include <__pstl/backends/statpart.h>
-#include <__utility/no_destroy.h>
 
-#include "std_thread_sched.h"
+#if _LIBCPP_HAS_THREADS
+
+#  include <__assert>
+#  include <__atomic/atomic.h>
+#  include <__atomic/memory_order.h>
+#  include <__mutex/once_flag.h>
+#  include <__pstl/backends/statpart.h>
+#  include <__utility/no_destroy.h>
+
+#  include "std_thread_sched.h"
 
 // Mac OS X 10.5 and earlier have no libdispatch. Use the std::thread
 // scheduler there.
-#if defined(__APPLE__) && __has_include(<dispatch/dispatch.h>)
-#  define _LIBCPP_STATPART_USE_DISPATCH 1
-#  include <dispatch/dispatch.h>
-#else
-#  define _LIBCPP_STATPART_USE_DISPATCH 0
-#endif
+#  if defined(__APPLE__) && __has_include(<dispatch/dispatch.h>)
+#    define _LIBCPP_STATPART_USE_DISPATCH 1
+#    include <dispatch/dispatch.h>
+#  else
+#    define _LIBCPP_STATPART_USE_DISPATCH 0
+#  endif
 
 // The thread pool API starts with Windows Vista. Use the std::thread
 // scheduler for earlier versions of Windows.
-#if defined(_WIN32)
-#  define WIN32_LEAN_AND_MEAN
-#  define NOMINMAX
-#  include <windows.h>
-#  if defined(_WIN32_WINNT) && _WIN32_WINNT >= 0x0600
-#    define _LIBCPP_STATPART_USE_WIN32_POOL 1
+#  if defined(_WIN32)
+#    define WIN32_LEAN_AND_MEAN
+#    define NOMINMAX
+#    include <windows.h>
+#    if defined(_WIN32_WINNT) && _WIN32_WINNT >= 0x0600
+#      define _LIBCPP_STATPART_USE_WIN32_POOL 1
+#    endif
 #  endif
-#endif
-#ifndef _LIBCPP_STATPART_USE_WIN32_POOL
-#  define _LIBCPP_STATPART_USE_WIN32_POOL 0
-#endif
+#  ifndef _LIBCPP_STATPART_USE_WIN32_POOL
+#    define _LIBCPP_STATPART_USE_WIN32_POOL 0
+#  endif
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
@@ -46,7 +49,7 @@ namespace __pstl::__statpart {
 // Type of the user function to apply to an iteration index.
 using callback_t = void (*)(void* context, size_t chunk);
 
-#if _LIBCPP_STATPART_USE_DISPATCH
+#  if _LIBCPP_STATPART_USE_DISPATCH
 // On Darwin platforms, we use libdispatch to provide parallel execution.
 
 void __apply(size_t chunk_count, void* context, callback_t func) noexcept {
@@ -54,7 +57,7 @@ void __apply(size_t chunk_count, void* context, callback_t func) noexcept {
   ::dispatch_apply_f(chunk_count, DISPATCH_APPLY_AUTO, context, func);
 }
 
-#elif _LIBCPP_STATPART_USE_WIN32_POOL
+#  elif _LIBCPP_STATPART_USE_WIN32_POOL
 // On Windows platforms, we use the thread pool API to provide parallel execution.
 
 // Context for the callbacks executed by the thread pool.
@@ -113,8 +116,8 @@ void __apply(size_t chunk_count, void* context, callback_t func) noexcept {
   CloseThreadpoolWork(work);
 }
 
-#elif _LIBCPP_HAS_THREADS
-// Otherwise, if threading is enabled on this platform, use the task scheduler built on top of std::thread.
+#  else
+// Otherwise, use the task scheduler built on top of std::thread.
 
 void __apply(size_t chunk_count, void* context, callback_t func) noexcept {
   _LIBCPP_ASSERT_INTERNAL(func != nullptr, "Attempting to apply a function which is a nullptr");
@@ -126,18 +129,15 @@ void __apply(size_t chunk_count, void* context, callback_t func) noexcept {
   sched.__get().apply(chunk_count, context, func);
 }
 
-#else
-// Finally, in case there's no threading available, apply the functor serially.
-// Calls like these should not happen in practice, but we need to preserve the semantics regardless.
-
-void __apply(size_t chunk_count, void* context, callback_t func) noexcept {
-  _LIBCPP_ASSERT_INTERNAL(func != nullptr, "Attempting to apply a function which is a nullptr");
-  for (size_t i = 0; i < chunk_count; ++i)
-    func(context, i);
-}
-
-#endif
+#  endif
 
 } // namespace __pstl::__statpart
 _LIBCPP_END_EXPLICIT_ABI_ANNOTATIONS
 _LIBCPP_END_NAMESPACE_STD
+
+#else
+
+// Otherwise, in case there's no threading available, we don't provide an implementation of __apply() at all,
+// as the PSTL code shouldn't reference this function in such case.
+
+#endif // _LIBCPP_HAS_THREADS
