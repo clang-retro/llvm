@@ -148,7 +148,7 @@ class Z80AsmParser : public MCTargetAsmParser {
                                SMLoc &EndLoc) override;
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
-  unsigned validateTargetOperandClass(MCParsedAsmOperand &Op,
+  unsigned validateTargetOperandClass(const MCParsedAsmOperand &Op,
                                       unsigned Kind) override;
 
   bool parseOperand(OperandVector &Operands, bool AllowCond);
@@ -360,9 +360,10 @@ LLVMInitializeZ80AsmParser() {
 
 // A register written literally in an instruction's syntax, like the HL of
 // "ex de, hl", is a token there.
-unsigned Z80AsmParser::validateTargetOperandClass(MCParsedAsmOperand &AsmOp,
-                                                  unsigned Kind) {
-  Z80Operand &Op = static_cast<Z80Operand &>(AsmOp);
+unsigned
+Z80AsmParser::validateTargetOperandClass(const MCParsedAsmOperand &AsmOp,
+                                         unsigned Kind) {
+  const Z80Operand &Op = static_cast<const Z80Operand &>(AsmOp);
   if (!Op.isReg())
     return Match_InvalidOperand;
   std::string Name = StringRef(getContext().getRegisterInfo()->getName(

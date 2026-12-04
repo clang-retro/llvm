@@ -297,15 +297,18 @@ namespace CallingConv {
     /// stateless compartment.
     CHERIoT_LibraryCall = 127,
 
+    /// Used for PISA kernel functions.
+    PISA_KERNEL = 128,
+
     /// The i8086 pascal convention (__pascal), as in 16-bit Windows: the
     /// arguments are pushed left to right and the callee removes them.
     /// Names are upper case, with no underscore prefix.
-    X86_16_Pascal = 128,
+    X86_16_Pascal = 129,
 
     /// Calling convention for Pascal functions and Toolbox traps on classic
     /// 68k Mac OS: arguments pushed left to right, the callee pops them,
     /// and the result is left in a stack slot above the arguments.
-    M68k_Pascal = 129,
+    M68k_Pascal = 130,
 
     /// The highest possible ID. Must be some 2^k - 1.
     MaxID = 1023
@@ -333,6 +336,7 @@ constexpr bool isCallableCC(CallingConv::ID CC) {
   case CallingConv::AMDGPU_PS:
   case CallingConv::AMDGPU_VS:
   case CallingConv::SPIR_KERNEL:
+  case CallingConv::PISA_KERNEL:
   case CallingConv::PTX_Kernel:
     return false;
   default:
