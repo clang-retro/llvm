@@ -43,8 +43,6 @@ M68kELFMCAsmInfo::M68kELFMCAsmInfo(const Triple &T,
   initializeAtSpecifiers(atSpecifiers);
 }
 
-void M68kMachOMCAsmInfo::anchor() {}
-
 /// Set the Mach-O assembler properties for NeXTSTEP on 68k: 32-bit code
 /// pointers, big-endian data, no 64-bit data directive and the Motorola
 /// syntax of the ELF targets.

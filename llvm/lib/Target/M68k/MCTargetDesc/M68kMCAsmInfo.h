@@ -29,8 +29,6 @@ public:
 /// The assembler properties of NeXTSTEP and OPENSTEP on 68k, which use
 /// Mach-O object files.
 class M68kMachOMCAsmInfo : public MCAsmInfoDarwin {
-  virtual void anchor();
-
 public:
   explicit M68kMachOMCAsmInfo(const Triple &Triple,
                               const MCTargetOptions &Options);

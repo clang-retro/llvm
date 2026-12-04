@@ -13,11 +13,11 @@ define dso_local i32 @udiv(i32 noundef %0, i32 noundef %1) local_unnamed_addr ad
 ; CHECK-NEXT:    pushw %di
 ; CHECK-NEXT:    pushw %si
 ; CHECK-NEXT:    subw $20, %sp
-; CHECK-NEXT:    movw $0, -8(%bp) # 2-byte Folded Spill
+; CHECK-NEXT:    movw $0, -6(%bp) # 2-byte Folded Spill
 ; CHECK-NEXT:    movw 6(%bp), %ax
-; CHECK-NEXT:    movw %ax, -6(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %ax, -8(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw 4(%bp), %ax
-; CHECK-NEXT:    movw %ax, -14(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %ax, -10(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw $32, %cx
 ; CHECK-NEXT:    xorw %si, %si
 ; CHECK-NEXT:    xorw %di, %di
@@ -25,53 +25,48 @@ define dso_local i32 @udiv(i32 noundef %0, i32 noundef %1) local_unnamed_addr ad
 ; CHECK-NEXT:    movw %di, %ax
 ; CHECK-NEXT:    jmp .LBB0_1
 ; CHECK-NEXT:  .LBB0_3: # in Loop: Header=BB0_1 Depth=1
-; CHECK-NEXT:    movw %di, -16(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw %cx, -18(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw -14(%bp), %di # 2-byte Reload
+; CHECK-NEXT:    movw %di, -12(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %cx, -14(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw -10(%bp), %di # 2-byte Reload
 ; CHECK-NEXT:    movw %di, %bx
 ; CHECK-NEXT:    movb $15, %cl
 ; CHECK-NEXT:    shrw %cl, %bx
-; CHECK-NEXT:    movw -6(%bp), %dx # 2-byte Reload
+; CHECK-NEXT:    movw -8(%bp), %dx # 2-byte Reload
 ; CHECK-NEXT:    addw %dx, %dx
 ; CHECK-NEXT:    addw %di, %di
-; CHECK-NEXT:    movw %di, -14(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw -24(%bp), %si # 2-byte Reload
+; CHECK-NEXT:    movw %di, -10(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw -20(%bp), %si # 2-byte Reload
 ; CHECK-NEXT:    shrw %cl, %si
-; CHECK-NEXT:    movw -12(%bp), %cx # 2-byte Reload
+; CHECK-NEXT:    movw -24(%bp), %cx # 2-byte Reload
 ; CHECK-NEXT:    addw %cx, %cx
-; CHECK-NEXT:    movw -8(%bp), %ax # 2-byte Reload
-; CHECK-NEXT:    subw -18(%bp), %ax # 2-byte Folded Reload
-; CHECK-NEXT:    movw %ax, -8(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw %bx, -6(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw -6(%bp), %ax # 2-byte Reload
+; CHECK-NEXT:    subw -14(%bp), %ax # 2-byte Folded Reload
+; CHECK-NEXT:    movw %ax, -6(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw %dx, %di
-; CHECK-NEXT:    movw -6(%bp), %bx # 2-byte Reload
 ; CHECK-NEXT:    leaw (%bx,%di), %dx
-; CHECK-NEXT:    movw %dx, -6(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw %si, -12(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %dx, -8(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %si, %bx
 ; CHECK-NEXT:    movw %cx, %si
-; CHECK-NEXT:    movw -12(%bp), %bx # 2-byte Reload
 ; CHECK-NEXT:    leaw (%bx,%si), %dx
-; CHECK-NEXT:    movw -10(%bp), %si # 2-byte Reload
-; CHECK-NEXT:    sbbw -16(%bp), %si # 2-byte Folded Reload
-; CHECK-NEXT:    movw -20(%bp), %cx # 2-byte Reload
+; CHECK-NEXT:    movw -22(%bp), %si # 2-byte Reload
+; CHECK-NEXT:    sbbw -12(%bp), %si # 2-byte Folded Reload
+; CHECK-NEXT:    movw -16(%bp), %cx # 2-byte Reload
 ; CHECK-NEXT:    decw %cx
-; CHECK-NEXT:    movw -22(%bp), %ax # 2-byte Reload
+; CHECK-NEXT:    movw -18(%bp), %ax # 2-byte Reload
 ; CHECK-NEXT:    movw %ax, %di
 ; CHECK-NEXT:    je .LBB0_4
 ; CHECK-NEXT:  .LBB0_1: # =>This Inner Loop Header: Depth=1
-; CHECK-NEXT:    movw %cx, -20(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw %di, -24(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw %dx, -12(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw -8(%bp), %dx # 2-byte Reload
+; CHECK-NEXT:    movw %cx, -16(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %di, -20(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %dx, -24(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw -6(%bp), %dx # 2-byte Reload
 ; CHECK-NEXT:    movw %dx, %bx
 ; CHECK-NEXT:    movb $15, %cl
 ; CHECK-NEXT:    shrw %cl, %bx
 ; CHECK-NEXT:    addw %si, %si
-; CHECK-NEXT:    movw %bx, -10(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw %si, %di
-; CHECK-NEXT:    movw -10(%bp), %bx # 2-byte Reload
 ; CHECK-NEXT:    leaw (%bx,%di), %si
-; CHECK-NEXT:    movw -6(%bp), %di # 2-byte Reload
+; CHECK-NEXT:    movw -8(%bp), %di # 2-byte Reload
 ; CHECK-NEXT:    shrw %cl, %di
 ; CHECK-NEXT:    addw %dx, %dx
 ; CHECK-NEXT:    movw %di, %bx
@@ -79,16 +74,16 @@ define dso_local i32 @udiv(i32 noundef %0, i32 noundef %1) local_unnamed_addr ad
 ; CHECK-NEXT:    leaw (%bx,%di), %bx
 ; CHECK-NEXT:    addw %ax, %ax
 ; CHECK-NEXT:    movw 8(%bp), %cx
-; CHECK-NEXT:    movw %bx, -8(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %bx, -6(%bp) # 2-byte Spill
 ; CHECK-NEXT:    cmpw %cx, %bx
 ; CHECK-NEXT:    movw %cx, %bx
-; CHECK-NEXT:    movw %si, -10(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %si, -22(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw 10(%bp), %di
 ; CHECK-NEXT:    sbbw %di, %si
 ; CHECK-NEXT:    pushfw
 ; CHECK-NEXT:    popw %cx
 ; CHECK-NEXT:    sbbw $-1, %ax
-; CHECK-NEXT:    movw %ax, -22(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %ax, -18(%bp) # 2-byte Spill
 ; CHECK-NEXT:    pushw %cx
 ; CHECK-NEXT:    popfw
 ; CHECK-NEXT:    movw %bx, %cx
