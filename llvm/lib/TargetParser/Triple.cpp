@@ -984,6 +984,10 @@ Triple::SubArchType Triple::parseSubArch(StringRef SubArchName) {
 }
 
 static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
+  // NeXTSTEP and OPENSTEP use Mach-O on every processor (68k, i386, SPARC
+  // and HP-PA).
+  if (T.isOSNeXTSTEP())
+    return Triple::MachO;
   switch (T.getArch()) {
   case Triple::UnknownArch:
   case Triple::aarch64:
@@ -2709,8 +2713,10 @@ LongDoubleFormat Triple::getDefaultLongDoubleFormat() const {
     return LongDoubleFormat::IEEEquad;
   case sparc:
   case sparcel:
-    // GCC uses IEEE double for bare-metal, NetBSD, and RTEMS SPARC V8 targets.
-    if (getOS() == UnknownOS || getOS() == NetBSD || getOS() == RTEMS)
+    // GCC uses IEEE double for bare-metal, NetBSD, OpenBSD, and RTEMS SPARC V8
+    // targets.
+    if (getOS() == UnknownOS || getOS() == NetBSD || getOS() == OpenBSD ||
+        getOS() == RTEMS)
       return LongDoubleFormat::IEEEdouble;
     return LongDoubleFormat::IEEEquad;
   case ppc:

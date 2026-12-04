@@ -2,7 +2,7 @@
 
 ## The toolchain package
 
-The [clang-dos toolchain
+The [clang-retro toolchain
 package](https://clang-retro.github.io/dos-sdk/toolchain/) has a build of
 this repository with every sysroot. Its nightly release is rebuilt from
 `main` here.
@@ -31,7 +31,7 @@ or all of them with dos-sdk's
 
 ## CI
 
-`.github/workflows/clang-dos-toolchain.yml` builds the toolchain package
+`.github/workflows/clang-retro-toolchain.yml` builds the toolchain package
 with each pull request's commit and runs its smoke test on every target,
 using dos-sdk's toolchain workflow. A push to `main` builds both hosts and
 publishes the LLVM tools in the `llvm-prebuilt` release, where the

@@ -56,6 +56,7 @@ add_clang_library(clangDriver
   ToolChains/Arch/VE.cpp
   ToolChains/Arch/X86.cpp
   ToolChains/AIX.cpp
+  ToolChains/AIXPS2.cpp
   ToolChains/AmigaOS.cpp
   ToolChains/AtariTOS.cpp
   ToolChains/AMDGPU.cpp
@@ -95,6 +96,7 @@ add_clang_library(clangDriver
   ToolChains/MSP430.cpp
   ToolChains/MSVC.cpp
   ToolChains/NetBSD.cpp
+  ToolChains/NeXTSTEP.cpp
   ToolChains/OHOS.cpp
   ToolChains/OpenBSD.cpp
   ToolChains/PS4CPU.cpp

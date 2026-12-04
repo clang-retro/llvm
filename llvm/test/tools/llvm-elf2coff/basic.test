@@ -1,0 +1,89 @@
+## A small program linked the way aixps2.ld links one: the text at 0x10d0
+## (its offset in the file, 0xd0, past the 168 bytes of headers), the data
+## at 0x400000 plus the text's end in the file modulo 4K, and the bss after
+## it. The COFF file has the headers, the text and the data one after
+## another.
+
+# RUN: yaml2obj %s -o %t.elf
+# RUN: llvm-elf2coff %t.elf -o %t.coff --magic=aixps2 -v | FileCheck %s --check-prefix=LAYOUT
+# RUN: od -An -v -tx1 %t.coff | FileCheck %s
+
+# LAYOUT: text 8, data 4, bss 8 bytes, 0 symbols
+
+## The file header: AIX PS/2's magic, three sections, no time stamp and no
+## symbols, the optional header's size, and the flags (no relocations, an
+## executable, no line numbers or local symbols, little-endian, AIX PS/2).
+# CHECK:      75 01 03 00 00 00 00 00 00 00 00 00 00 00 00 00
+# CHECK-NEXT: 1c 00 0f 09
+## The optional header: ZMAGIC, the sizes, the entry point and the text
+## and data addresses.
+# CHECK-SAME:             0b 01 00 00 08 00 00 00 04 00 00 00
+# CHECK-NEXT: 08 00 00 00 d0 10 00 00 d0 10 00 00 d8 00 40 00
+## The sections: each address with its size and file offset, and the kind.
+# CHECK-NEXT: 2e 74 65 78 74 00 00 00 d0 10 00 00 d0 10 00 00
+# CHECK-NEXT: 08 00 00 00 d0 00 00 00 00 00 00 00 00 00 00 00
+# CHECK-NEXT: 00 00 00 00 20 00 00 00 2e 64 61 74 61 00 00 00
+# CHECK-NEXT: d8 00 40 00 d8 00 40 00 04 00 00 00 d8 00 00 00
+# CHECK-NEXT: 00 00 00 00 00 00 00 00 00 00 00 00 40 00 00 00
+# CHECK-NEXT: 2e 62 73 73 00 00 00 00 dc 00 40 00 dc 00 40 00
+# CHECK-NEXT: 08 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# CHECK-NEXT: 00 00 00 00 80 00 00 00 00 00 00 00 00 00 00 00
+## Zeros up to the text at 0xd0, then the text and the data.
+# CHECK-NEXT: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# CHECK-NEXT: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00 00
+# CHECK-NEXT: b8 d8 00 40 00 c3 90 90 2a 00 00 00{{$}}
+
+## The System V magic by default. With --symbols, a symbol table after the
+## data: the name (or its offset in the string table), the value, the
+## section, the type (a function or not) and the class (2 global, 3 local),
+## then the string table with its size first.
+# RUN: llvm-elf2coff %t.elf -o %t.sym.coff --symbols -v | FileCheck %s --check-prefix=SYMLAYOUT
+# RUN: od -An -v -tx1 -N 20 %t.sym.coff | FileCheck %s --check-prefix=SYMHDR
+# RUN: od -An -v -tx1 -j 0xdc %t.sym.coff | FileCheck %s --check-prefix=SYMS
+# SYMLAYOUT: text 8, data 4, bss 8 bytes, 3 symbols
+# SYMHDR:      4c 01 03 00 00 00 00 00 dc 00 00 00 03 00 00 00
+# SYMHDR-NEXT: 1c 00 07 01
+# SYMS:      5f 73 74 61 72 74 00 00 d0 10 00 00 01 00 20 00
+# SYMS-NEXT: 02 00 00 00 00 00 04 00 00 00 d8 00 40 00 02 00
+# SYMS-NEXT: 00 00 02 00 62 75 66 00 00 00 00 00 dc 00 40 00
+# SYMS-NEXT: 03 00 00 00 03 00 14 00 00 00 61 5f 6c 6f 6e 67
+# SYMS-NEXT: 5f 76 61 72 69 61 62 6c 65 00{{$}}
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2LSB
+  Type:    ET_EXEC
+  Machine: EM_386
+  Entry:   0x10d0
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address: 0x10d0
+    Content: B8D8004000C39090
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x4000d8
+    Content: '2A000000'
+  - Name:    .bss
+    Type:    SHT_NOBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x4000dc
+    Size:    8
+Symbols:
+  - Name:    _start
+    Type:    STT_FUNC
+    Section: .text
+    Value:   0x10d0
+    Binding: STB_GLOBAL
+  - Name:    a_long_variable
+    Type:    STT_OBJECT
+    Section: .data
+    Value:   0x4000d8
+    Binding: STB_GLOBAL
+  - Name:    buf
+    Type:    STT_OBJECT
+    Section: .bss
+    Value:   0x4000dc

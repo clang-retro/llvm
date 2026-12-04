@@ -1,0 +1,36 @@
+## Apple's classic tools (cctools ranlib and ld_classic, the linker for
+## NeXTSTEP) read the table of contents of a BSD or Darwin archive in the
+## byte order of its Mach-O members. So the table is big-endian for
+## big-endian Mach-O objects (here, 68k objects for NeXTSTEP), and stays
+## little-endian for little-endian ones.
+
+# REQUIRES: m68k-registered-target, x86-registered-target
+# RUN: rm -rf %t && split-file %s %t
+# RUN: llvm-mc -triple m68k-next-nextstep3 -filetype=obj %t/m68k.s -o %t/m68k.o
+# RUN: llvm-ar rcs --format=darwin %t/m68k.a %t/m68k.o
+# RUN: llvm-ar rcs --format=bsd %t/m68k-bsd.a %t/m68k.o
+
+## The first word after the 12-byte member name "__.SYMDEF" is the size of
+## the ranlib entries: two symbols of 8 bytes each.
+# RUN: od -A n -t x1 -j 80 -N 4 %t/m68k.a | FileCheck %s --check-prefix=BIG
+# RUN: od -A n -t x1 -j 80 -N 4 %t/m68k-bsd.a | FileCheck %s --check-prefix=BIG
+# BIG: 00 00 00 10
+
+# RUN: llvm-mc -triple i386-apple-darwin -filetype=obj %t/x86.s -o %t/x86.o
+# RUN: llvm-ar rcs --format=darwin %t/x86.a %t/x86.o
+# RUN: od -A n -t x1 -j 80 -N 4 %t/x86.a | FileCheck %s --check-prefix=LITTLE
+# LITTLE: 10 00 00 00
+
+#--- m68k.s
+	.globl	_f
+	.globl	_g
+_f:
+_g:
+	rts
+
+#--- x86.s
+	.globl	_f
+	.globl	_g
+_f:
+_g:
+	ret

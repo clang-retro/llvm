@@ -27,6 +27,9 @@
 # RUN: llvm-readobj --file-headers %t4ppc32 | FileCheck --check-prefixes=CHECK,PPC32,LINUX,PPCBE %s
 # RUN: ld.lld -m elf32ppclinux %tppc32 -o %t5ppc32
 # RUN: llvm-readobj --file-headers %t5ppc32 | FileCheck --check-prefixes=CHECK,PPC32,LINUX,PPCBE %s
+# clang's NetBSD driver passes -m elf32ppc_nbsd, as for GNU ld.
+# RUN: ld.lld -m elf32ppc_nbsd %tppc32 -o %t6ppc32
+# RUN: llvm-readobj --file-headers %t6ppc32 | FileCheck --check-prefixes=CHECK,PPC32,LINUX,PPCBE %s
 
 # RUN: llvm-mc -filetype=obj -triple=powerpcle-unknown-linux %s -o %tppc32le
 # RUN: ld.lld -m elf32lppc %tppc32le -o %t2ppc32le

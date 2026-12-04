@@ -190,6 +190,31 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_TRUE(T.isOSSCO());
   EXPECT_TRUE(Triple("i486-pc-sco3.2v5.0.7").isOSSCO());
 
+  T = Triple("i386-ibm-aixps2");
+  EXPECT_EQ(Triple::x86, T.getArch());
+  EXPECT_EQ(Triple::IBM, T.getVendor());
+  EXPECT_EQ(Triple::AIXPS2, T.getOS());
+  EXPECT_EQ(Triple::ELF, T.getObjectFormat());
+  EXPECT_TRUE(T.isOSAIXPS2());
+  EXPECT_FALSE(T.isOSAIX());
+  EXPECT_TRUE(Triple("powerpc-ibm-aix7.2").isOSAIX());
+
+  T = Triple("m68k-next-nextstep3");
+  EXPECT_EQ(Triple::m68k, T.getArch());
+  EXPECT_EQ(Triple::NeXT, T.getVendor());
+  EXPECT_EQ(Triple::NeXTSTEP, T.getOS());
+  EXPECT_EQ(Triple::MachO, T.getObjectFormat());
+  EXPECT_TRUE(T.isOSNeXTSTEP());
+  EXPECT_FALSE(T.isOSDarwin());
+  EXPECT_EQ(VersionTuple(3), T.getOSVersion());
+
+  T = Triple("i386-next-openstep4.2");
+  EXPECT_EQ(Triple::x86, T.getArch());
+  EXPECT_EQ(Triple::NeXT, T.getVendor());
+  EXPECT_EQ(Triple::NeXTSTEP, T.getOS());
+  EXPECT_EQ(Triple::MachO, T.getObjectFormat());
+  EXPECT_TRUE(T.isOSNeXTSTEP());
+
   T = Triple("powerpc-apple-macosclassic");
   EXPECT_EQ(Triple::ppc, T.getArch());
   EXPECT_EQ(Triple::Apple, T.getVendor());
@@ -1972,12 +1997,15 @@ TEST(TripleTest, DefaultLongDoubleFormat) {
       LongDoubleFormat::IEEEdouble,
       Triple("thumbv7-unknown-linux-gnueabi").getDefaultLongDoubleFormat());
 
-  // SPARC V8 uses IEEE double for bare-metal, NetBSD, and RTEMS targets. Linux,
-  // Solaris, and other targets use IEEE quad. SPARC V9 always uses IEEE quad.
+  // SPARC V8 uses IEEE double for bare-metal, NetBSD, OpenBSD, and RTEMS
+  // targets. Linux, Solaris, and other targets use IEEE quad. SPARC V9 always
+  // uses IEEE quad.
   EXPECT_EQ(LongDoubleFormat::IEEEdouble,
             Triple("sparc-unknown-unknown").getDefaultLongDoubleFormat());
   EXPECT_EQ(LongDoubleFormat::IEEEdouble,
             Triple("sparc-unknown-netbsd").getDefaultLongDoubleFormat());
+  EXPECT_EQ(LongDoubleFormat::IEEEdouble,
+            Triple("sparc-unknown-openbsd").getDefaultLongDoubleFormat());
   EXPECT_EQ(LongDoubleFormat::IEEEdouble,
             Triple("sparc-unknown-rtems").getDefaultLongDoubleFormat());
   EXPECT_EQ(LongDoubleFormat::IEEEquad,
@@ -4289,6 +4317,7 @@ TEST(TripleTest, X86_16) {
   EXPECT_EQ("cpm", Triple::getOSTypeName(Triple::CPM));
   EXPECT_EQ("irix", Triple::getOSTypeName(Triple::IRIX));
   EXPECT_EQ("sco", Triple::getOSTypeName(Triple::SCO));
+  EXPECT_EQ("aixps2", Triple::getOSTypeName(Triple::AIXPS2));
   EXPECT_EQ("macosclassic", Triple::getOSTypeName(Triple::MacOSClassic));
   EXPECT_EQ("omf", Triple::getObjectFormatTypeName(Triple::OMF));
   EXPECT_EQ(Triple::i8086, Triple::getArchTypeForLLVMName("i8086"));

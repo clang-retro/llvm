@@ -26,7 +26,7 @@
 #define SEPARATOR ;
 #endif
 
-#if defined(__APPLE__)
+#if defined(__APPLE__) || defined(__NeXT__)
 #define HIDDEN(name) .private_extern name
 #define LOCAL_LABEL(name) L_##name
 // tell linker it can break up file at label boundaries

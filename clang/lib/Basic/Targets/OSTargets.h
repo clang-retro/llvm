@@ -913,6 +913,40 @@ public:
       : OSTargetInfo<Target>(Triple, Opts) {}
 };
 
+// NeXTSTEP 3.x and OPENSTEP 4.x on 68k and i386.
+template <typename Target>
+class LLVM_LIBRARY_VISIBILITY NeXTSTEPTargetInfo : public OSTargetInfo<Target> {
+protected:
+  /// Define what NeXT's cc (gcc 2.x) defined: NeXT, unix, __MACH__, the
+  /// byte order and __ARCHITECTURE__, plus __NeXT__ and __NEXTSTEP__ with
+  /// its major version, which is 4 for OPENSTEP.
+  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
+                    MacroBuilder &Builder) const override {
+    DefineStd(Builder, "NeXT", Opts);
+    DefineStd(Builder, "unix", Opts);
+    Builder.defineMacro("__MACH__");
+    Builder.defineMacro("__NEXTSTEP__",
+                        Twine(Triple.getOSMajorVersion()
+                                  ? Triple.getOSMajorVersion()
+                                  : 3));
+    if (Triple.isLittleEndian())
+      Builder.defineMacro("__LITTLE_ENDIAN__");
+    else
+      Builder.defineMacro("__BIG_ENDIAN__");
+    Builder.defineMacro("__ARCHITECTURE__",
+                        Triple.getArch() == llvm::Triple::m68k ? "\"m68k\""
+                                                               : "\"i386\"");
+    if (Opts.C11) {
+      Builder.defineMacro("__STDC_NO_ATOMICS__");
+      Builder.defineMacro("__STDC_NO_THREADS__");
+    }
+  }
+
+public:
+  NeXTSTEPTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : OSTargetInfo<Target>(Triple, Opts) {}
+};
+
 // SGI IRIX 5.x and 6.x on MIPS.
 template <typename Target>
 class LLVM_LIBRARY_VISIBILITY IRIXTargetInfo : public OSTargetInfo<Target> {
@@ -993,6 +1027,37 @@ public:
       : OSTargetInfo<Target>(Triple, Opts) {
     // The SVR4 i386 ABI: wchar_t is long.
     this->WCharType = TargetInfo::SignedLong;
+  }
+};
+
+// IBM AIX PS/2 (1.1 to 1.3) on 32-bit x86: a System V Release 3 kernel
+// (from Locus) with BSD additions, and COFF programs.
+template <typename Target>
+class LLVM_LIBRARY_VISIBILITY AIXPS2TargetInfo : public OSTargetInfo<Target> {
+protected:
+  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
+                    MacroBuilder &Builder) const override {
+    // What IBM's cc defined (from /etc/cc.cfg): _AIX, AIX, ps2, i386,
+    // _I386 and _U386. AIX and ps2 are in the user's namespace, so only
+    // outside strict modes, as with unix and i386.
+    DefineStd(Builder, "unix", Opts);
+    // The object files are ELF; only the linked program is COFF.
+    Builder.defineMacro("__ELF__");
+    Builder.defineMacro("_AIX");
+    Builder.defineMacro("_I386");
+    Builder.defineMacro("_U386");
+    Builder.defineMacro("__AIXPS2__");
+    if (Opts.GNUMode) {
+      Builder.defineMacro("AIX");
+      Builder.defineMacro("ps2");
+    }
+  }
+
+public:
+  AIXPS2TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : OSTargetInfo<Target>(Triple, Opts) {
+    // <stddef.h> on AIX PS/2: wchar_t is unsigned long.
+    this->WCharType = TargetInfo::UnsignedLong;
   }
 };
 

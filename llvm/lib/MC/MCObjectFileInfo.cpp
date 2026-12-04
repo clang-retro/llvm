@@ -145,6 +145,11 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
     = Ctx->getMachOSection("__TEXT", "__const", 0,
                            SectionKind::getReadOnly());
 
+  // ld_classic, the linker of NeXTSTEP, does not know the 16-byte literal
+  // section type. Put these constants in __TEXT,__const.
+  if (T.isOSNeXTSTEP())
+    SixteenByteConstantSection = ReadOnlySection;
+
   // If the target is not powerpc, map the coal sections to the non-coal
   // sections.
   //
@@ -157,7 +162,9 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
     = Ctx->getMachOSection("__DATA", "__const", 0,
                            SectionKind::getReadOnlyWithRel());
 
-  if (ArchTy == Triple::ppc || ArchTy == Triple::ppc64) {
+  // NeXTSTEP's programs are linked by ld_classic, which takes weak
+  // definitions only in coalesced sections.
+  if (ArchTy == Triple::ppc || ArchTy == Triple::ppc64 || T.isOSNeXTSTEP()) {
     TextCoalSection
       = Ctx->getMachOSection("__TEXT", "__textcoal_nt",
                              MachO::S_COALESCED |

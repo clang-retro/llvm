@@ -6,25 +6,36 @@
 
 ; On MIPS I a double load is split into two lwc1. The two halves must end up
 ; in the even/odd registers of the f64 pair: the even register holds the low
-; word and the odd register holds the high word.
+; word and the odd register holds the high word. MIPS I has no mov.s on an odd
+; register, so a copy into the odd register goes through a GPR (mfc1/mtc1).
 
 define double @load_f64(ptr %p) {
 ; O0-LE-LABEL: load_f64:
 ; O0-LE:       # %bb.0: # %entry
+; O0-LE-NEXT:    addiu $sp, $sp, -8
+; O0-LE-NEXT:    .cfi_def_cfa_offset 8
 ; O0-LE-NEXT:    lwc1 $f0, 0($4)
 ; O0-LE-NEXT:    lwc1 $f2, 4($4)
 ; O0-LE-NEXT:    nop
 ; O0-LE-NEXT:    # kill: def $f0 killed $f0 def $d0
-; O0-LE-NEXT:    mov.s $f1, $f2
+; O0-LE-NEXT:    mfc1 $1, $f2
+; O0-LE-NEXT:    nop
+; O0-LE-NEXT:    mtc1 $1, $f1
+; O0-LE-NEXT:    addiu $sp, $sp, 8
 ; O0-LE-NEXT:    jr $ra
 ; O0-LE-NEXT:    nop
 ;
 ; O0-BE-LABEL: load_f64:
 ; O0-BE:       # %bb.0: # %entry
+; O0-BE-NEXT:    addiu $sp, $sp, -8
+; O0-BE-NEXT:    .cfi_def_cfa_offset 8
 ; O0-BE-NEXT:    lwc1 $f2, 0($4)
 ; O0-BE-NEXT:    lwc1 $f0, 4($4)
 ; O0-BE-NEXT:    # kill: def $f0 killed $f0 def $d0
-; O0-BE-NEXT:    mov.s $f1, $f2
+; O0-BE-NEXT:    mfc1 $1, $f2
+; O0-BE-NEXT:    nop
+; O0-BE-NEXT:    mtc1 $1, $f1
+; O0-BE-NEXT:    addiu $sp, $sp, 8
 ; O0-BE-NEXT:    jr $ra
 ; O0-BE-NEXT:    nop
 ;
@@ -49,31 +60,47 @@ entry:
 define double @load_two_f64(ptr %p, ptr %q) {
 ; O0-LE-LABEL: load_two_f64:
 ; O0-LE:       # %bb.0: # %entry
+; O0-LE-NEXT:    addiu $sp, $sp, -8
+; O0-LE-NEXT:    .cfi_def_cfa_offset 8
 ; O0-LE-NEXT:    lwc1 $f0, 0($4)
 ; O0-LE-NEXT:    lwc1 $f2, 4($4)
 ; O0-LE-NEXT:    nop
 ; O0-LE-NEXT:    # kill: def $f0 killed $f0 def $d0
-; O0-LE-NEXT:    mov.s $f1, $f2
+; O0-LE-NEXT:    mfc1 $1, $f2
+; O0-LE-NEXT:    nop
+; O0-LE-NEXT:    mtc1 $1, $f1
 ; O0-LE-NEXT:    lwc1 $f2, 0($5)
 ; O0-LE-NEXT:    lwc1 $f4, 4($5)
 ; O0-LE-NEXT:    nop
 ; O0-LE-NEXT:    # kill: def $f2 killed $f2 def $d1
-; O0-LE-NEXT:    mov.s $f3, $f4
+; O0-LE-NEXT:    mfc1 $1, $f4
+; O0-LE-NEXT:    nop
+; O0-LE-NEXT:    mtc1 $1, $f3
+; O0-LE-NEXT:    nop
 ; O0-LE-NEXT:    add.d $f0, $f0, $f2
+; O0-LE-NEXT:    addiu $sp, $sp, 8
 ; O0-LE-NEXT:    jr $ra
 ; O0-LE-NEXT:    nop
 ;
 ; O0-BE-LABEL: load_two_f64:
 ; O0-BE:       # %bb.0: # %entry
+; O0-BE-NEXT:    addiu $sp, $sp, -8
+; O0-BE-NEXT:    .cfi_def_cfa_offset 8
 ; O0-BE-NEXT:    lwc1 $f2, 0($4)
 ; O0-BE-NEXT:    lwc1 $f0, 4($4)
 ; O0-BE-NEXT:    # kill: def $f0 killed $f0 def $d0
-; O0-BE-NEXT:    mov.s $f1, $f2
+; O0-BE-NEXT:    mfc1 $1, $f2
+; O0-BE-NEXT:    nop
+; O0-BE-NEXT:    mtc1 $1, $f1
 ; O0-BE-NEXT:    lwc1 $f4, 0($5)
 ; O0-BE-NEXT:    lwc1 $f2, 4($5)
 ; O0-BE-NEXT:    # kill: def $f2 killed $f2 def $d1
-; O0-BE-NEXT:    mov.s $f3, $f4
+; O0-BE-NEXT:    mfc1 $1, $f4
+; O0-BE-NEXT:    nop
+; O0-BE-NEXT:    mtc1 $1, $f3
+; O0-BE-NEXT:    nop
 ; O0-BE-NEXT:    add.d $f0, $f0, $f2
+; O0-BE-NEXT:    addiu $sp, $sp, 8
 ; O0-BE-NEXT:    jr $ra
 ; O0-BE-NEXT:    nop
 ;

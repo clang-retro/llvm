@@ -225,6 +225,11 @@ unsigned char M68kSubtarget::classifyExternalReference(const Module &M) const {
   if (TM.shouldAssumeDSOLocal(nullptr))
     return classifyLocalReference(nullptr);
 
+  // Mach-O has no GOT. A static NeXTSTEP program reaches every symbol,
+  // including the run-time library functions, by its address.
+  if (TargetTriple.isOSBinFormatMachO() && !isPositionIndependent())
+    return classifyLocalReference(nullptr);
+
   if (isPositionIndependent())
     return M68kII::MO_GOTPCREL;
 

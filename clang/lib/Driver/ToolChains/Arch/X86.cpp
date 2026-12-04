@@ -133,13 +133,22 @@ std::string x86::getX86TargetCPU(const Driver &D, const ArgList &Args,
 
   // SCO UnixWare and OpenServer run on the i386 and do not save SSE
   // registers (before UnixWare 7.1.3 and OpenServer 5.0.7, at least), so
-  // the CPU of the arch name, with x87 floating point.
-  if (Triple.isOSSCO())
+  // the CPU of the arch name, with x87 floating point. AIX PS/2 (on the
+  // PS/2 models 70 and 80, from 1989) is the same.
+  if (Triple.isOSSCO() || Triple.isOSAIXPS2())
     return llvm::StringSwitch<std::string>(Triple.getArchName())
         .Case("i486", "i486")
         .Case("i586", "pentium")
         .Case("i686", "pentiumpro")
         .Default("i386");
+
+  // NeXTSTEP for Intel needs at least a 486 and does not save SSE
+  // registers.
+  if (Triple.isOSNeXTSTEP())
+    return llvm::StringSwitch<std::string>(Triple.getArchName())
+        .Case("i586", "pentium")
+        .Case("i686", "pentiumpro")
+        .Default("i486");
 
   switch (Triple.getOS()) {
   case llvm::Triple::NetBSD:

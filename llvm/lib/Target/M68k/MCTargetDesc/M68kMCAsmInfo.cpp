@@ -42,3 +42,30 @@ M68kELFMCAsmInfo::M68kELFMCAsmInfo(const Triple &T,
 
   initializeAtSpecifiers(atSpecifiers);
 }
+
+void M68kMachOMCAsmInfo::anchor() {}
+
+/// Set the Mach-O assembler properties for NeXTSTEP on 68k: 32-bit code
+/// pointers, big-endian data, no 64-bit data directive and the Motorola
+/// syntax of the ELF targets.
+M68kMachOMCAsmInfo::M68kMachOMCAsmInfo(const Triple &T,
+                                       const MCTargetOptions &Options)
+    : MCAsmInfoDarwin(Options) {
+  CodePointerSize = 4;
+  CalleeSaveStackSlotSize = 4;
+
+  IsLittleEndian = false;
+
+  // There is no 64-bit relocation for 68k Mach-O.
+  Data64bitsDirective = nullptr;
+
+  SupportsDebugInformation = true;
+  // The classic linker (ld_classic) cannot read the absolute FDE symbol
+  // differences, so keep the default section-relative ones.
+  DwarfFDESymbolsUseAbsDiff = false;
+
+  UseMotorolaIntegers = true;
+  CommentString = ";";
+
+  initializeAtSpecifiers(atSpecifiers);
+}

@@ -75,6 +75,14 @@ def FeatureCRBits    : SubtargetFeature<"crbits", "UseCRBits", "true",
 def FeatureFPU       : SubtargetFeature<"fpu","HasFPU","true",
                                         "Enable classic FPU instructions",
                                         [FeatureHardFloat]>;
+// The POWER architecture (RIOS, the first RS/6000s that AIX 3 runs on):
+// only the instructions it shares with PowerPC. It has no divw, divwu,
+// mulhw, mulhwu, extsb, subf, single-precision arithmetic, fctiw or
+// load-reserve; the back end avoids them.
+def FeaturePOWER1    : SubtargetFeature<"power1", "IsPOWER1", "true",
+                                        "Use only instructions the POWER "
+                                        "architecture shares with PowerPC",
+                                        [FeatureFPU]>;
 def FeatureAltivec   : SubtargetFeature<"altivec","HasAltivec", "true",
                                         "Enable Altivec instructions",
                                         [FeatureFPU]>;

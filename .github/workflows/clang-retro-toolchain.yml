@@ -1,4 +1,4 @@
-# Build the clang-dos toolchain packages with this commit of clang-dos/llvm and run the
+# Build the clang-retro toolchain packages with this commit of clang-retro/llvm and run the
 # smoke test on every target, using dos-sdk's toolchain workflow. The other
 # repositories are taken at their default branches. Pull requests build the
 # Linux-hosted package only.
@@ -9,7 +9,7 @@
 # building this commit again. Running the workflow by hand on main does the
 # same, for when dos-sdk's build script changed (a new SCRIPTHASH) or a
 # push's run failed before publishing.
-name: clang-dos toolchain
+name: clang-retro toolchain
 
 on:
   pull_request:
@@ -66,7 +66,7 @@ jobs:
           gh release view llvm-prebuilt >/dev/null 2>&1 ||
             gh release create llvm-prebuilt --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "Prebuilt LLVM tools for CI" \
-              --notes "The clang-dos LLVM tools built from recent commits of main, for the toolchain workflows of the other clang-dos repositories. Not a release: use the packages from clang-dos/dos-sdk."
+              --notes "The clang-retro LLVM tools built from recent commits of main, for the toolchain workflows of the other clang-retro repositories. Not a release: use the packages from clang-retro/dos-sdk."
           gh release upload llvm-prebuilt --clobber llvm-*-"$KEY".tar.zst
       - name: Delete old assets
         run: |

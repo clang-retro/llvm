@@ -1403,6 +1403,33 @@ PPCTargetLowering::PPCTargetLowering(const PPCTargetMachine &TM,
   else
     setMaxAtomicSizeInBitsSupported(32);
 
+  // The POWER architecture has no divide, multiply-high, extsb or
+  // single-precision arithmetic as PowerPC has them, no fctiwz and no
+  // load-reserve: division and conversion to integer are library calls,
+  // float arithmetic is done in double and rounded.
+  // (The pre-emit peephole replaces subf, and checks what is left.)
+  if (Subtarget.isPOWER1()) {
+    for (unsigned Op : {ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM})
+      setOperationAction(Op, MVT::i32, LibCall);
+    for (unsigned Op : {ISD::MULHS, ISD::MULHU, ISD::SMUL_LOHI, ISD::UMUL_LOHI})
+      setOperationAction(Op, MVT::i32, Expand);
+    setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i8, Expand);
+    for (MVT VT : MVT::integer_valuetypes())
+      setLoadExtAction(ISD::SEXTLOAD, VT, MVT::i8, Expand);
+    for (unsigned Op : {ISD::FADD, ISD::FSUB, ISD::FMUL, ISD::FDIV, ISD::FMA,
+                        ISD::STRICT_FADD, ISD::STRICT_FSUB, ISD::STRICT_FMUL,
+                        ISD::STRICT_FDIV, ISD::STRICT_FMA}) {
+      setOperationAction(Op, MVT::f32, Promote);
+      AddPromotedToType(Op, MVT::f32, MVT::f64);
+    }
+    for (unsigned Op : {ISD::FP_TO_SINT, ISD::FP_TO_UINT,
+                        ISD::STRICT_FP_TO_SINT, ISD::STRICT_FP_TO_UINT})
+      setOperationAction(Op, MVT::i32, LibCall);
+    // The POWER machines are uniprocessors without load-reserve: atomics
+    // become plain memory operations, and fences only stop the compiler.
+    setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Custom);
+  }
+
   setStackPointerRegisterToSaveRestore(isPPC64 ? PPC::X1 : PPC::R1);
 
   // We have target-specific dag combine patterns for the following nodes:
@@ -13619,6 +13646,9 @@ SDValue PPCTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
   default:
     llvm_unreachable("Wasn't expecting to be able to lower this!");
+  case ISD::ATOMIC_FENCE: // POWER1
+    return DAG.getNode(ISD::MEMBARRIER, SDLoc(Op), MVT::Other,
+                       Op.getOperand(0));
   case ISD::FPOW:               return lowerPow(Op, DAG);
   case ISD::FSIN:               return lowerSin(Op, DAG);
   case ISD::FCOS:               return lowerCos(Op, DAG);
@@ -21731,7 +21761,21 @@ bool PPCTargetLowering::shouldInlineQuadwordAtomics() const {
 }
 
 TargetLowering::AtomicExpansionKind
+PPCTargetLowering::shouldExpandAtomicLoadInIR(const LoadInst *LI) const {
+  return Subtarget.isPOWER1() ? AtomicExpansionKind::NotAtomic
+                              : TargetLowering::shouldExpandAtomicLoadInIR(LI);
+}
+
+TargetLowering::AtomicExpansionKind
+PPCTargetLowering::shouldExpandAtomicStoreInIR(const StoreInst *SI) const {
+  return Subtarget.isPOWER1() ? AtomicExpansionKind::NotAtomic
+                              : TargetLowering::shouldExpandAtomicStoreInIR(SI);
+}
+
+TargetLowering::AtomicExpansionKind
 PPCTargetLowering::shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const {
+  if (Subtarget.isPOWER1())
+    return AtomicExpansionKind::NotAtomic;
   unsigned Size = AI->getType()->getPrimitiveSizeInBits();
   if (shouldInlineQuadwordAtomics() && Size == 128)
     return AtomicExpansionKind::MaskedIntrinsic;
@@ -21752,6 +21796,8 @@ PPCTargetLowering::shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const {
 TargetLowering::AtomicExpansionKind
 PPCTargetLowering::shouldExpandAtomicCmpXchgInIR(
     const AtomicCmpXchgInst *AI) const {
+  if (Subtarget.isPOWER1())
+    return AtomicExpansionKind::NotAtomic;
   unsigned Size = AI->getNewValOperand()->getType()->getPrimitiveSizeInBits();
   if (shouldInlineQuadwordAtomics() && Size == 128)
     return AtomicExpansionKind::MaskedIntrinsic;
