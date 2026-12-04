@@ -26,11 +26,9 @@ constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> AtSpecifierDefs[] = {
 };
 constexpr auto atSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 
-void M68kELFMCAsmInfo::anchor() {}
-
 M68kELFMCAsmInfo::M68kELFMCAsmInfo(const Triple &T,
                                    const MCTargetOptions &Options)
-    : MCAsmInfoELF(Options) {
+    : MCAsmInfoELF(T, Options) {
   CodePointerSize = 4;
   CalleeSaveStackSlotSize = 4;
 
@@ -44,8 +42,6 @@ M68kELFMCAsmInfo::M68kELFMCAsmInfo(const Triple &T,
 
   initializeAtSpecifiers(atSpecifiers);
 }
-
-void M68kMachOMCAsmInfo::anchor() {}
 
 /// Set the Mach-O assembler properties for NeXTSTEP on 68k: 32-bit code
 /// pointers, big-endian data, no 64-bit data directive and the Motorola

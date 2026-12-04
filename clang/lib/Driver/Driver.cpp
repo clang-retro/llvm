@@ -18,7 +18,6 @@
 #include "ToolChains/NeXTSTEP.h"
 #include "ToolChains/BareMetal.h"
 #include "ToolChains/CPM80.h"
-#include "ToolChains/CSKYToolChain.h"
 #include "ToolChains/Clang.h"
 #include "ToolChains/CrossWindows.h"
 #include "ToolChains/Cuda.h"
@@ -6245,7 +6244,6 @@ const ToolChain &Driver::getOffloadToolChain(
     // Detect the toolchain based off of the target architecture if that failed.
     switch (Target.getArch()) {
     case llvm::Triple::amdgpu:
-    case llvm::Triple::r600:
       TC = std::make_unique<toolchains::AMDGPUToolChain>(*this, Target, Args,
                                                          HostTC.get(), Kind);
       break;
@@ -6538,10 +6536,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
         TC = std::make_unique<toolchains::MOSToolChain>(*this, Target, Args);
         break;
       case llvm::Triple::csky:
-        TC = std::make_unique<toolchains::CSKYToolChain>(*this, Target, Args);
+        TC = std::make_unique<toolchains::BareMetal>(*this, Target, Args);
         break;
       case llvm::Triple::amdgpu:
-      case llvm::Triple::r600:
         TC = std::make_unique<toolchains::AMDGPUToolChain>(*this, Target, Args);
         break;
       default:

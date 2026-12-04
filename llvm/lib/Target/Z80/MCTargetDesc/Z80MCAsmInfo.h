@@ -15,8 +15,6 @@ namespace llvm {
 class Triple;
 
 class Z80MCAsmInfo : public MCAsmInfoELF {
-  void anchor() override;
-
 public:
   explicit Z80MCAsmInfo(const Triple &TT, const MCTargetOptions &Options);
 };

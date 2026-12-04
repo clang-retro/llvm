@@ -21,8 +21,6 @@ namespace llvm {
 class Triple;
 
 class M68kELFMCAsmInfo : public MCAsmInfoELF {
-  void anchor() override;
-
 public:
   explicit M68kELFMCAsmInfo(const Triple &Triple,
                             const MCTargetOptions &Options);
@@ -31,8 +29,6 @@ public:
 /// The assembler properties of NeXTSTEP and OPENSTEP on 68k, which use
 /// Mach-O object files.
 class M68kMachOMCAsmInfo : public MCAsmInfoDarwin {
-  virtual void anchor();
-
 public:
   explicit M68kMachOMCAsmInfo(const Triple &Triple,
                               const MCTargetOptions &Options);
