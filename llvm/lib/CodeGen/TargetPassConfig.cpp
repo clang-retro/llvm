@@ -1030,7 +1030,7 @@ void TargetPassConfig::addMachinePasses() {
   // Add a FSDiscriminator pass right before RA, so that we could get
   // more precise SampleFDO profile for RA.
   if (EnableFSDiscriminator) {
-    addPass(createMIRAddFSDiscriminatorsPass(
+    addPass(createMIRAddFSDiscriminatorsLegacyPass(
         sampleprof::FSDiscriminatorPass::Pass1));
     const std::string ProfileFile = getFSProfileFile(Opts, TM);
     if (!ProfileFile.empty() && !Opts.disable_ra_fsprofile_loader)
@@ -1131,7 +1131,7 @@ void TargetPassConfig::addMachinePasses() {
     addPass(llvm::createGCEmptyBasicBlocksLegacyPass());
 
   if (EnableFSDiscriminator)
-    addPass(createMIRAddFSDiscriminatorsPass(
+    addPass(createMIRAddFSDiscriminatorsLegacyPass(
         sampleprof::FSDiscriminatorPass::PassLast));
 
   const bool SplitFunctionsWithPGO =
@@ -1330,7 +1330,7 @@ void TargetPassConfig::addRegAssignAndRewriteOptimized() {
 
   // Regalloc scoring for ML-driven eviction - noop except when learning a new
   // eviction policy.
-  addPass(createRegAllocScoringPass());
+  addPass(createRegAllocScoringLegacyPass());
 }
 
 /// Return true if the default global register allocator is in use and
@@ -1443,7 +1443,7 @@ bool TargetPassConfig::addGCPasses() {
 /// Add standard basic block placement passes.
 void TargetPassConfig::addBlockPlacement() {
   if (EnableFSDiscriminator) {
-    addPass(createMIRAddFSDiscriminatorsPass(
+    addPass(createMIRAddFSDiscriminatorsLegacyPass(
         sampleprof::FSDiscriminatorPass::Pass2));
     const std::string ProfileFile = getFSProfileFile(Opts, TM);
     if (!ProfileFile.empty() && !Opts.disable_layout_fsprofile_loader)

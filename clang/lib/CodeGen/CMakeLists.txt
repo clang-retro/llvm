@@ -178,7 +178,6 @@ add_clang_library(clangCodeGen
 
   DEPENDS
   CodeGenCLOptionsTableGen
-  vt_gen
   intrinsics_gen
   ClangDriverOptions
   # These generated headers are included transitively.

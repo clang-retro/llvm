@@ -154,7 +154,6 @@ private:
                                     MCSymbol *LazyPointer) override;
 
   void emitCallInstruction(const llvm::MCInst &MCI);
-  void maybeEmitNopAfterCallForWindowsEH(const MachineInstr *MI);
 
   // Emits a label to mark the next instruction as being relevant to Import Call
   // Optimization.
@@ -178,10 +177,6 @@ public:
   const MCExpr *lowerConstant(const Constant *CV,
                               const Constant *BaseCV = nullptr,
                               uint64_t Offset = 0) override;
-
-  void emitInlineAsmEnd(const MCSubtargetInfo &StartInfo,
-                        const MCSubtargetInfo *EndInfo,
-                        const MachineInstr *MI) override;
 
   void emitBasicBlockEnd(const MachineBasicBlock &MBB) override;
 
