@@ -8171,11 +8171,15 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   // -fconstant-cfstrings is default, and may be subject to argument translation
   // on Darwin. NeXTSTEP has no CoreFoundation, so its default is
   // -fno-constant-cfstrings.
-  bool CFStringsDefault = !RawTriple.isOSNeXTSTEP();
-  if (!Args.hasFlag(options::OPT_fconstant_cfstrings,
-                    options::OPT_fno_constant_cfstrings, CFStringsDefault) ||
-      !Args.hasFlag(options::OPT_mconstant_cfstrings,
-                    options::OPT_mno_constant_cfstrings, CFStringsDefault))
+  // The last of the -f and -m forms wins.
+  bool CFStrings = !RawTriple.isOSNeXTSTEP();
+  if (const Arg *A = Args.getLastArg(
+          options::OPT_fconstant_cfstrings, options::OPT_fno_constant_cfstrings,
+          options::OPT_mconstant_cfstrings,
+          options::OPT_mno_constant_cfstrings))
+    CFStrings = A->getOption().matches(options::OPT_fconstant_cfstrings) ||
+                A->getOption().matches(options::OPT_mconstant_cfstrings);
+  if (!CFStrings)
     CmdArgs.push_back("-fno-constant-cfstrings");
 
   // "\pHello" Pascal string literals are on by default for classic Mac OS,
