@@ -30373,7 +30373,13 @@ static SDValue LowerMINMAX(SDValue Op, const X86Subtarget &Subtarget,
                               Op.getOperand(1));
     SDValue EFLAGS(Sub.getNode(), 1);
     // Avoid 8/16-bit ADC: only the low bits of the result are demanded.
-    MVT AdcVT = VT.getSizeInBits() < 32 ? MVT::i32 : VT;
+    // The 16-bit CPUs before the 80386 have no 32-bit registers, so they
+    // keep the ADC in VT.
+    MVT AdcVT =
+        VT.getSizeInBits() < 32 && DAG.getTargetLoweringInfo().isTypeLegal(
+                                       MVT::i32)
+            ? MVT::i32
+            : VT;
     SDValue Res = DAG.getNode(X86ISD::ADC, DL, DAG.getVTList(AdcVT, MVT::i32),
                               DAG.getAnyExtOrTrunc(X, DL, AdcVT),
                               DAG.getConstant(0, DL, AdcVT), EFLAGS);
