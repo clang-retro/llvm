@@ -27,19 +27,20 @@ define void @copy_inline(ptr %d, ptr %s) {
 ; CHECK-NEXT:    pushw %bp
 ; CHECK-NEXT:    movw %sp, %bp
 ; CHECK-NEXT:    pushw %si
-; CHECK-NEXT:    subw $6, %sp
+; CHECK-NEXT:    subw $4, %sp
 ; CHECK-NEXT:    movw 4(%bp), %ax
 ; CHECK-NEXT:    movw 6(%bp), %cx
 ; CHECK-NEXT:    movw %cx, %bx
 ; CHECK-NEXT:    movw %cx, -4(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movb 10(%bx), %dl
-; CHECK-NEXT:    movw %ax, %bx
 ; CHECK-NEXT:    movw %ax, %si
-; CHECK-NEXT:    movb %dl, 10(%si)
+; CHECK-NEXT:    movw %ax, %bx
+; CHECK-NEXT:    movb %dl, 10(%bx)
 ; CHECK-NEXT:    movw %cx, -6(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw -4(%bp), %si # 2-byte Reload
-; CHECK-NEXT:    movw 8(%si), %dx
-; CHECK-NEXT:    movw %dx, 8(%bx)
+; CHECK-NEXT:    movw -4(%bp), %bx # 2-byte Reload
+; CHECK-NEXT:    movw 8(%bx), %dx
+; CHECK-NEXT:    movw %dx, 8(%si)
+; CHECK-NEXT:    movw %ax, %bx
 ; CHECK-NEXT:    movw %cx, -4(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw -6(%bp), %si # 2-byte Reload
 ; CHECK-NEXT:    movw 6(%si), %dx
@@ -47,17 +48,16 @@ define void @copy_inline(ptr %d, ptr %s) {
 ; CHECK-NEXT:    movw %cx, -6(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw -4(%bp), %si # 2-byte Reload
 ; CHECK-NEXT:    movw 4(%si), %dx
-; CHECK-NEXT:    movw %cx, -4(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %cx, %si
 ; CHECK-NEXT:    movw %dx, 4(%bx)
-; CHECK-NEXT:    movw %ax, -8(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw -6(%bp), %si # 2-byte Reload
-; CHECK-NEXT:    movw (%si), %cx
-; CHECK-NEXT:    movw %ax, %si
-; CHECK-NEXT:    movw -4(%bp), %bx # 2-byte Reload
-; CHECK-NEXT:    movw 2(%bx), %ax
-; CHECK-NEXT:    movw -8(%bp), %bx # 2-byte Reload
-; CHECK-NEXT:    movw %ax, 2(%bx)
-; CHECK-NEXT:    movw %cx, (%si)
+; CHECK-NEXT:    movw %ax, -4(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw -6(%bp), %bx # 2-byte Reload
+; CHECK-NEXT:    movw (%bx), %cx
+; CHECK-NEXT:    movw %ax, %bx
+; CHECK-NEXT:    movw 2(%si), %ax
+; CHECK-NEXT:    movw -4(%bp), %si # 2-byte Reload
+; CHECK-NEXT:    movw %ax, 2(%si)
+; CHECK-NEXT:    movw %cx, (%bx)
 ; CHECK-NEXT:    leaw -2(%bp), %sp
 ; CHECK-NEXT:    popw %si
 ; CHECK-NEXT:    popw %bp
@@ -108,22 +108,22 @@ define void @fill_minsize(ptr %d) minsize {
 ; CHECK-NEXT:    movw %sp, %bp
 ; CHECK-NEXT:    pushw %si
 ; CHECK-NEXT:    subw $6, %sp
-; CHECK-NEXT:    movw 4(%bp), %cx
-; CHECK-NEXT:    movw $1799, %ax # imm = 0x707
-; CHECK-NEXT:    movw %cx, %si
-; CHECK-NEXT:    movw %cx, %bx
-; CHECK-NEXT:    movw %cx, -8(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw %ax, 8(%bx)
-; CHECK-NEXT:    movw %cx, -6(%bp) # 2-byte Spill
-; CHECK-NEXT:    movw %ax, 6(%si)
-; CHECK-NEXT:    movw %cx, -4(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw 4(%bp), %ax
+; CHECK-NEXT:    movw $1799, %cx # imm = 0x707
+; CHECK-NEXT:    movw %ax, %si
+; CHECK-NEXT:    movw %ax, %bx
+; CHECK-NEXT:    movw %ax, -8(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %cx, 8(%bx)
+; CHECK-NEXT:    movw %ax, -6(%bp) # 2-byte Spill
+; CHECK-NEXT:    movw %cx, 6(%si)
+; CHECK-NEXT:    movw %ax, -4(%bp) # 2-byte Spill
 ; CHECK-NEXT:    movw -8(%bp), %bx # 2-byte Reload
-; CHECK-NEXT:    movw %ax, 4(%bx)
-; CHECK-NEXT:    movw %cx, %bx
+; CHECK-NEXT:    movw %cx, 4(%bx)
+; CHECK-NEXT:    movw %ax, %bx
 ; CHECK-NEXT:    movw -6(%bp), %si # 2-byte Reload
-; CHECK-NEXT:    movw %ax, 2(%si)
+; CHECK-NEXT:    movw %cx, 2(%si)
 ; CHECK-NEXT:    movw -4(%bp), %si # 2-byte Reload
-; CHECK-NEXT:    movw %ax, (%si)
+; CHECK-NEXT:    movw %cx, (%si)
 ; CHECK-NEXT:    movb $7, 10(%bx)
 ; CHECK-NEXT:    leaw -2(%bp), %sp
 ; CHECK-NEXT:    popw %si
