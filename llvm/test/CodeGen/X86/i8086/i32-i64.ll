@@ -94,20 +94,20 @@ define i32 @mul32(i32 %a, i32 %b) {
 ; CHECK-NEXT:    movw %sp, %bp
 ; CHECK-NEXT:    pushw %di
 ; CHECK-NEXT:    pushw %si
-; CHECK-NEXT:    movw 4(%bp), %di
-; CHECK-NEXT:    movw 8(%bp), %si
-; CHECK-NEXT:    movw %di, %ax
-; CHECK-NEXT:    mulw %si
-; CHECK-NEXT:    movw %dx, %cx
-; CHECK-NEXT:    movw %ax, %bx
-; CHECK-NEXT:    movw %di, %ax
+; CHECK-NEXT:    movw 4(%bp), %cx
+; CHECK-NEXT:    movw 8(%bp), %bx
+; CHECK-NEXT:    movw %cx, %ax
+; CHECK-NEXT:    mulw %bx
+; CHECK-NEXT:    movw %dx, %si
+; CHECK-NEXT:    movw %ax, %di
+; CHECK-NEXT:    movw %cx, %ax
 ; CHECK-NEXT:    imulw 10(%bp)
-; CHECK-NEXT:    addw %ax, %cx
-; CHECK-NEXT:    movw %si, %ax
-; CHECK-NEXT:    imulw 6(%bp)
-; CHECK-NEXT:    addw %ax, %cx
+; CHECK-NEXT:    addw %ax, %si
 ; CHECK-NEXT:    movw %bx, %ax
-; CHECK-NEXT:    movw %cx, %dx
+; CHECK-NEXT:    imulw 6(%bp)
+; CHECK-NEXT:    addw %ax, %si
+; CHECK-NEXT:    movw %di, %ax
+; CHECK-NEXT:    movw %si, %dx
 ; CHECK-NEXT:    popw %si
 ; CHECK-NEXT:    popw %di
 ; CHECK-NEXT:    popw %bp
@@ -218,20 +218,20 @@ define i32 @m32(i32 %a, i32 %b) {
 ; CHECK-NEXT:    movw %sp, %bp
 ; CHECK-NEXT:    pushw %di
 ; CHECK-NEXT:    pushw %si
-; CHECK-NEXT:    movw 4(%bp), %di
-; CHECK-NEXT:    movw 8(%bp), %si
-; CHECK-NEXT:    movw %di, %ax
-; CHECK-NEXT:    mulw %si
-; CHECK-NEXT:    movw %dx, %cx
-; CHECK-NEXT:    movw %ax, %bx
-; CHECK-NEXT:    movw %di, %ax
+; CHECK-NEXT:    movw 4(%bp), %cx
+; CHECK-NEXT:    movw 8(%bp), %bx
+; CHECK-NEXT:    movw %cx, %ax
+; CHECK-NEXT:    mulw %bx
+; CHECK-NEXT:    movw %dx, %si
+; CHECK-NEXT:    movw %ax, %di
+; CHECK-NEXT:    movw %cx, %ax
 ; CHECK-NEXT:    imulw 10(%bp)
-; CHECK-NEXT:    addw %ax, %cx
-; CHECK-NEXT:    movw %si, %ax
-; CHECK-NEXT:    imulw 6(%bp)
-; CHECK-NEXT:    addw %ax, %cx
+; CHECK-NEXT:    addw %ax, %si
 ; CHECK-NEXT:    movw %bx, %ax
-; CHECK-NEXT:    movw %cx, %dx
+; CHECK-NEXT:    imulw 6(%bp)
+; CHECK-NEXT:    addw %ax, %si
+; CHECK-NEXT:    movw %di, %ax
+; CHECK-NEXT:    movw %si, %dx
 ; CHECK-NEXT:    popw %si
 ; CHECK-NEXT:    popw %di
 ; CHECK-NEXT:    popw %bp
@@ -454,8 +454,8 @@ define i64 @sh64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    shlw %cl, %bx
 ; CHECK-NEXT:    movb $1, %cl
 ; CHECK-NEXT:    shrw %cl, %dx
-; CHECK-NEXT:    movb %al, %ch
 ; CHECK-NEXT:    movb %al, -5(%bp) # 1-byte Spill
+; CHECK-NEXT:    movb %al, %ch
 ; CHECK-NEXT:    xorb $15, %ch
 ; CHECK-NEXT:    movb %ch, %cl
 ; CHECK-NEXT:    shrw %cl, %dx

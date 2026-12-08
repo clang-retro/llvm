@@ -61,90 +61,90 @@ define i32 @g(i32 %x) {
 ; CHECK-NEXT:    movw %sp, %bp
 ; CHECK-NEXT:    pushw %di
 ; CHECK-NEXT:    pushw %si
-; CHECK-NEXT:    movw 4(%bp), %bx
+; CHECK-NEXT:    movw 4(%bp), %si
 ; CHECK-NEXT:    movw 6(%bp), %dx
 ; CHECK-NEXT:    movw %dx, %ax
 ; CHECK-NEXT:    movb $1, %cl
 ; CHECK-NEXT:    shrw %cl, %ax
 ; CHECK-NEXT:    orw %dx, %ax
-; CHECK-NEXT:    movw %ax, %si
-; CHECK-NEXT:    shrw %si
-; CHECK-NEXT:    shrw %si
-; CHECK-NEXT:    orw %ax, %si
-; CHECK-NEXT:    movw %si, %ax
+; CHECK-NEXT:    movw %ax, %bx
+; CHECK-NEXT:    shrw %bx
+; CHECK-NEXT:    shrw %bx
+; CHECK-NEXT:    orw %ax, %bx
+; CHECK-NEXT:    movw %bx, %ax
 ; CHECK-NEXT:    movb $4, %cl
 ; CHECK-NEXT:    shrw %cl, %ax
-; CHECK-NEXT:    orw %si, %ax
-; CHECK-NEXT:    movw %ax, %si
+; CHECK-NEXT:    orw %bx, %ax
+; CHECK-NEXT:    movw %ax, %bx
 ; CHECK-NEXT:    movb $8, %cl
-; CHECK-NEXT:    shrw %cl, %si
-; CHECK-NEXT:    orw %ax, %si
-; CHECK-NEXT:    notw %si
-; CHECK-NEXT:    movw %si, %ax
+; CHECK-NEXT:    shrw %cl, %bx
+; CHECK-NEXT:    orw %ax, %bx
+; CHECK-NEXT:    notw %bx
+; CHECK-NEXT:    movw %bx, %ax
 ; CHECK-NEXT:    movb $1, %cl
 ; CHECK-NEXT:    shrw %cl, %ax
 ; CHECK-NEXT:    andw $21845, %ax # imm = 0x5555
-; CHECK-NEXT:    subw %ax, %si
-; CHECK-NEXT:    movw %si, %ax
+; CHECK-NEXT:    subw %ax, %bx
+; CHECK-NEXT:    movw %bx, %ax
 ; CHECK-NEXT:    andw $13107, %ax # imm = 0x3333
-; CHECK-NEXT:    shrw %si
-; CHECK-NEXT:    shrw %si
-; CHECK-NEXT:    andw $13107, %si # imm = 0x3333
-; CHECK-NEXT:    addw %ax, %si
-; CHECK-NEXT:    movw %si, %ax
-; CHECK-NEXT:    movb $4, %cl
-; CHECK-NEXT:    shrw %cl, %ax
-; CHECK-NEXT:    addw %si, %ax
-; CHECK-NEXT:    andw $3855, %ax # imm = 0xF0F
-; CHECK-NEXT:    movw %ax, %si
-; CHECK-NEXT:    movb $8, %cl
-; CHECK-NEXT:    shrw %cl, %si
-; CHECK-NEXT:    movw %bx, %di
-; CHECK-NEXT:    movb $1, %cl
-; CHECK-NEXT:    shrw %cl, %di
-; CHECK-NEXT:    orw %bx, %di
-; CHECK-NEXT:    movw %di, %bx
-; CHECK-NEXT:    shrw %bx
-; CHECK-NEXT:    shrw %bx
-; CHECK-NEXT:    orw %di, %bx
-; CHECK-NEXT:    movw %bx, %di
-; CHECK-NEXT:    movb $4, %cl
-; CHECK-NEXT:    shrw %cl, %di
-; CHECK-NEXT:    orw %bx, %di
-; CHECK-NEXT:    movw %di, %bx
-; CHECK-NEXT:    movb $8, %cl
-; CHECK-NEXT:    shrw %cl, %bx
-; CHECK-NEXT:    orw %di, %bx
-; CHECK-NEXT:    notw %bx
-; CHECK-NEXT:    movw %bx, %di
-; CHECK-NEXT:    movb $1, %cl
-; CHECK-NEXT:    shrw %cl, %di
-; CHECK-NEXT:    andw $21845, %di # imm = 0x5555
-; CHECK-NEXT:    subw %di, %bx
-; CHECK-NEXT:    movw %bx, %cx
-; CHECK-NEXT:    andw $13107, %cx # imm = 0x3333
 ; CHECK-NEXT:    shrw %bx
 ; CHECK-NEXT:    shrw %bx
 ; CHECK-NEXT:    andw $13107, %bx # imm = 0x3333
-; CHECK-NEXT:    addw %cx, %bx
-; CHECK-NEXT:    movw %bx, %di
+; CHECK-NEXT:    addw %ax, %bx
+; CHECK-NEXT:    movw %bx, %ax
 ; CHECK-NEXT:    movb $4, %cl
-; CHECK-NEXT:    shrw %cl, %di
-; CHECK-NEXT:    addw %bx, %di
-; CHECK-NEXT:    andw $3855, %di # imm = 0xF0F
-; CHECK-NEXT:    movw %di, %bx
+; CHECK-NEXT:    shrw %cl, %ax
+; CHECK-NEXT:    addw %bx, %ax
+; CHECK-NEXT:    andw $3855, %ax # imm = 0xF0F
+; CHECK-NEXT:    movw %ax, %bx
 ; CHECK-NEXT:    movb $8, %cl
 ; CHECK-NEXT:    shrw %cl, %bx
+; CHECK-NEXT:    movw %si, %di
+; CHECK-NEXT:    movb $1, %cl
+; CHECK-NEXT:    shrw %cl, %di
+; CHECK-NEXT:    orw %si, %di
+; CHECK-NEXT:    movw %di, %si
+; CHECK-NEXT:    shrw %si
+; CHECK-NEXT:    shrw %si
+; CHECK-NEXT:    orw %di, %si
+; CHECK-NEXT:    movw %si, %di
+; CHECK-NEXT:    movb $4, %cl
+; CHECK-NEXT:    shrw %cl, %di
+; CHECK-NEXT:    orw %si, %di
+; CHECK-NEXT:    movw %di, %si
+; CHECK-NEXT:    movb $8, %cl
+; CHECK-NEXT:    shrw %cl, %si
+; CHECK-NEXT:    orw %di, %si
+; CHECK-NEXT:    notw %si
+; CHECK-NEXT:    movw %si, %di
+; CHECK-NEXT:    movb $1, %cl
+; CHECK-NEXT:    shrw %cl, %di
+; CHECK-NEXT:    andw $21845, %di # imm = 0x5555
+; CHECK-NEXT:    subw %di, %si
+; CHECK-NEXT:    movw %si, %cx
+; CHECK-NEXT:    andw $13107, %cx # imm = 0x3333
+; CHECK-NEXT:    shrw %si
+; CHECK-NEXT:    shrw %si
+; CHECK-NEXT:    andw $13107, %si # imm = 0x3333
+; CHECK-NEXT:    addw %cx, %si
+; CHECK-NEXT:    movw %si, %di
+; CHECK-NEXT:    movb $4, %cl
+; CHECK-NEXT:    shrw %cl, %di
+; CHECK-NEXT:    addw %si, %di
+; CHECK-NEXT:    andw $3855, %di # imm = 0xF0F
+; CHECK-NEXT:    movw %di, %si
+; CHECK-NEXT:    movb $8, %cl
+; CHECK-NEXT:    shrw %cl, %si
 ; CHECK-NEXT:    testw %dx, %dx
 ; CHECK-NEXT:    jne .LBB1_1
 ; CHECK-NEXT:  # %bb.2:
-; CHECK-NEXT:    addw %bx, %di
+; CHECK-NEXT:    addw %si, %di
 ; CHECK-NEXT:    andw $255, %di
 ; CHECK-NEXT:    addw $16, %di
 ; CHECK-NEXT:    movw %di, %ax
 ; CHECK-NEXT:    jmp .LBB1_3
 ; CHECK-NEXT:  .LBB1_1:
-; CHECK-NEXT:    addw %si, %ax
+; CHECK-NEXT:    addw %bx, %ax
 ; CHECK-NEXT:    andw $255, %ax
 ; CHECK-NEXT:  .LBB1_3:
 ; CHECK-NEXT:    xorw $31, %ax

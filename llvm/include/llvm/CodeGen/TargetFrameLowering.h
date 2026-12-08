@@ -36,8 +36,9 @@ enum Value {
   WasmLocal = 3,
   ScalablePredicateVector = 4,
   AvrAlign = 5,
-  MosStatic = 6,
-  MosZeroPage = 7,
+  PISAShared = 6,
+  MosStatic = 7,
+  MosZeroPage = 8,
   NoAlloc = 255
 };
 }
