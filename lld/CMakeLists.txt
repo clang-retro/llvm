@@ -232,7 +232,8 @@ if (LLD_LIB_WERROR_GLOBAL_CTORS)
       MachO/SyntheticSections.cpp
       wasm/Driver.cpp
       wasm/InputFiles.cpp
-      TARGET_DIRECTORY lldMachO lldWasm
+      XCOFF/Driver.cpp
+      TARGET_DIRECTORY lldMachO lldWasm lldXCOFF
       PROPERTIES COMPILE_OPTIONS -Wno-global-constructors)
 endif()
 
