@@ -3343,11 +3343,7 @@ body: |
     ; CHECK-NEXT: [[SELECT:%[0-9]+]]:_(s1) = G_SELECT [[COPY5]](s1), [[COPY7]], [[COPY6]]
     ; CHECK-NEXT: [[SELECT1:%[0-9]+]]:_(s1) = G_SELECT [[COPY3]](s1), [[SELECT]], [[COPY4]]
     ; CHECK-NEXT: [[SELECT2:%[0-9]+]]:_(s1) = G_SELECT [[COPY1]](s1), [[SELECT1]], [[COPY2]]
-    ; CHECK-NEXT: [[COPY8:%[0-9]+]]:_(s8) = COPY [[C]](s8)
-    ; CHECK-NEXT: [[SELECT3:%[0-9]+]]:_(s8) = G_SELECT [[SELECT2]](s1), [[C1]], [[C]]
-    ; CHECK-NEXT: [[OR:%[0-9]+]]:_(s8) = G_OR [[COPY8]], [[SELECT3]]
-    ; CHECK-NEXT: [[TRUNC:%[0-9]+]]:_(s1) = G_TRUNC [[OR]](s8)
-    ; CHECK-NEXT: [[COPY9:%[0-9]+]]:_(s1) = COPY [[TRUNC]](s1)
+    ; CHECK-NEXT: [[COPY8:%[0-9]+]]:_(s1) = COPY [[SELECT2]](s1)
     ; CHECK-NEXT: [[C8:%[0-9]+]]:_(s8) = G_CONSTANT i8 79
     ; CHECK-NEXT: ADJCALLSTACKDOWN 0, 0, implicit-def $rs0, implicit $rs0
     ; CHECK-NEXT: $a = COPY [[LOAD_INDIR_IDX]](s8)
@@ -3359,36 +3355,36 @@ body: |
     ; CHECK-NEXT: $rc6 = COPY [[C]](s8)
     ; CHECK-NEXT: $rc7 = COPY [[C8]](s8)
     ; CHECK-NEXT: JSR &fmaxf, mos_csr, implicit $a, implicit $x, implicit $rc2, implicit $rc3, implicit $rc4, implicit $rc5, implicit $rc6, implicit $rc7, implicit-def $a, implicit-def $x, implicit-def $rc2, implicit-def $rc3
-    ; CHECK-NEXT: [[COPY10:%[0-9]+]]:_(s8) = COPY $a
-    ; CHECK-NEXT: [[COPY11:%[0-9]+]]:_(s8) = COPY $x
-    ; CHECK-NEXT: [[COPY12:%[0-9]+]]:_(s8) = COPY $rc2
-    ; CHECK-NEXT: [[COPY13:%[0-9]+]]:_(s8) = COPY $rc3
+    ; CHECK-NEXT: [[COPY9:%[0-9]+]]:_(s8) = COPY $a
+    ; CHECK-NEXT: [[COPY10:%[0-9]+]]:_(s8) = COPY $x
+    ; CHECK-NEXT: [[COPY11:%[0-9]+]]:_(s8) = COPY $rc2
+    ; CHECK-NEXT: [[COPY12:%[0-9]+]]:_(s8) = COPY $rc3
     ; CHECK-NEXT: ADJCALLSTACKUP 0, 0, implicit-def $rs0, implicit $rs0
     ; CHECK-NEXT: ADJCALLSTACKDOWN 0, 0, implicit-def $rs0, implicit $rs0
-    ; CHECK-NEXT: $a = COPY [[COPY10]](s8)
-    ; CHECK-NEXT: $x = COPY [[COPY11]](s8)
-    ; CHECK-NEXT: $rc2 = COPY [[COPY12]](s8)
-    ; CHECK-NEXT: $rc3 = COPY [[COPY13]](s8)
+    ; CHECK-NEXT: $a = COPY [[COPY9]](s8)
+    ; CHECK-NEXT: $x = COPY [[COPY10]](s8)
+    ; CHECK-NEXT: $rc2 = COPY [[COPY11]](s8)
+    ; CHECK-NEXT: $rc3 = COPY [[COPY12]](s8)
     ; CHECK-NEXT: $rc4 = COPY [[C]](s8)
     ; CHECK-NEXT: $rc5 = COPY [[C]](s8)
     ; CHECK-NEXT: $rc6 = COPY [[C]](s8)
     ; CHECK-NEXT: $rc7 = COPY [[C8]](s8)
     ; CHECK-NEXT: JSR &fminf, mos_csr, implicit $a, implicit $x, implicit $rc2, implicit $rc3, implicit $rc4, implicit $rc5, implicit $rc6, implicit $rc7, implicit-def $a, implicit-def $x, implicit-def $rc2, implicit-def $rc3
-    ; CHECK-NEXT: [[COPY14:%[0-9]+]]:_(s8) = COPY $a
-    ; CHECK-NEXT: [[COPY15:%[0-9]+]]:_(s8) = COPY $x
-    ; CHECK-NEXT: [[COPY16:%[0-9]+]]:_(s8) = COPY $rc2
-    ; CHECK-NEXT: [[COPY17:%[0-9]+]]:_(s8) = COPY $rc3
+    ; CHECK-NEXT: [[COPY13:%[0-9]+]]:_(s8) = COPY $a
+    ; CHECK-NEXT: [[COPY14:%[0-9]+]]:_(s8) = COPY $x
+    ; CHECK-NEXT: [[COPY15:%[0-9]+]]:_(s8) = COPY $rc2
+    ; CHECK-NEXT: [[COPY16:%[0-9]+]]:_(s8) = COPY $rc3
     ; CHECK-NEXT: ADJCALLSTACKUP 0, 0, implicit-def $rs0, implicit $rs0
     ; CHECK-NEXT: ADJCALLSTACKDOWN 0, 0, implicit-def $rs0, implicit $rs0
-    ; CHECK-NEXT: $a = COPY [[COPY14]](s8)
-    ; CHECK-NEXT: $x = COPY [[COPY15]](s8)
-    ; CHECK-NEXT: $rc2 = COPY [[COPY16]](s8)
-    ; CHECK-NEXT: $rc3 = COPY [[COPY17]](s8)
+    ; CHECK-NEXT: $a = COPY [[COPY13]](s8)
+    ; CHECK-NEXT: $x = COPY [[COPY14]](s8)
+    ; CHECK-NEXT: $rc2 = COPY [[COPY15]](s8)
+    ; CHECK-NEXT: $rc3 = COPY [[COPY16]](s8)
     ; CHECK-NEXT: JSR &__fixunssfsi, mos_csr, implicit $a, implicit $x, implicit $rc2, implicit $rc3, implicit-def $a, implicit-def $x, implicit-def $rc2, implicit-def $rc3
-    ; CHECK-NEXT: [[COPY18:%[0-9]+]]:_(s8) = COPY $a
+    ; CHECK-NEXT: [[COPY17:%[0-9]+]]:_(s8) = COPY $a
     ; CHECK-NEXT: ADJCALLSTACKUP 0, 0, implicit-def $rs0, implicit $rs0
-    ; CHECK-NEXT: [[SELECT4:%[0-9]+]]:_(s8) = G_SELECT [[COPY9]](s1), [[C]], [[COPY18]]
-    ; CHECK-NEXT: RTS implicit [[SELECT4]](s8)
+    ; CHECK-NEXT: [[SELECT3:%[0-9]+]]:_(s8) = G_SELECT [[COPY8]](s1), [[C]], [[COPY17]]
+    ; CHECK-NEXT: RTS implicit [[SELECT3]](s8)
     %0:_(p0) = COPY $rs0
     %1:_(s32) = G_LOAD %0 :: (load 4)
     %2:_(s32) = G_INTRINSIC intrinsic(@llvm.fptosi.sat), %1

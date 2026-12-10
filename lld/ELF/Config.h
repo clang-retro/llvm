@@ -500,6 +500,8 @@ struct Config {
   StringRef cc65Launcher;
   SmallVector<uint8_t, 0> packageMetadata;
 
+  bool ltoPartitionsUseThinLTOCache;
+
   // The following config options do not directly correspond to any
   // particular command line options.
 
@@ -768,6 +770,8 @@ struct Ctx : CommonLinkerContext {
   InputFile *internalFile = nullptr;
   // Dummy Undefined for relocations without a symbol.
   Undefined *dummySym = nullptr;
+  // Placeholder in ObjFile::getSections() for discarded sections.
+  InputSection *discardedSec;
   // True if symbols can be exported (isExported) or preemptible.
   bool hasDynsym = false;
   // True if there are TLS IE relocations. Set DF_STATIC_TLS if -shared.
