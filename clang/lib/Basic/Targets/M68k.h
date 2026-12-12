@@ -68,6 +68,9 @@ public:
     return -1;
   }
 
+  /// LLVM legalizes integers of any width on M68k. libc++ needs _BitInt.
+  bool hasBitIntType() const override { return true; }
+
   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
     return std::make_pair(32, 32);
   }

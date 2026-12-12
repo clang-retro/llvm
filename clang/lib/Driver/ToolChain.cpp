@@ -76,11 +76,12 @@ static ToolChain::RTTIMode CalculateRTTIMode(const ArgList &Args,
       return ToolChain::RM_Disabled;
   }
 
-  // -frtti is default, except for the PS4/PS5, DriverKit, 16-bit DOS and CP/M.
+  // -frtti is default, except for the PS4/PS5, DriverKit, 16-bit DOS, CP/M
+  // and OS-9.
   bool NoRTTI =
       Triple.isPS() || Triple.isDriverKit() ||
       (Triple.isOSMSDOS() && Triple.getArch() == llvm::Triple::i8086) ||
-      Triple.isOSNE16() || Triple.isOSCPM();
+      Triple.isOSNE16() || Triple.isOSCPM() || Triple.isOSOS9();
   return NoRTTI ? ToolChain::RM_Disabled : ToolChain::RM_Enabled;
 }
 

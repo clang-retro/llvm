@@ -40,3 +40,27 @@
 // RUN:   -o part.o 2>&1 | FileCheck %s --check-prefix=RELOC
 // RELOC: "{{[^"]*}}ld.lld{{(.exe)?}}" "-m" "m68kelf" "-r"
 // RELOC-NOT: llvm-elf2os9
+
+// C++: libc++ headers from the sysroot, no exceptions and no RTTI by
+// default, and libc++ with libc++abi.
+// RUN: %clangxx -### --target=m68k-cdi --sysroot=%S/no-such %s -o hello \
+// RUN:   -resource-dir=%S/Inputs/resource_dir 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXX
+// CXX: "-cc1"
+// CXX-SAME: "-internal-isystem" "{{[^"]*}}no-such{{/|\\\\}}include{{/|\\\\}}c++{{/|\\\\}}v1"
+// CXX-SAME: "-fno-rtti"
+// CXX-NOT: "-fcxx-exceptions"
+// CXX: "{{[^"]*}}ld.lld{{(.exe)?}}"
+// CXX-NOT: "-L{{[^"]*}}eh"
+// CXX-SAME: "-lc++" "-lc++abi" "--start-group"
+// CXX-NOT: "-lunwind"
+
+// With -fexceptions, the libraries of lib/eh come first, and libunwind.
+// RUN: %clangxx -### --target=m68k-cdi --sysroot=%S/no-such -fexceptions \
+// RUN:   %s -o hello -resource-dir=%S/Inputs/resource_dir 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXXEH
+// CXXEH: "-cc1"
+// CXXEH-SAME: "-fcxx-exceptions" "-fexceptions"
+// CXXEH: "{{[^"]*}}ld.lld{{(.exe)?}}"
+// CXXEH-SAME: "-L{{[^"]*}}no-such{{/|\\\\}}lib{{/|\\\\}}eh" "-L{{[^"]*}}no-such{{/|\\\\}}lib"
+// CXXEH-SAME: "-lc++" "-lc++abi" "-lunwind" "--start-group"

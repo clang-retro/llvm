@@ -154,6 +154,132 @@ extern char __eh_frame_hdr_start;
 extern char __eh_frame_hdr_end;
 #endif
 
+#if defined(__OS9__)
+// OS-9/68K: the program is a module with its code, linked at
+// __os9_module_base, and each process has a data area, linked at 0. The
+// unwind tables are in the data area and hold absolute pointers (the
+// compiler uses absptr encodings there). The linker writes no relocations
+// for .eh_frame, and some of its pointers are at odd offsets, which the
+// 68000 kernel can't relocate. So the unwinder relocates the section once:
+// a pointer at or above __os9_module_base is in the code, and a pointer
+// below it is in the data area.
+extern "C" void __os9_module_base(void);
+extern char __os9_data_base;
+static const uintptr_t kOS9LinkModuleBase = 0x10000000;
+
+/// Reads an unsigned LEB128 number at P and moves P after it.
+static uintptr_t os9ReadULEB(const uint8_t *&p) {
+  uintptr_t v = 0;
+  unsigned shift = 0;
+  uint8_t b;
+  do {
+    b = *p++;
+    v |= (uintptr_t)(b & 0x7f) << shift;
+    shift += 7;
+  } while (b & 0x80);
+  return v;
+}
+
+/// Relocates the 4-byte pointer at P (any alignment) with encoding ENC, and
+/// returns the size of the pointer.
+static size_t os9RelocatePointer(uint8_t *p, uint8_t enc) {
+  if (enc == DW_EH_PE_omit)
+    return 0;
+  if ((enc & 0x70) != DW_EH_PE_absptr || (enc & DW_EH_PE_indirect) ||
+      ((enc & 0x0f) != DW_EH_PE_absptr && (enc & 0x0f) != DW_EH_PE_udata4 &&
+       (enc & 0x0f) != DW_EH_PE_sdata4))
+    _LIBUNWIND_ABORT("OS-9 unwind tables need 4-byte absolute pointers");
+  uint32_t v;
+  memcpy(&v, p, 4);
+  if (v == 0)
+    return 4;
+  if (v >= kOS9LinkModuleBase)
+    v = v - kOS9LinkModuleBase + (uint32_t)(uintptr_t)&__os9_module_base;
+  else
+    v += (uint32_t)(uintptr_t)&__os9_data_base;
+  memcpy(p, &v, 4);
+  return 4;
+}
+
+/// Relocates the pointers of .eh_frame (in the CIEs, the personality
+/// routine; in the FDEs, the start address and the LSDA) once.
+static void os9RelocateEHFrame() {
+  static bool done = false;
+  if (done)
+    return;
+  done = true;
+  uint8_t *start = (uint8_t *)&__eh_frame_start;
+  uint8_t *end = (uint8_t *)&__eh_frame_end;
+  // The CIEs seen so far: their offsets and their FDE and LSDA encodings,
+  // and if their augmentation starts with "z".
+  struct CIE {
+    size_t off;
+    uint8_t fdeEnc, lsdaEnc;
+    bool z;
+  };
+  CIE cies[16];
+  size_t ncies = 0;
+  for (uint8_t *rec = start; rec + 4 <= end;) {
+    uint32_t len;
+    memcpy(&len, rec, 4);
+    if (len == 0)
+      break;
+    if (len == 0xffffffff)
+      _LIBUNWIND_ABORT("64-bit DWARF is not supported");
+    uint8_t *next = rec + 4 + len;
+    uint32_t id;
+    memcpy(&id, rec + 4, 4);
+    const uint8_t *p = rec + 8;
+    if (id == 0) {
+      CIE c = {(size_t)(rec - start), DW_EH_PE_absptr, DW_EH_PE_omit, false};
+      uint8_t version = *p++;
+      const char *aug = (const char *)p;
+      p += strlen(aug) + 1;
+      os9ReadULEB(p); // code alignment
+      os9ReadULEB(p); // data alignment (an SLEB128 of the same length)
+      if (version == 1)
+        ++p;
+      else
+        os9ReadULEB(p); // return address register
+      if (aug[0] == 'z') {
+        c.z = true;
+        os9ReadULEB(p);
+        for (const char *a = aug + 1; *a; ++a) {
+          if (*a == 'P') {
+            uint8_t enc = *p++;
+            p += os9RelocatePointer((uint8_t *)p, enc);
+          } else if (*a == 'L') {
+            c.lsdaEnc = *p++;
+          } else if (*a == 'R') {
+            c.fdeEnc = *p++;
+          }
+        }
+      }
+      if (ncies == sizeof(cies) / sizeof(cies[0]))
+        _LIBUNWIND_ABORT("too many CIEs in .eh_frame");
+      cies[ncies++] = c;
+    } else {
+      size_t cieOff = (size_t)(rec + 4 - start) - id;
+      const CIE *c = nullptr;
+      for (size_t i = 0; i < ncies; ++i)
+        if (cies[i].off == cieOff)
+          c = &cies[i];
+      if (!c)
+        _LIBUNWIND_ABORT("FDE without a CIE in .eh_frame");
+      uint8_t *q = (uint8_t *)p;
+      q += os9RelocatePointer(q, c->fdeEnc); // start address
+      q += 4;                                // address range
+      if (c->z) {
+        const uint8_t *r = q;
+        os9ReadULEB(r);
+        os9RelocatePointer((uint8_t *)r, c->lsdaEnc);
+      }
+    }
+    rec = next;
+  }
+}
+#endif // __OS9__
+
 #elif defined(_LIBUNWIND_ARM_EHABI) && defined(_LIBUNWIND_IS_BAREMETAL)
 
 // When statically linked on bare-metal, the symbols for the EH table are looked
@@ -588,6 +714,9 @@ inline bool LocalAddressSpace::findUnwindSections(
   }
 
 #elif defined(_LIBUNWIND_SUPPORT_DWARF_UNWIND) && defined(_LIBUNWIND_IS_BAREMETAL)
+#if defined(__OS9__)
+  os9RelocateEHFrame();
+#endif
   info.dso_base = 0;
   // Bare metal is statically linked, so no need to ask the dynamic loader
   info.dwarf_section_length = (size_t)(&__eh_frame_end - &__eh_frame_start);
@@ -595,8 +724,12 @@ inline bool LocalAddressSpace::findUnwindSections(
   _LIBUNWIND_TRACE_UNWINDING("findUnwindSections: section %p length %p",
                              (void *)info.dwarf_section, (void *)info.dwarf_section_length);
 #if defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
-  info.dwarf_index_section =        (uintptr_t)(&__eh_frame_hdr_start);
   info.dwarf_index_section_length = (size_t)(&__eh_frame_hdr_end - &__eh_frame_hdr_start);
+  // An empty index (no --eh-frame-hdr) means a scan of the section. Where
+  // a data symbol of value 0 does not have the address 0 (OS-9, whose data
+  // symbols are offsets from the data area), the length tells.
+  info.dwarf_index_section =
+      info.dwarf_index_section_length ? (uintptr_t)(&__eh_frame_hdr_start) : 0;
   _LIBUNWIND_TRACE_UNWINDING("findUnwindSections: index section %p length %p",
                              (void *)info.dwarf_index_section, (void *)info.dwarf_index_section_length);
 #endif
