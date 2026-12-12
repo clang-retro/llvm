@@ -431,6 +431,23 @@ public:
   void addSymbols(ThunkSection &isec) override;
 };
 
+// M68k thunk for a call or a branch with a 16-bit displacement
+// (R_68K_PLT16) to a function more than 32K away. It is position-independent
+// and changes no register (only the condition codes), so that it is correct
+// in OS-9 modules and for every calling convention:
+//   pea   (thunk,%pc)
+//   add.l #dest-thunk,(%sp)
+//   rts
+class M68kThunk final : public Thunk {
+public:
+  M68kThunk(Ctx &ctx, Symbol &dest, int64_t addend) : Thunk(ctx, dest, addend) {
+    alignment = 2;
+  }
+  uint32_t size() override { return 12; }
+  void writeTo(uint8_t *buf) override;
+  void addSymbols(ThunkSection &isec) override;
+};
+
 // MIPS LA25 thunk
 class MipsThunk final : public Thunk {
 public:
@@ -1239,6 +1256,24 @@ void AVRThunk::addSymbols(ThunkSection &isec) {
             isec);
 }
 
+/// Writes the M68k thunk: it pushes its own address, adds the distance to
+/// the destination, and returns to the destination.
+void M68kThunk::writeTo(uint8_t *buf) {
+  uint64_t self = getThunkTargetSym()->getVA(ctx);
+  uint64_t dest = destination.getVA(ctx, addend);
+  support::endian::write16be(buf, 0x487a);     // pea (d16,%pc)
+  support::endian::write16be(buf + 2, 0xfffe); // -2: the thunk itself
+  support::endian::write16be(buf + 4, 0x0697); // add.l #imm,(%sp)
+  support::endian::write32be(buf + 6, static_cast<uint32_t>(dest - self));
+  support::endian::write16be(buf + 10, 0x4e75); // rts
+}
+
+/// Adds the symbol __M68kThunk_<destination> at the start of the thunk.
+void M68kThunk::addSymbols(ThunkSection &isec) {
+  addSymbol(ctx.saver.save("__M68kThunk_" + destination.getName()), STT_FUNC, 0,
+            isec);
+}
+
 // Write MIPS LA25 thunk code to call PIC function from the non-PIC one.
 void MipsThunk::writeTo(uint8_t *buf) {
   uint64_t s = destination.getVA(ctx);
@@ -1847,6 +1882,9 @@ std::unique_ptr<Thunk> elf::addThunk(Ctx &ctx, const InputSection &isec,
     return addThunkAVR(ctx, rel.type, s, a);
   case EM_MIPS:
     return addThunkMips(ctx, rel.type, s);
+  case EM_68K:
+    assert(rel.type == R_68K_PLT16 && "unexpected relocation for a thunk");
+    return std::make_unique<M68kThunk>(ctx, s, a);
   case EM_PPC:
     return addThunkPPC32(ctx, isec, rel, s);
   case EM_PPC64:

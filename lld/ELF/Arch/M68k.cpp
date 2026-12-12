@@ -33,6 +33,11 @@ public:
   int64_t getImplicitAddend(const uint8_t *buf, RelType type) const override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
+  bool needsThunk(RelExpr expr, RelType type, const InputFile *file,
+                  uint64_t branchAddr, const Symbol &s,
+                  int64_t a) const override;
+  uint32_t getThunkSectionSpacing() const override;
+  bool inBranchRange(RelType type, uint64_t src, uint64_t dst) const override;
 };
 } // namespace
 
@@ -41,6 +46,32 @@ M68k::M68k(Ctx &ctx) : TargetInfo(ctx) {
   trapInstr = {0x4a, 0xfc, 0x4a, 0xfc};
   defaultMaxPageSize = 0x2000;
   defaultCommonPageSize = 0x2000;
+  // A call with a 16-bit PC-relative displacement (R_68K_PLT16, as OS-9
+  // code makes them) reaches 32K. A thunk takes it further.
+  needsThunks = true;
+}
+
+/// Returns true if the call or branch at branchAddr, with a PLT16
+/// relocation to s, cannot reach s with a 16-bit displacement. Only PLT16
+/// relocations get thunks: a PC16 relocation can be a data address (lea),
+/// which a thunk cannot replace.
+bool M68k::needsThunk(RelExpr expr, RelType type, const InputFile *file,
+                      uint64_t branchAddr, const Symbol &s, int64_t a) const {
+  // An undefined weak function is at address 0, which is out of range too:
+  // the thunk makes the link succeed (the code tests the address before
+  // the call).
+  if (type != R_68K_PLT16)
+    return false;
+  return !inBranchRange(type, branchAddr, s.getVA(ctx, a));
+}
+
+/// Returns the distance between the thunk sections: less than the 32K reach
+/// of a 16-bit displacement, so that each call reaches a thunk section.
+uint32_t M68k::getThunkSectionSpacing() const { return 0x7000; }
+
+/// Returns true if a 16-bit displacement at src reaches dst.
+bool M68k::inBranchRange(RelType type, uint64_t src, uint64_t dst) const {
+  return isInt<16>(dst - src);
 }
 
 RelExpr M68k::getRelExpr(RelType type, const Symbol &s,
