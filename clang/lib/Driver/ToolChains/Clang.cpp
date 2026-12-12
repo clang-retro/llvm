@@ -189,13 +189,13 @@ static bool addExceptionArgs(const ArgList &Args, types::ID InputType,
   }
 
   if (types::isCXX(InputType)) {
-    // Disable C++ EH by default on XCore, PS4/PS5, 16-bit DOS, CP/M and GPU
-    // targets.
+    // Disable C++ EH by default on XCore, PS4/PS5, 16-bit DOS, CP/M, OS-9
+    // (the CD-i has 1M of RAM) and GPU targets.
     bool CXXExceptionsEnabled =
         Triple.getArch() != llvm::Triple::xcore && !Triple.isPS() &&
         !Triple.isDriverKit() &&
         !(Triple.isOSMSDOS() && Triple.getArch() == llvm::Triple::i8086) &&
-        !Triple.isOSNE16() && !Triple.isOSCPM() &&
+        !Triple.isOSNE16() && !Triple.isOSCPM() && !Triple.isOSOS9() &&
         !(Triple.isGPU() && !IsDeviceOffloadAction);
     Arg *ExceptionArg = Args.getLastArg(
         options::OPT_fcxx_exceptions, options::OPT_fno_cxx_exceptions,

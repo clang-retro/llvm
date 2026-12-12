@@ -22,13 +22,29 @@ using namespace clang::driver::tools;
 using namespace clang;
 using namespace llvm::opt;
 
+/// Returns true if the arguments turn C++ exceptions on (they are off by
+/// default on OS-9).
+static bool hasCXXExceptions(const ArgList &Args) {
+  const Arg *EH = Args.getLastArg(
+      options::OPT_fcxx_exceptions, options::OPT_fno_cxx_exceptions,
+      options::OPT_fexceptions, options::OPT_fno_exceptions);
+  return EH && (EH->getOption().matches(options::OPT_fexceptions) ||
+                EH->getOption().matches(options::OPT_fcxx_exceptions));
+}
+
 /// Adds the driver directory to the program paths and the sysroot's lib
-/// directory to the file paths.
+/// directory to the file paths. With C++ exceptions, lib/eh (libc++ and
+/// libc++abi built with exceptions, and libunwind) comes first.
 OS9::OS9(const Driver &D, const llvm::Triple &Triple, const ArgList &Args)
     : ToolChain(D, Triple, Args) {
   getProgramPaths().push_back(getDriver().Dir);
   SmallString<128> LibDir(computeSysRoot());
   llvm::sys::path::append(LibDir, "lib");
+  if (hasCXXExceptions(Args)) {
+    SmallString<128> EHDir(LibDir);
+    llvm::sys::path::append(EHDir, "eh");
+    getFilePaths().push_back(std::string(EHDir));
+  }
   getFilePaths().push_back(std::string(LibDir));
 }
 
@@ -135,8 +151,13 @@ void os9::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   if (!Relocatable &&
       !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    if (D.CCCIsCXX() && TC.ShouldLinkCXXStdlib(Args))
+    // libc++ needs libc++abi, and with exceptions libunwind.
+    if (D.CCCIsCXX() && TC.ShouldLinkCXXStdlib(Args)) {
       TC.AddCXXStdlibLibArgs(Args, CmdArgs);
+      CmdArgs.push_back("-lc++abi");
+      if (hasCXXExceptions(Args))
+        CmdArgs.push_back("-lunwind");
+    }
     CmdArgs.push_back("--start-group");
     CmdArgs.push_back("-lc");
     // The CD-i libraries, from cdi-sdk; a sysroot without them still links

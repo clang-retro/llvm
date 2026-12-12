@@ -394,6 +394,14 @@ void MCObjectFileInfo::initELFMCObjectFileInfo(const Triple &T, bool Large) {
   case Triple::xtensa:
     FDECFIEncoding = dwarf::DW_EH_PE_sdata4;
     break;
+  case Triple::m68k:
+    // On OS-9 the code and the data area are two address spaces, and the
+    // unwind tables go in the data area, which the kernel relocates. A
+    // PC-relative pointer from there to the code is not known when linking.
+    FDECFIEncoding = T.isOSOS9()
+                         ? dwarf::DW_EH_PE_absptr
+                         : dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
+    break;
   default:
     FDECFIEncoding = dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
     break;
