@@ -229,6 +229,7 @@ bool InitHeaderSearch::ShouldAddDefaultIncludePaths(
   case llvm::Triple::MacOSClassic:
   case llvm::Triple::AmigaOS:
   case llvm::Triple::TOS:
+  case llvm::Triple::OS9:
   case llvm::Triple::IRIX:
   case llvm::Triple::SCO:
   case llvm::Triple::AIXPS2:

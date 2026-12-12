@@ -477,8 +477,11 @@ static bool doesDispFit(M68kISelAddressMode &AM, int64_t Val) {
 /// Output instructions required to initialize the global base register,
 /// if necessary.
 SDNode *M68kDAGToDAGISel::getGlobalBaseReg() {
-  unsigned GlobalBaseReg = getInstrInfo()->getGlobalBaseReg(MF);
   auto &DL = MF->getDataLayout();
+  // On OS-9 the kernel puts the data area base in A6, which stays reserved.
+  if (Subtarget->isTargetOS9())
+    return CurDAG->getRegister(M68k::A6, TLI->getPointerTy(DL)).getNode();
+  unsigned GlobalBaseReg = getInstrInfo()->getGlobalBaseReg(MF);
   return CurDAG->getRegister(GlobalBaseReg, TLI->getPointerTy(DL)).getNode();
 }
 
@@ -502,9 +505,23 @@ bool M68kDAGToDAGISel::foldOffsetIntoAddress(uint64_t Offset,
 // Matchers
 //===----------------------------------------------------------------------===//
 
+/// Returns true if N is an OS-9 data area offset: a Wrapper of a global with
+/// MO_OS9_DATA. Such an offset is only correct as the displacement from A6,
+/// never as a register value.
+static bool isOS9DataWrapper(SDValue N) {
+  if (N.getOpcode() != M68kISD::Wrapper)
+    return false;
+  auto *G = dyn_cast<GlobalAddressSDNode>(N.getOperand(0));
+  return G && G->getTargetFlags() == M68kII::MO_OS9_DATA;
+}
+
 /// Helper for MatchAddress. Add the specified node to the
 /// specified addressing mode without any further recursion.
 bool M68kDAGToDAGISel::matchAddressBase(SDValue N, M68kISelAddressMode &AM) {
+  // An OS-9 data offset cannot be a base or an index register.
+  if (isOS9DataWrapper(N))
+    return false;
+
   // Is the base register already occupied?
   if (AM.hasBase()) {
     // If so, check to see if the scale index register is set. (A frame
@@ -651,7 +668,9 @@ bool M68kDAGToDAGISel::matchADD(SDValue &N, M68kISelAddressMode &AM,
   // If we couldn't fold both operands into the address at the same time,
   // see if we can just put each operand into a register and fold at least
   // the add.
-  if (!AM.hasBase() && !AM.hasIndexReg()) {
+  if (!AM.hasBase() && !AM.hasIndexReg() &&
+      !isOS9DataWrapper(Handle.getValue().getOperand(0)) &&
+      !isOS9DataWrapper(Handle.getValue().getOperand(1))) {
     N = Handle.getValue();
     AM.BaseReg = N.getOperand(0);
     AM.IndexReg = N.getOperand(1);
@@ -721,8 +740,12 @@ bool M68kDAGToDAGISel::matchWrapper(SDValue N, M68kISelAddressMode &AM) {
     return true;
   }
 
-  // This wrapper requires 32bit disp/imm field for Medium CM
-  if (!AM.isDisp32()) {
+  // This wrapper requires 32bit disp/imm field for Medium CM. An OS-9 data
+  // offset from A6 fits in 16 bits, as the data area is at most 64K.
+  bool OS9Data = false;
+  if (auto *G = dyn_cast<GlobalAddressSDNode>(N0))
+    OS9Data = G->getTargetFlags() == M68kII::MO_OS9_DATA;
+  if (!AM.isDisp32() && !(OS9Data && AM.isDisp16())) {
     return false;
   }
 
@@ -835,6 +858,23 @@ void M68kDAGToDAGISel::Select(SDNode *Node) {
     ReplaceNode(Node, getGlobalBaseReg());
     return;
 
+  case ISD::ADD:
+    // OS-9: the address of a variable in the data area is
+    // "lea (sym-0x8000,%a6)". Its offset never goes in a register.
+    if (Subtarget->isTargetOS9()) {
+      for (unsigned I = 0; I < 2; ++I) {
+        SDValue Base = Node->getOperand(I), Off = Node->getOperand(1 - I);
+        if (Base.getOpcode() != M68kISD::GLOBAL_BASE_REG ||
+            !isOS9DataWrapper(Off))
+          continue;
+        SDValue Ops[] = {Off.getOperand(0), SDValue(getGlobalBaseReg(), 0)};
+        ReplaceNode(Node,
+                    CurDAG->getMachineNode(M68k::LEA32p, DL, MVT::i32, Ops));
+        return;
+      }
+    }
+    break;
+
   case ISD::SHL:
   case ISD::BSWAP:
     if (tryWordOps(Node))
@@ -906,7 +946,8 @@ bool M68kDAGToDAGISel::SelectARID(SDNode *Parent, SDValue N, SDValue &Disp,
   Base = AM.BaseReg;
 
   if (getSymbolicDisplacement(AM, SDLoc(N), Disp)) {
-    assert((!AM.Disp || allowARIDWithDisp(Parent)) &&
+    assert((!AM.Disp || allowARIDWithDisp(Parent) ||
+            AM.SymbolFlags == M68kII::MO_OS9_DATA) &&
            "Should not be any displacement");
     LLVM_DEBUG(dbgs() << "SUCCESS, matched Symbol\n");
     return true;

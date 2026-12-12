@@ -21,6 +21,9 @@
 #include "MCTargetDesc/M68kInstPrinter.h"
 #include "TargetInfo/M68kTargetInfo.h"
 
+#include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/TargetRegistry.h"
 
 using namespace llvm;
@@ -203,6 +206,9 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
     // Lower these as normal, but add some comments.
     OutStreamer->AddComment("TAILCALL");
     break;
+  case M68k::LEA32far:
+    emitLEA32far(MI);
+    return;
   }
 
   // A call whose callee is the inline-code marker emits the code words
@@ -229,6 +235,34 @@ void M68kAsmPrinter::emitInstruction(const MachineInstr *MI) {
   MCInst TmpInst0;
   MCInstLowering->Lower(MI, TmpInst0);
   OutStreamer->emitInstruction(TmpInst0, getSubtargetInfo());
+}
+
+/// Expands LEA32far (OS-9) into "L: lea (L,%pc),%an" and
+/// "adda.l #sym-L,%an". The linker resolves sym-L, so the address has a
+/// 32-bit offset from the PC and no relocation in the module.
+void M68kAsmPrinter::emitLEA32far(const MachineInstr *MI) {
+  Register Dst = MI->getOperand(0).getReg();
+  std::optional<MCOperand> Sym =
+      MCInstLowering->LowerOperand(MI, MI->getOperand(1));
+  assert(Sym && Sym->isExpr() && "LEA32far needs a symbol");
+
+  MCSymbol *Anchor = OutContext.createTempSymbol();
+  OutStreamer->emitLabel(Anchor);
+  const MCExpr *AnchorRef = MCSymbolRefExpr::create(Anchor, OutContext);
+
+  MCInst Lea;
+  Lea.setOpcode(M68k::LEA32q);
+  Lea.addOperand(MCOperand::createReg(Dst));
+  Lea.addOperand(MCOperand::createExpr(AnchorRef));
+  OutStreamer->emitInstruction(Lea, getSubtargetInfo());
+
+  MCInst Add;
+  Add.setOpcode(M68k::ADD32ai);
+  Add.addOperand(MCOperand::createReg(Dst));
+  Add.addOperand(MCOperand::createReg(Dst));
+  Add.addOperand(MCOperand::createExpr(
+      MCBinaryExpr::createSub(Sym->getExpr(), AnchorRef, OutContext)));
+  OutStreamer->emitInstruction(Add, getSubtargetInfo());
 }
 
 void M68kAsmPrinter::emitFunctionBodyStart() {}

@@ -372,7 +372,9 @@ public:
     SCO,          // SCO UnixWare and OpenServer on 32-bit x86 (SVR4 ELF)
     AIXPS2,       // IBM AIX PS/2 1.x on 32-bit x86 (SVR3 COFF programs)
     NeXTSTEP,     // NeXTSTEP 3.x and OPENSTEP 4.x (Mach-O) on 68k and i386
-    LastOSType = NeXTSTEP
+    OS9,          // Microware OS-9/68K and Philips CD-RTOS (CD-i), memory
+                  // modules
+    LastOSType = OS9
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -808,6 +810,16 @@ public:
   /// The object files are Mach-O, but the OS is not Darwin: it has no dyld
   /// before OPENSTEP 4.0 and none of the Mac OS X load commands.
   bool isOSNeXTSTEP() const { return getOS() == Triple::NeXTSTEP; }
+
+  /// Microware OS-9/68K, and CD-RTOS, the OS-9 of the Philips CD-i ("cdi"
+  /// and "cdrtos" are aliases).
+  bool isOSOS9() const { return getOS() == Triple::OS9; }
+
+  /// The Philips CD-i: OS-9 spelled "cdi" or "cdrtos".
+  bool isOSCDi() const {
+    return isOSOS9() && (getOSName().starts_with("cdi") ||
+                         getOSName().starts_with("cdrtos"));
+  }
 
   /// OS/2: 16-bit OS/2 1.x (i8086, NE executables) or 32-bit OS/2 2.0 and
   /// later (i386, LX executables).

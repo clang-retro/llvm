@@ -171,6 +171,20 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_FALSE(T.isOSAmigaOS());
   EXPECT_EQ("m68k-unknown-tos", Triple::normalize("m68k-tos"));
 
+  // OS-9/68K, and CD-RTOS, its version for the Philips CD-i.
+  T = Triple("m68k-unknown-os9");
+  EXPECT_EQ(Triple::m68k, T.getArch());
+  EXPECT_EQ(Triple::OS9, T.getOS());
+  EXPECT_EQ(Triple::ELF, T.getObjectFormat());
+  EXPECT_TRUE(T.isOSOS9());
+  EXPECT_FALSE(T.isOSCDi());
+  T = Triple(Triple::normalize("m68k-cdi"));
+  EXPECT_EQ(Triple::OS9, T.getOS());
+  EXPECT_TRUE(T.isOSOS9());
+  EXPECT_TRUE(T.isOSCDi());
+  EXPECT_EQ("m68k-unknown-cdi", T.str());
+  EXPECT_TRUE(Triple("m68k-unknown-cdrtos").isOSCDi());
+
   T = Triple("mips-sgi-irix6.5");
   EXPECT_EQ(Triple::mips, T.getArch());
   EXPECT_EQ(Triple::IRIX, T.getOS());

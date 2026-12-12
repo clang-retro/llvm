@@ -1,0 +1,56 @@
+## llvm-elf2os9 refuses code that the kernel cannot load in a reentrant
+## module.
+
+# RUN: yaml2obj %s -DTYPE=R_68K_32 -DSYM=_start -o %t.abs.elf
+# RUN: not llvm-elf2os9 %t.abs.elf -o %t.mod 2>&1 | FileCheck %s --check-prefix=ABS
+# ABS: error: absolute address in .text at 0x1000004A to _start in the module; OS-9 code must be position-independent
+
+# RUN: yaml2obj %s -DTYPE=R_68K_PC16 -DSYM=var -o %t.pc.elf
+# RUN: not llvm-elf2os9 %t.pc.elf -o %t.mod 2>&1 | FileCheck %s --check-prefix=PC
+# PC: error: PC-relative reference in .text at 0x1000004A to var from the module to the data area
+
+# RUN: yaml2obj %s -DTYPE=R_68K_16 -DSYM=weakvar -o %t.weak.elf
+# RUN: not llvm-elf2os9 %t.weak.elf -o %t.mod 2>&1 | FileCheck %s --check-prefix=WEAK
+# WEAK: error: the code uses the undefined weak variable weakvar
+
+## A 32-bit data area offset in the code is a constant: no error.
+# RUN: yaml2obj %s -DTYPE=R_68K_32 -DSYM=var -o %t.ok.elf
+# RUN: llvm-elf2os9 %t.ok.elf -o %t.mod
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2MSB
+  Type:    ET_EXEC
+  Machine: EM_68K
+  Entry:   0x10000048
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address: 0x10000048
+    Content: 203C000000004E75
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x0
+    Content: '00000000'
+  - Name:    .rela.text
+    Type:    SHT_RELA
+    Link:    .symtab
+    Info:    .text
+    Relocations:
+      - Offset: 0x1000004A
+        Symbol: [[SYM]]
+        Type:   [[TYPE]]
+Symbols:
+  - Name:    _start
+    Section: .text
+    Value:   0x10000048
+    Binding: STB_GLOBAL
+  - Name:    var
+    Section: .data
+    Value:   0x0
+    Binding: STB_GLOBAL
+  - Name:    weakvar
+    Binding: STB_WEAK

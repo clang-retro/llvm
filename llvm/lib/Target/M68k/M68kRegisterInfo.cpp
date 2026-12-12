@@ -42,10 +42,11 @@ M68kRegisterInfo::M68kRegisterInfo(const M68kSubtarget &ST)
     // program counter (DWARF register 24), as in GCC.
     : M68kGenRegisterInfo(M68k::PC, 0, 0, M68k::PC), Subtarget(ST) {
   StackPtr = M68k::SP;
-  if (ST.getTargetTriple().isOSAmigaOS()) {
+  if (ST.getTargetTriple().isOSAmigaOS() || ST.getTargetTriple().isOSOS9()) {
     // AmigaOS passes the library base in A6 to every OS call, so A6 can't
     // hold the frame. Amiga compilers use A5 for the frame pointer, and A4
     // for the small-data base.
+    // OS-9 keeps the data area base in A6.
     FramePtr = M68k::A5;
     GlobalBasePtr = M68k::A4;
   } else {
@@ -149,6 +150,11 @@ BitVector M68kRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   // table, and the Toolbox reads it at any time, interrupts included.
   if (MF.getSubtarget<M68kSubtarget>().getTargetTriple().isOSMacOSClassic())
     setBitVector(M68k::A5);
+
+  // On OS-9, A6 points into the data area of the process for all its code,
+  // signal handlers included.
+  if (MF.getSubtarget<M68kSubtarget>().isTargetOS9())
+    setBitVector(M68k::A6);
 
   if (TFI->hasFP(MF)) {
     setBitVector(FramePtr);

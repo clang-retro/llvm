@@ -18,6 +18,7 @@ puts it.
 | Win32s, NT 3.1 to 11, 95/98/ME | `i386-pc-windowsX.Y-gnu` (and `i486`, `i586`, `i686`, `x86_64`) | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
 | AmigaOS (Kickstart 1.3 to 3.x) | `m68k-amigaos` | ELF | lld, then `llvm-elf2hunk` | Hunk executable | [amiga-sdk](https://clang-retro.github.io/amiga-sdk/) |
 | Atari ST, STe, TT, Falcon | `m68k-atari-tos` | ELF | lld with `tos.ld`, then `llvm-elf2tos` | GEMDOS PRG | [atari-sdk](https://clang-retro.github.io/atari-sdk/) |
+| Philips CD-i (CD-RTOS), OS-9/68K | `m68k-cdi`, `m68k-os9` | ELF | lld with `os9.ld`, then `llvm-elf2os9` | OS-9 program module | [cdi-sdk](https://clang-retro.github.io/cdi-sdk/) |
 | Classic Mac OS, 68k | `m68k-apple-macos` | ELF | `<triple>-ld` (Retro68) | application | [mac-sdk](https://clang-retro.github.io/mac-sdk/) |
 | Classic Mac OS, PowerPC | `powerpc-apple-macos9` | ELF | `<triple>-ld` (Retro68) | PEF application | [mac-sdk](https://clang-retro.github.io/mac-sdk/) |
 | Mac OS X 10.0 to 10.5, PowerPC | `powerpc-apple-darwin`, `powerpc-apple-macosx10.X` | Mach-O | `ld64` | Mach-O | [dos-sdk: Mac OS X](https://clang-retro.github.io/dos-sdk/mac/macosx/) |
@@ -105,6 +106,18 @@ result: `llvm-elf2hunk` writes an AmigaOS Hunk executable that
 Code is for the 68000 unless `-mcpu=` says otherwise. The Atari ABI is
 that of gcc's `m68k-atari-mint`: `int` is 32 bits and everything of two
 bytes or more is aligned to 2.
+
+## OS-9/68K and the Philips CD-i
+
+`m68k-cdi` (also `m68k-cdrtos`) and `m68k-os9` link m68k ELF objects with
+`ld.lld --emit-relocs` and the `os9.ld` script. Then `llvm-elf2os9`
+writes an OS-9 program module. The code is position independent and
+reentrant. Calls are PC-relative, and lld adds a thunk for a function
+that is more than 32K away. Constant data uses PC-relative addresses
+with a 32-bit offset. Global data uses 16-bit offsets from `a6`, which
+the kernel sets to the data area plus 0x8000. Thus the frame pointer is
+`a5`, and the data area can be 64K at most. The ABI is that of gcc for
+the other 68k targets.
 
 ## Classic Mac OS
 

@@ -38,6 +38,10 @@ namespace M68k {
 /// code words in hex, separated by commas.
 constexpr const char *InlineCodePrefix = "__m68k_inline_code$";
 
+/// On OS-9 (CD-i), the kernel points A6 this many bytes past the start of the
+/// process's data area, so that a 16-bit displacement reaches 64K of data.
+constexpr int64_t OS9DataBias = 0x8000;
+
 /// Enums for memory operand decoding. Supports these forms:
 /// (d,An)
 /// (d,An,Xn)
@@ -192,6 +196,12 @@ enum TOF {
   ///    name@TLSLE
   MO_TLSLE,
 
+  /// On OS-9 (CD-i), a symbol operand of a writable global: the offset of the
+  /// global from A6, which the kernel points 32K past the start of the
+  /// process's data area.
+  ///    name-32768(%a6)
+  MO_OS9_DATA,
+
 }; // enum TOF
 
 /// Return true if the specified TargetFlag operand is a reference to a stub
@@ -226,8 +236,9 @@ inline static bool isGlobalRelativeToPICBase(unsigned char TargetFlag) {
   switch (TargetFlag) {
   default:
     return false;
-  case M68kII::MO_GOTOFF: // isPICStyleGOT: local global.
-  case M68kII::MO_GOT:    // isPICStyleGOT: other global.
+  case M68kII::MO_GOTOFF:   // isPICStyleGOT: local global.
+  case M68kII::MO_GOT:      // isPICStyleGOT: other global.
+  case M68kII::MO_OS9_DATA: // OS-9: an offset from A6.
     return true;
   }
 }

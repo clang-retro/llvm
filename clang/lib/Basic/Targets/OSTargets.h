@@ -913,6 +913,30 @@ public:
       : OSTargetInfo<Target>(Triple, Opts) {}
 };
 
+// Microware OS-9/68K and CD-RTOS, the OS-9 of the Philips CD-i.
+template <typename Target>
+class LLVM_LIBRARY_VISIBILITY OS9TargetInfo : public OSTargetInfo<Target> {
+protected:
+  void getOSDefines(const LangOptions &Opts, const llvm::Triple &Triple,
+                    MacroBuilder &Builder) const override {
+    // Microware's C compiler defines OSK (OS-9/68K).
+    DefineStd(Builder, "OSK", Opts);
+    Builder.defineMacro("__OS9__");
+    if (Triple.isOSCDi()) {
+      Builder.defineMacro("__CDI__");
+      Builder.defineMacro("__CDRTOS__");
+    }
+    if (Opts.C11) {
+      Builder.defineMacro("__STDC_NO_ATOMICS__");
+      Builder.defineMacro("__STDC_NO_THREADS__");
+    }
+  }
+
+public:
+  OS9TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : OSTargetInfo<Target>(Triple, Opts) {}
+};
+
 // NeXTSTEP 3.x and OPENSTEP 4.x on 68k and i386.
 template <typename Target>
 class LLVM_LIBRARY_VISIBILITY NeXTSTEPTargetInfo : public OSTargetInfo<Target> {

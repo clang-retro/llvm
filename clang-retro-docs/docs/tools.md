@@ -30,6 +30,16 @@ load. The text, data and bss keep the layout they were linked with, and
 each 32-bit absolute relocation becomes an entry in the fixup table.
 clang's `m68k-atari-tos` driver runs it after linking.
 
+## llvm-elf2os9
+
+Changes an m68k ELF program, linked with `--emit-relocs`, into an OS-9/68K
+program module for CD-RTOS (the Philips CD-i) or OS-9. The sections at
+0x10000000 and above go into the module. The sections below it go into
+the data area. Each 32-bit pointer in the initialized data becomes an
+initialized reference, which the kernel adjusts when the program starts.
+The tool writes the header parity and the module CRC. clang's `m68k-cdi`
+and `m68k-os9` drivers run it after linking.
+
 ## llvm-exe2cmd
 
 Turns a DOS program into a CP/M-86 command file (`.CMD`). A `.COM` file

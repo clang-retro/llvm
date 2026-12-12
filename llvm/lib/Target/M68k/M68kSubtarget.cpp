@@ -22,10 +22,14 @@
 #include "M68kTargetMachine.h"
 #include "llvm/CodeGen/MachineJumpTableInfo.h"
 #include "llvm/IR/Attributes.h"
+#include "llvm/IR/Constants.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/GlobalIFunc.h"
+#include "llvm/IR/GlobalVariable.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Option/LibraryOptions.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Target/TargetLoweringObjectFile.h"
 
 using namespace llvm;
 
@@ -222,6 +226,9 @@ M68kSubtarget::classifyLocalReference(const GlobalValue *GV) const {
 }
 
 unsigned char M68kSubtarget::classifyExternalReference(const Module &M) const {
+  // On OS-9 an external symbol is a run-time library function in the module.
+  if (isTargetOS9())
+    return M68kII::MO_PC_RELATIVE_ADDRESS;
   if (TM.shouldAssumeDSOLocal(nullptr))
     return classifyLocalReference(nullptr);
 
@@ -243,6 +250,11 @@ M68kSubtarget::classifyGlobalReference(const GlobalValue *GV) const {
 
 unsigned char M68kSubtarget::classifyGlobalReference(const GlobalValue *GV,
                                                      const Module &M) const {
+  // OS-9: a variable in the data area is an offset from A6; the code, the
+  // constants and the functions in the module are PC-relative.
+  if (isTargetOS9())
+    return isOS9DataGlobal(GV, TM) ? M68kII::MO_OS9_DATA
+                                   : M68kII::MO_PC_RELATIVE_ADDRESS;
   if (TM.shouldAssumeDSOLocal(GV))
     return classifyLocalReference(GV);
 
@@ -273,7 +285,32 @@ unsigned char M68kSubtarget::classifyGlobalReference(const GlobalValue *GV,
   }
 }
 
+bool M68kSubtarget::isOS9DataGlobal(const GlobalValue *GV,
+                                    const TargetMachine &TM) {
+  if (!GV)
+    return false;
+  const GlobalObject *GO = GV->getAliaseeObject();
+  if (!GO)
+    return !GV->getValueType()->isFunctionTy();
+  if (isa<Function>(GO) || isa<GlobalIFunc>(GO))
+    return false;
+  const auto *GVar = dyn_cast<GlobalVariable>(GO);
+  if (!GVar || GVar->isDeclaration() || !GVar->hasLocalLinkage() ||
+      !GVar->isConstant() || GVar->isThreadLocal())
+    return true;
+  if (GVar->hasSection())
+    return !GVar->getSection().starts_with(".rodata");
+  // An address in a constant is relocated at run time, which only the data
+  // area can be.
+  if (GVar->getInitializer()->needsRelocation())
+    return true;
+  return !TargetLoweringObjectFile::getKindForGlobal(GVar, TM).isReadOnly();
+}
+
 unsigned M68kSubtarget::getJumpTableEncoding() const {
+  // OS-9 code can't hold addresses: the entries are offsets from the table.
+  if (isTargetOS9())
+    return MachineJumpTableInfo::EK_LabelDifference32;
   if (isPositionIndependent()) {
     // The only time we want to use GOTOFF(used when with EK_Custom32) is when
     // the potential delta between the jump target and table base can be larger
@@ -298,6 +335,13 @@ M68kSubtarget::classifyGlobalFunctionReference(const GlobalValue *GV) const {
 unsigned char
 M68kSubtarget::classifyGlobalFunctionReference(const GlobalValue *GV,
                                                const Module &M) const {
+  // OS-9 code is position-independent: every call is PC-relative. The calls
+  // use PLT relocations (R_68K_PLT16), which tell the linker that it can add
+  // a thunk when the function is more than 32K away. In a static link there
+  // is no PLT.
+  if (isTargetOS9())
+    return M68kII::MO_PLT;
+
   // local always use pc-rel referencing
   if (TM.shouldAssumeDSOLocal(GV))
     return M68kII::MO_NO_FLAG;

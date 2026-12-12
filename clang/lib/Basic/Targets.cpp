@@ -386,6 +386,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       return std::make_unique<AmigaOSTargetInfo<M68kTargetInfo>>(Triple, Opts);
     case llvm::Triple::TOS:
       return std::make_unique<TOSTargetInfo<M68kTargetInfo>>(Triple, Opts);
+    case llvm::Triple::OS9:
+      return std::make_unique<OS9TargetInfo<M68kTargetInfo>>(Triple, Opts);
     case llvm::Triple::NeXTSTEP:
       return std::make_unique<NeXTSTEPTargetInfo<M68kTargetInfo>>(Triple,
                                                                   Opts);

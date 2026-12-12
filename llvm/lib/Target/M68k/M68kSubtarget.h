@@ -110,8 +110,22 @@ public:
   /// A1.
   bool hasGccClassicABI() const {
     return TargetTriple.isOSAmigaOS() || TargetTriple.isOSTOS() ||
-           TargetTriple.isOSNeXTSTEP();
+           TargetTriple.isOSNeXTSTEP() || TargetTriple.isOSOS9();
   }
+
+  /// OS-9/68K and CD-RTOS (CD-i). Programs are memory modules: the code is
+  /// position-independent and shared, and each process has its own data
+  /// area, which the code reaches through A6.
+  bool isTargetOS9() const { return TargetTriple.isOSOS9(); }
+
+  /// Return true if \p GV is in the data area of an OS-9 program (reached
+  /// through A6), and false if it is in the module with the code (reached
+  /// PC-relative). Functions and the local constants without addresses in
+  /// them are in the module. All other variables are in the data area: the
+  /// kernel relocates only the addresses in the data area, and the code that
+  /// uses an external variable can't know if it is constant. The object file
+  /// lowering puts each global in the matching section.
+  static bool isOS9DataGlobal(const GlobalValue *GV, const TargetMachine &TM);
 
   /// Return true if the subtarget allows calls to immediate address.
   bool isLegalToCallImmediateAddr() const;
