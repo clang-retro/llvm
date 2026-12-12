@@ -133,9 +133,9 @@ static std::string computeM68kDataLayout(const Triple &TT) {
     return "E-m:e-p:32:32:32-i8:8:8-i16:16:16-i32:32:32-n8:16:32-a:0:32-S32";
   }
 
-  // Classic Mac OS, AmigaOS and Atari TOS align everything of 2 bytes or
-  // more to 2, including 64-bit integers and doubles.
-  if (TT.isOSMacOSClassic() || TT.isOSAmigaOS() || TT.isOSTOS())
+  // Classic Mac OS, AmigaOS, Atari TOS and OS-9/68K (CD-i) align everything
+  // of 2 bytes or more to 2, including 64-bit integers and doubles.
+  if (TT.isOSMacOSClassic() || TT.isOSAmigaOS() || TT.isOSTOS() || TT.isOSOS9())
     return "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-i64:16:32-f32:16:32-"
            "f64:16:32-n8:16:32-a:0:16-S16";
 

@@ -112,6 +112,13 @@ MCOperand M68kMCInstLower::LowerSymbolOperand(const MachineOperand &MO,
   case M68kII::MO_TLSLE:
     RefKind = M68k::S_TPOFF;
     break;
+  case M68kII::MO_OS9_DATA:
+    // The data area starts at offset 0 in the link, and A6 points 32K into
+    // it, so the displacement from A6 is the address less 32K.
+    Expr = MCBinaryExpr::createAdd(
+        MCSymbolRefExpr::create(Sym, Ctx),
+        MCConstantExpr::create(MO.getOffset() - M68k::OS9DataBias, Ctx), Ctx);
+    return MCOperand::createExpr(Expr);
   }
 
   if (!Expr) {
@@ -181,8 +188,11 @@ void M68kMCInstLower::Lower(const MachineInstr *MI, MCInst &OutMI) const {
       // A BRA that reaches another section or object needs a 32-bit
       // displacement, which only the 68020 and later have. Without one,
       // jump to the absolute address unless the code must be PC-relative.
+      // On the 68000 a BRA has a 16-bit displacement at most, which is also
+      // the reach of OS-9 calls.
       if (MF.getSubtarget<M68kSubtarget>().atLeastM68020() ||
-          TM.isPositionIndependent())
+          TM.isPositionIndependent() ||
+          MF.getSubtarget<M68kSubtarget>().isTargetOS9())
         Opcode = M68k::BRA8;
       else
         Opcode = M68k::JMP32b;

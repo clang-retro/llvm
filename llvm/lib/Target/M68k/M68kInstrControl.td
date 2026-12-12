@@ -321,8 +321,8 @@ multiclass CallPat<MxCall callOp, Predicate pred> {
   }
 }
 
-defm : CallPat<CALLq, IsPIC>;
-defm : CallPat<CALLb, IsNotPIC>;
+defm : CallPat<CALLq, IsPCRelCall>;
+defm : CallPat<CALLb, IsNotPCRelCall>;
 
 def : Pat<(MxCall iPTR:$dst), (CALLj MxARI32:$dst)>;
 

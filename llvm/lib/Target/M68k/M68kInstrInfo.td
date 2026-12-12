@@ -123,6 +123,11 @@ def MxWrapper   : SDNode<"M68kISD::Wrapper",   MxSDT_Wrapper>;
 // relative displacements.
 def MxWrapperPC : SDNode<"M68kISD::WrapperPC", MxSDT_Wrapper>;
 
+// OS-9: a PC-relative address with a 32-bit offset, which the address modes
+// cannot hold. It becomes "lea (L,%pc),%an; adda.l #sym-L,%an" (LEA32far),
+// so that code and constant data can be more than 32K apart.
+def MxWrapperPCFar : SDNode<"M68kISD::WrapperPCFar", MxSDT_Wrapper>;
+
 // Arithmetic operations with CCR results.
 def MxAdd  : SDNode<"M68kISD::ADD",  MxSDT_BiArithCCROut, [SDNPCommutative]>;
 def MxSub  : SDNode<"M68kISD::SUB",  MxSDT_BiArithCCROut>;
@@ -488,6 +493,12 @@ def NearData     : Predicate<"TM.getCodeModel() == CodeModel::Small ||"
                              "TM.getCodeModel() == CodeModel::Kernel">;
 def IsPIC        : Predicate<"TM.isPositionIndependent()">;
 def IsNotPIC     : Predicate<"!TM.isPositionIndependent()">;
+// OS-9 (CD-i) code is position-independent without PIC: calls are
+// PC-relative, and the data is reached through A6.
+def IsPCRelCall    : Predicate<"TM.isPositionIndependent() || "
+                               "Subtarget->isTargetOS9()">;
+def IsNotPCRelCall : Predicate<"!TM.isPositionIndependent() && "
+                               "!Subtarget->isTargetOS9()">;
 
 // ISA versions
 def IsM68000 : Predicate<"Subtarget->isM68000()">,

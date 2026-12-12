@@ -67,6 +67,13 @@ public:
   /// enum.
   unsigned getJumpTableEncoding() const override;
 
+  /// Returns the wrapper node for a PC-relative address: WrapperPC, or
+  /// WrapperPCFar on OS-9.
+  unsigned getPCWrapperKind() const;
+
+  /// Jump tables in OS-9 code are relative to the table.
+  bool isJumpTableRelative() const override;
+
   const MCExpr *LowerCustomJumpTableEntry(const MachineJumpTableInfo *MJTI,
                                           const MachineBasicBlock *MBB,
                                           unsigned uid,

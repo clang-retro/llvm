@@ -274,6 +274,7 @@ tools.extend(
         "llvm-elf2hunk",
         "llvm-elf2coff",
         "llvm-elf2tos",
+        "llvm-elf2os9",
         "llvm-exe2cmd",
         "llvm-dlltool",
         "llvm-exegesis",

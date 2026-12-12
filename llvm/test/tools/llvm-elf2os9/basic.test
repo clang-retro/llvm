@@ -1,0 +1,83 @@
+## A small program: code in the module at 0x10000048, initialized data at
+## 0 and bss. The data has a pointer to the code and a pointer to the data,
+## which become the two tables of initialized references.
+
+# RUN: yaml2obj %s -o %t.elf
+# RUN: llvm-elf2os9 %t.elf -o %t.mod --name hello -v 2>&1 | FileCheck %s --check-prefix=LAYOUT
+# RUN: od -An -v -tx1 %t.mod | FileCheck %s
+
+# LAYOUT: module 'hello': 124 bytes, code 6, data 16 (8 initialized), stack 8192, 1 code and 1 data references
+
+## The header: sync, revision 1, size 0x7c, owner 0, name at 0x72, access
+## 0555, program module of 68000 code, reentrant, edition 1, the parity,
+## then the entry point (0x48), no trap entry, a data area of 16 bytes, a
+## stack of 8K, the initialized data at 0x4e and the references at 0x5e.
+# CHECK:      4a fc 00 01 00 00 00 7c 00 00 00 00 00 00 00 72
+# CHECK-NEXT: 05 55 01 01 80 00 00 01 00 00 00 00 00 00 00 00
+# CHECK-NEXT: 00 00 00 00 00 00 00 00 00 00 00 00 00 00 31 59
+# CHECK-NEXT: 00 00 00 48 00 00 00 00 00 00 00 10 00 00 20 00
+## The code: move.l (var-0x8000,%a6),%d0; rts.
+# CHECK-NEXT: 00 00 00 4e 00 00 00 5e 20 2e 80 00 4e 75
+## The initialized data: offset 0, 8 bytes. The pointer to _start is now
+## an offset in the module (0x48); the kernel adds the module address.
+# CHECK-SAME:                                           00 00
+# CHECK-NEXT: 00 00 00 00 00 08 00 00 00 48 00 00 00 00
+## The references: code table (high word 0, 1 offset: 0), then data table
+## (high word 0, 1 offset: 4), each ended by a long 0.
+# CHECK-SAME:                                           00 00
+# CHECK-NEXT: 00 01 00 00 00 00 00 00 00 00 00 01 00 04 00 00
+## The name, a pad byte and the CRC.
+# CHECK-NEXT: 00 00 68 65 6c 6c 6f 00 00 15 18 9c{{$}}
+
+--- !ELF
+FileHeader:
+  Class:   ELFCLASS32
+  Data:    ELFDATA2MSB
+  Type:    ET_EXEC
+  Machine: EM_68K
+  Entry:   0x10000048
+Sections:
+  - Name:    .text
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_EXECINSTR ]
+    Address: 0x10000048
+    Content: 202E80004E75
+  - Name:    .data
+    Type:    SHT_PROGBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x0
+    Content: '1000004800000000'
+  - Name:    .bss
+    Type:    SHT_NOBITS
+    Flags:   [ SHF_ALLOC, SHF_WRITE ]
+    Address: 0x8
+    Size:    8
+  - Name:    .rela.text
+    Type:    SHT_RELA
+    Link:    .symtab
+    Info:    .text
+    Relocations:
+      - Offset: 0x1000004A
+        Symbol: var
+        Type:   R_68K_16
+        Addend: -32768
+  - Name:    .rela.data
+    Type:    SHT_RELA
+    Link:    .symtab
+    Info:    .data
+    Relocations:
+      - Offset: 0x0
+        Symbol: _start
+        Type:   R_68K_32
+      - Offset: 0x4
+        Symbol: var
+        Type:   R_68K_32
+Symbols:
+  - Name:    _start
+    Section: .text
+    Value:   0x10000048
+    Binding: STB_GLOBAL
+  - Name:    var
+    Section: .data
+    Value:   0x0
+    Binding: STB_GLOBAL

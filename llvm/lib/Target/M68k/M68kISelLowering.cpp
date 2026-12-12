@@ -33,6 +33,7 @@
 #include "llvm/IR/CallingConv.h"
 #include "llvm/IR/DerivedTypes.h"
 #include "llvm/IR/GlobalVariable.h"
+#include "llvm/IR/Module.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Debug.h"
 #include "llvm/Support/ErrorHandling.h"
@@ -2677,7 +2678,7 @@ SDValue M68kTargetLowering::LowerConstantPool(SDValue Op,
 
   unsigned WrapperKind = M68kISD::Wrapper;
   if (M68kII::isPCRelGlobalReference(OpFlag)) {
-    WrapperKind = M68kISD::WrapperPC;
+    WrapperKind = getPCWrapperKind();
   }
 
   MVT PtrVT = getPointerTy(DAG.getDataLayout());
@@ -2708,7 +2709,7 @@ SDValue M68kTargetLowering::LowerExternalSymbol(SDValue Op,
 
   unsigned WrapperKind = M68kISD::Wrapper;
   if (M68kII::isPCRelGlobalReference(OpFlag)) {
-    WrapperKind = M68kISD::WrapperPC;
+    WrapperKind = getPCWrapperKind();
   }
 
   auto PtrVT = getPointerTy(DAG.getDataLayout());
@@ -2746,7 +2747,7 @@ SDValue M68kTargetLowering::LowerBlockAddress(SDValue Op,
   SDValue Result = DAG.getTargetBlockAddress(BA, PtrVT, Offset, OpFlags);
 
   if (M68kII::isPCRelBlockReference(OpFlags)) {
-    Result = DAG.getNode(M68kISD::WrapperPC, DL, PtrVT, Result);
+    Result = DAG.getNode(getPCWrapperKind(), DL, PtrVT, Result);
   } else {
     Result = DAG.getNode(M68kISD::Wrapper, DL, PtrVT, Result);
   }
@@ -2767,6 +2768,39 @@ SDValue M68kTargetLowering::LowerGlobalAddress(const GlobalValue *GV,
   unsigned char OpFlags = Subtarget.classifyGlobalReference(GV);
   auto PtrVT = getPointerTy(DAG.getDataLayout());
 
+  // OS-9: the address of an undefined weak symbol must be NULL, which
+  // neither an offset from A6 nor a PC-relative address can give. Load it
+  // from a pointer in the data area: the kernel relocates the pointer when
+  // the symbol is defined, and it stays 0 when it is not.
+  if (Subtarget.isTargetOS9() && GV->hasExternalWeakLinkage()) {
+    Module &M = *const_cast<Module *>(GV->getParent());
+    std::string SlotName = ("os9weak." + GV->getName()).str();
+    GlobalVariable *Slot = M.getNamedGlobal(SlotName);
+    if (!Slot) {
+      Constant *Init = const_cast<GlobalValue *>(GV);
+      Slot = new GlobalVariable(M, Init->getType(), /*isConstant=*/false,
+                                GlobalValue::PrivateLinkage, Init, SlotName);
+      Slot->setAlignment(Align(2));
+    }
+    SDValue Result =
+        DAG.getLoad(PtrVT, DL, DAG.getEntryNode(),
+                    LowerGlobalAddress(Slot, DL, 0, DAG), MachinePointerInfo());
+    if (Offset != 0)
+      Result = DAG.getNode(ISD::ADD, DL, PtrVT, Result,
+                           DAG.getConstant(Offset, DL, PtrVT));
+    return Result;
+  }
+
+  // OS-9: a variable in the data area is at A6 plus its offset, with the
+  // constant offset folded into the displacement.
+  if (OpFlags == M68kII::MO_OS9_DATA) {
+    SDValue Result = DAG.getTargetGlobalAddress(GV, DL, PtrVT, Offset, OpFlags);
+    Result = DAG.getNode(M68kISD::Wrapper, DL, PtrVT, Result);
+    return DAG.getNode(ISD::ADD, DL, PtrVT,
+                       DAG.getNode(M68kISD::GLOBAL_BASE_REG, DL, PtrVT),
+                       Result);
+  }
+
   // Create the TargetGlobalAddress node, folding in the constant
   // offset if it is legal.
   SDValue Result;
@@ -2778,7 +2812,7 @@ SDValue M68kTargetLowering::LowerGlobalAddress(const GlobalValue *GV,
   }
 
   if (M68kII::isPCRelGlobalReference(OpFlags))
-    Result = DAG.getNode(M68kISD::WrapperPC, DL, PtrVT, Result);
+    Result = DAG.getNode(getPCWrapperKind(), DL, PtrVT, Result);
   else
     Result = DAG.getNode(M68kISD::Wrapper, DL, PtrVT, Result);
 
@@ -2827,7 +2861,7 @@ SDValue M68kTargetLowering::LowerJumpTable(SDValue Op,
 
   unsigned WrapperKind = M68kISD::Wrapper;
   if (M68kII::isPCRelGlobalReference(OpFlag)) {
-    WrapperKind = M68kISD::WrapperPC;
+    WrapperKind = getPCWrapperKind();
   }
 
   auto PtrVT = getPointerTy(DAG.getDataLayout());
@@ -2845,8 +2879,19 @@ SDValue M68kTargetLowering::LowerJumpTable(SDValue Op,
   return Result;
 }
 
+unsigned M68kTargetLowering::getPCWrapperKind() const {
+  // OS-9 modules can have more than 32K between the code and the constant
+  // data, so PC-relative addresses there take a 32-bit offset.
+  return Subtarget.isTargetOS9() ? M68kISD::WrapperPCFar : M68kISD::WrapperPC;
+}
+
 unsigned M68kTargetLowering::getJumpTableEncoding() const {
   return Subtarget.getJumpTableEncoding();
+}
+
+bool M68kTargetLowering::isJumpTableRelative() const {
+  // OS-9 jump tables hold offsets from the table (EK_LabelDifference32).
+  return Subtarget.isTargetOS9() || TargetLowering::isJumpTableRelative();
 }
 
 const MCExpr *M68kTargetLowering::LowerCustomJumpTableEntry(

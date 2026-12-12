@@ -41,8 +41,8 @@ clang --target=i386-pc-os2 -Os hello.c -o hello.exe
 
     ---
 
-    [The M68k fixes](m68k.md) behind AmigaOS, Atari TOS and classic
-    Mac OS, and [PowerPC](powerpc.md) for Mac OS 9 and Mac OS X.
+    [The M68k fixes](m68k.md) behind AmigaOS, Atari TOS, the Philips
+    CD-i and classic Mac OS, and [PowerPC](powerpc.md) for Mac OS 9 and Mac OS X.
 
 -   :material-memory: **Z80 and 8080**
 
@@ -55,7 +55,7 @@ clang --target=i386-pc-os2 -Os hello.c -o hello.exe
 
     ---
 
-    [llvm-elf2hunk, llvm-elf2tos, llvm-rc for Win16](tools.md) and the
+    [llvm-elf2hunk, llvm-elf2tos, llvm-elf2os9, llvm-rc for Win16](tools.md) and the
     other additions to the LLVM tools and lld.
 
 -   :material-hammer-wrench: **Build it**

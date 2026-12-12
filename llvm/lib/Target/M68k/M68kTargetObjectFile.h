@@ -24,6 +24,11 @@ class M68kELFTargetObjectFile : public TargetLoweringObjectFileELF {
 public:
   void initialize(MCContext &Ctx, const TargetMachine &TM,
                   const Module &M) override;
+
+  /// On OS-9 (CD-i), puts each constant that the code reaches through A6 in
+  /// the data area: see M68kSubtarget::isOS9DataGlobal.
+  MCSection *SelectSectionForGlobal(const GlobalObject *GO, SectionKind Kind,
+                                    const TargetMachine &TM) const override;
 };
 } // end namespace llvm
 

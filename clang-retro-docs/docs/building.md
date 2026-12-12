@@ -19,7 +19,7 @@ cmake -G Ninja -S llvm -B build \
   -DLLVM_TARGETS_TO_BUILD="X86;PowerPC" \
   -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=M68k
 ninja -C build clang lld llvm-ar llvm-ranlib llvm-nm llvm-rc \
-  llvm-elf2hunk llvm-elf2tos
+  llvm-elf2hunk llvm-elf2tos llvm-elf2os9
 ```
 
 dos-sdk's

@@ -56,6 +56,10 @@ Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
 CodeModel::Model getEffectiveCodeModel(const Triple &TT,
                                        std::optional<CodeModel::Model> CM,
                                        bool JIT) {
+  // OS-9 (CD-i) modules are position-independent code that reaches its data
+  // through A6; only the small code model makes that code.
+  if (TT.isOSOS9())
+    return CodeModel::Small;
   if (!CM) {
     // AmigaOS loads each hunk (code, data, bss) at its own address, so code
     // can't reach data with a 16-bit PC-relative offset. Use 32-bit absolute

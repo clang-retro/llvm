@@ -46,6 +46,17 @@ def : Pat<(i32 (MxWrapperPC texternalsym  :$src)), (LEA32q texternalsym  :$src)>
 def : Pat<(i32 (MxWrapperPC tjumptable    :$src)), (LEA32q tjumptable    :$src)>;
 def : Pat<(i32 (MxWrapperPC tblockaddress :$src)), (LEA32q tblockaddress :$src)>;
 
+// OS-9 far PC-relative addresses. The asm printer expands LEA32far into
+// "L: lea (L,%pc),%an" and "adda.l #sym-L,%an" (4 + 6 bytes).
+let isReMaterializable = 1, isAsCheapAsAMove = 1, Size = 10 in
+def LEA32far : MxPseudo<(outs AR32:$dst), (ins i32imm:$src)>;
+
+def : Pat<(i32 (MxWrapperPCFar tconstpool    :$src)), (LEA32far tconstpool    :$src)>;
+def : Pat<(i32 (MxWrapperPCFar tglobaladdr   :$src)), (LEA32far tglobaladdr   :$src)>;
+def : Pat<(i32 (MxWrapperPCFar texternalsym  :$src)), (LEA32far texternalsym  :$src)>;
+def : Pat<(i32 (MxWrapperPCFar tjumptable    :$src)), (LEA32far tjumptable    :$src)>;
+def : Pat<(i32 (MxWrapperPCFar tblockaddress :$src)), (LEA32far tblockaddress :$src)>;
+
 
 //===----------------------------------------------------------------------===//
 // Conditional Move Pseudo Instructions

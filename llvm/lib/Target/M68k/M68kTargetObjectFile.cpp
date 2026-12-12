@@ -38,3 +38,11 @@ void M68kELFTargetObjectFile::initialize(MCContext &Ctx,
   SmallBSSSection = getContext().getELFSection(".sbss", ELF::SHT_NOBITS,
                                                ELF::SHF_WRITE | ELF::SHF_ALLOC);
 }
+
+MCSection *M68kELFTargetObjectFile::SelectSectionForGlobal(
+    const GlobalObject *GO, SectionKind Kind, const TargetMachine &TM) const {
+  if (TM.getTargetTriple().isOSOS9() && Kind.isReadOnly() &&
+      M68kSubtarget::isOS9DataGlobal(GO, TM))
+    Kind = SectionKind::getData();
+  return TargetLoweringObjectFileELF::SelectSectionForGlobal(GO, Kind, TM);
+}

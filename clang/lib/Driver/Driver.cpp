@@ -15,7 +15,6 @@
 #include "ToolChains/AmigaOS.h"
 #include "ToolChains/Arch/RISCV.h"
 #include "ToolChains/AtariTOS.h"
-#include "ToolChains/NeXTSTEP.h"
 #include "ToolChains/BareMetal.h"
 #include "ToolChains/CPM80.h"
 #include "ToolChains/Clang.h"
@@ -46,9 +45,11 @@
 #include "ToolChains/Managarm.h"
 #include "ToolChains/MinGW.h"
 #include "ToolChains/MipsLinux.h"
+#include "ToolChains/NeXTSTEP.h"
 #include "ToolChains/NetBSD.h"
 #include "ToolChains/OHOS.h"
 #include "ToolChains/OS2.h"
+#include "ToolChains/OS9.h"
 #include "ToolChains/OpenBSD.h"
 #include "ToolChains/PPCFreeBSD.h"
 #include "ToolChains/PPCLinux.h"
@@ -6371,6 +6372,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
       break;
     case llvm::Triple::TOS:
       TC = std::make_unique<toolchains::AtariTOS>(*this, Target, Args);
+      break;
+    case llvm::Triple::OS9:
+      TC = std::make_unique<toolchains::OS9>(*this, Target, Args);
       break;
     case llvm::Triple::IRIX:
       TC = std::make_unique<toolchains::IRIX>(*this, Target, Args);

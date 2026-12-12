@@ -71,6 +71,9 @@ public:
                              const char *ExtraCode, raw_ostream &OS) override;
 
   void emitInstruction(const MachineInstr *MI) override;
+
+  /// Expands the OS-9 LEA32far pseudo into two instructions.
+  void emitLEA32far(const MachineInstr *MI);
   void emitFunctionBodyStart() override;
   void emitFunctionBodyEnd() override;
   void emitEndOfAsmFile(Module &M) override;
