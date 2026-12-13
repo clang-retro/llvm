@@ -305,6 +305,7 @@ public:
     OpenEmbedded,
     Intel,
     Meta,
+    Nintendo,
     NeXT,
     LastVendorType = NeXT
   };
@@ -360,6 +361,7 @@ public:
     Firmware,
     QURT,
     H2,
+    NintendoOS,
     MSDOS,        // MS-DOS and compatibles (16-bit real mode)
     Win16,        // 16-bit Windows (Windows 3.x NE programs and DLLs)
     MacOSClassic, // Classic Mac OS (System 7 to Mac OS 9) on 68k and PowerPC
@@ -779,6 +781,8 @@ public:
   bool isOSSolaris() const { return getOS() == Triple::Solaris; }
 
   bool isOSIAMCU() const { return getOS() == Triple::ELFIAMCU; }
+
+  bool isNintendoOS() const { return getOS() == Triple::NintendoOS; }
 
   /// Tests whether the OS is MS-DOS.
   bool isOSMSDOS() const { return getOS() == Triple::MSDOS; }
