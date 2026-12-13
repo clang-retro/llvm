@@ -184,6 +184,7 @@ void MCContext::reset() {
   COFFUniquingMap.clear();
   WasmUniquingMap.clear();
   XCOFFUniquingMap.clear();
+  HLASMNameMap.clear();
   DXCUniquingMap.clear();
 
   MacroMap.clear();
@@ -258,6 +259,13 @@ MCSymbol *MCContext::parseSymbol(const Twine &Name) {
   }
 
   return getOrCreateSymbol(NameRef);
+}
+
+StringRef MCContext::getCanonicalHLASMName(StringRef Name) {
+  auto [It, Inserted] = HLASMNameMap.try_emplace(Name.upper(), StringRef());
+  if (Inserted)
+    It->second = allocateString(Name);
+  return It->second;
 }
 
 MCSymbol *MCContext::getOrCreateFrameAllocSymbol(const Twine &FuncName,

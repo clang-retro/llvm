@@ -322,7 +322,7 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
     if (isSub && !isEAXLiveIn(MBB))
       Reg = Rax;
     else
-      Reg = getX86SubSuperRegister(TRI->findDeadCallerSavedReg(MBB, MBBI),
+      Reg = getX86SubSuperRegister(TRI->findDeadScratchReg(MBB, MBBI),
                                    Uses64BitFramePtr ? 64 : 32);
 
     unsigned AddSubRROpc = isSub ? getSUBrrOpcode(Uses64BitFramePtr, Is16BitABI)
@@ -381,7 +381,7 @@ void X86FrameLowering::emitSPUpdate(MachineBasicBlock &MBB,
       unsigned Reg = isSub ? (unsigned)(Is64Bit      ? X86::RAX
                                         : Is16BitABI ? X86::AX
                                                      : X86::EAX)
-                           : TRI->findDeadCallerSavedReg(MBB, MBBI);
+                           : TRI->findDeadScratchReg(MBB, MBBI);
       if (Reg && Is16BitABI)
         Reg = getX86SubSuperRegister(Reg, 16);
       if (Reg) {
