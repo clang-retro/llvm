@@ -119,8 +119,8 @@ void PragmaNamespace::HandlePragma(Preprocessor &PP,
       PP.isMacroDefined(Tok.getIdentifierInfo())) {
     auto Toks = std::make_unique<Token[]>(1);
     Toks[0] = Tok;
-    PP.EnterTokenStream(std::move(Toks), 1, /*DisableMacroExpansion=*/false,
-                        /*IsReinject=*/false);
+    PP.EnterTokenStream(std::move(Toks), 1,
+                        TokenStreamMode::AllowMacroExpansion);
     PP.Lex(Tok);
   }
 
