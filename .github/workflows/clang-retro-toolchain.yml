@@ -49,7 +49,7 @@ jobs:
       # Assets kept per host; older ones are deleted.
       KEEP: 8
     steps:
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           pattern: llvm-*
           merge-multiple: true
