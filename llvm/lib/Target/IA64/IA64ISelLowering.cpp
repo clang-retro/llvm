@@ -531,6 +531,12 @@ IA64TargetLowering::IA64TargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::ATOMIC_LOAD, MVT::i64, Custom);
   setOperationAction(ISD::ATOMIC_STORE, MVT::i64, Custom);
   setOperationAction(ISD::ATOMIC_FENCE, MVT::Other, Legal);
+  // The promoted i64 access carries an extension type. The legalizer looks up
+  // the action of an extending atomic load by its value and memory types; the
+  // default is Expand, which turns the load into a cmpxchg. Route it to the
+  // same Custom lowering, which makes a plain extending load.
+  setAtomicLoadExtAction({ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD}, MVT::i64,
+                         {MVT::i8, MVT::i16, MVT::i32}, Custom);
 
   setStackPointerRegisterToSaveRestore(IA64::r12);
 
@@ -571,14 +577,16 @@ bool IA64TargetLowering::functionArgumentNeedsConsecutiveRegisters(
   return AT && AT->getElementType()->isFloatTy();
 }
 
-bool IA64TargetLowering::isFPImmLegal(const APFloat & /*Imm*/, EVT VT,
-                                      bool /*ForCodeSize*/) const {
+TargetLowering::FPImmAction
+IA64TargetLowering::getFPImmAction(const APFloat & /*Imm*/, EVT VT,
+                                   bool /*ForCodeSize*/) const {
   // Keep f32/f64 constants out of the constant pool: we materialise them from
   // their integer bit pattern (movl + setf.d) - see the fpimm patterns in
   // IA64InstrInfo.td. f80 ('long double') is 80 bits and cannot be built from a
   // single 64-bit movl, so its literals go to the constant pool (loaded by
   // ldfe; see the ISD::ConstantPool selection in IA64ISelDAGToDAG).
-  return VT == MVT::f32 || VT == MVT::f64;
+  return (VT == MVT::f32 || VT == MVT::f64) ? FPImmAction::Legal
+                                            : FPImmAction::ConstantPool;
 }
 
 SDValue IA64TargetLowering::LowerFormalArguments(

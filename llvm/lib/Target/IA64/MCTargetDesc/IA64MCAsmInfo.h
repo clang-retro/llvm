@@ -60,14 +60,9 @@ StringRef getSpecifierName(uint16_t S);
 } // namespace IA64
 
 class IA64MCAsmInfo : public MCAsmInfoELF {
-  void anchor() override;
-
 public:
   explicit IA64MCAsmInfo(const Triple &TheTriple,
                          const MCTargetOptions &Options);
-
-  void printSpecifierExpr(raw_ostream &OS,
-                          const MCSpecifierExpr &Expr) const override;
 };
 
 } // namespace llvm

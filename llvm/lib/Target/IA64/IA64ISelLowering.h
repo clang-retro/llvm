@@ -48,11 +48,11 @@ public:
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                          EVT VT) const override;
 
-  /// isFPImmLegal - return true for all FP immediates so the legalizer keeps
-  /// them as ConstantFP nodes (which we materialise from their integer bit
-  /// pattern via movl + setf.d) rather than emitting a constant-pool load.
-  bool isFPImmLegal(const APFloat &Imm, EVT VT,
-                    bool ForCodeSize) const override;
+  /// Keep f32 and f64 immediates as ConstantFP nodes (materialised from their
+  /// integer bit pattern via movl + setf) and put f80 immediates in the
+  /// constant pool.
+  FPImmAction getFPImmAction(const APFloat &Imm, EVT VT,
+                             bool ForCodeSize) const override;
 
   SDValue LowerFormalArguments(SDValue Chain, CallingConv::ID CallConv,
                                bool isVarArg,

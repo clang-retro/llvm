@@ -6,13 +6,13 @@ add_llvm_component_group(IA64)
 
 set(LLVM_TARGET_DEFINITIONS IA64.td)
 
-tablegen(LLVM IA64GenRegisterInfo.inc -gen-register-info)
-tablegen(LLVM IA64GenInstrInfo.inc -gen-instr-info)
-tablegen(LLVM IA64GenCallingConv.inc -gen-callingconv)
-tablegen(LLVM IA64GenDAGISel.inc -gen-dag-isel)
-tablegen(LLVM IA64GenAsmWriter.inc -gen-asm-writer)
-tablegen(LLVM IA64GenSubtargetInfo.inc -gen-subtarget)
-tablegen(LLVM IA64GenSDNodeInfo.inc -gen-sd-node-info -sdnode-namespace=IA64ISD)
+llvm_tablegen(IA64GenRegisterInfo.inc -gen-register-info)
+llvm_tablegen(IA64GenInstrInfo.inc -gen-instr-info)
+llvm_tablegen(IA64GenCallingConv.inc -gen-callingconv)
+llvm_tablegen(IA64GenDAGISel.inc -gen-dag-isel)
+llvm_tablegen(IA64GenAsmWriter.inc -gen-asm-writer)
+llvm_tablegen(IA64GenSubtargetInfo.inc -gen-subtarget)
+llvm_tablegen(IA64GenSDNodeInfo.inc -gen-sd-node-info -sdnode-namespace=IA64ISD)
 
 add_public_tablegen_target(IA64CommonTableGen)
 

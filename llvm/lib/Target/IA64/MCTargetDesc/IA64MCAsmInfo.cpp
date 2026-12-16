@@ -37,11 +37,9 @@ StringRef IA64::getSpecifierName(uint16_t S) {
   llvm_unreachable("Unhandled IA64 relocation specifier");
 }
 
-void IA64MCAsmInfo::anchor() {}
-
 IA64MCAsmInfo::IA64MCAsmInfo(const Triple &TheTriple,
                              const MCTargetOptions &Options)
-    : MCAsmInfoELF(Options) {
+    : MCAsmInfoELF(TheTriple, Options) {
   // IA-64 is LP64.
   CodePointerSize = CalleeSaveStackSlotSize = 8;
 
@@ -82,17 +80,19 @@ IA64MCAsmInfo::IA64MCAsmInfo(const Triple &TheTriple,
   // the MCAsmStreamer fold the directory into the filename: `.file N
   // "dir/name"`.
   EnableDwarfFileDirectoryDefault = false;
+
+  // Print relocation operators in GNU as syntax, such as @ltoff(sym).
+  SpecifierExprPrintFn = [](const MCAsmInfo &MAI, raw_ostream &OS,
+                            const MCSpecifierExpr &Expr) {
+    StringRef S = IA64::getSpecifierName(Expr.getSpecifier());
+    if (!S.empty())
+      OS << '@' << S << '(';
+    MAI.printExpr(OS, *Expr.getSubExpr());
+    if (!S.empty())
+      OS << ')';
+  };
 }
 
 // Print a relocation specifier as "@name(subexpr)", the form GNU 'as' for
 // IA-64 expects (e.g. "@ltoff(.L.str)"). Mirrors SparcELFMCAsmInfo, which uses
 // the "%name(...)" syntax.
-void IA64MCAsmInfo::printSpecifierExpr(raw_ostream &OS,
-                                       const MCSpecifierExpr &Expr) const {
-  StringRef S = IA64::getSpecifierName(Expr.getSpecifier());
-  if (!S.empty())
-    OS << '@' << S << '(';
-  printExpr(OS, *Expr.getSubExpr());
-  if (!S.empty())
-    OS << ')';
-}
