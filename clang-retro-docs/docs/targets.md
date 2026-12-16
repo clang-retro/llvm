@@ -26,6 +26,7 @@ puts it.
 | SCO UnixWare 2 and later, OpenServer 5 and later | `i386-pc-sco` | ELF | lld | static SVR4 ELF program | [sco-sdk](https://github.com/clang-retro/sco-sdk) |
 | IBM AIX PS/2 1.1 to 1.3 | `i386-ibm-aixps2` | ELF | lld with `aixps2.ld`, then `llvm-elf2coff` | static i386 COFF program | [aix-sdk](https://github.com/clang-retro/aix-sdk) |
 | NeXTSTEP 3, OPENSTEP 4 (68k, i386) | `m68k-next-nextstep3`, `i386-next-nextstep3` (or `openstep4.2`) | Mach-O | `ld_classic` (Apple cctools 877.8) | static Mach-O program | [nextstep-sdk](https://github.com/clang-retro/nextstep-sdk) |
+| Linux on Itanium (experimental) | `ia64-unknown-linux-gnu` | ELF (GNU `as`) | GNU `ld` | ELF program | none yet; refer to [IA-64](ia64.md) |
 
 ## MS-DOS, 16-bit Windows and OS/2 1.x
 
