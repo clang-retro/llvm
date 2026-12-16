@@ -1126,6 +1126,20 @@ set(ve_SOURCES
   ${GENERIC_TF_SOURCES}
   ${GENERIC_SOURCES})
 
+# IA-64 (Itanium). FP division has no instruction: the generic C versions
+# give __divsf3 and __divdf3, and ia64/divxf3.S gives __divxf3 for the 80-bit
+# long double of Linux. Windows on IA-64 has a 64-bit long double. Clang has
+# no __int128 for IA-64, so the 128-bit integer conversions are left out.
+set(ia64_SOURCES ${GENERIC_SOURCES})
+list(REMOVE_ITEM ia64_SOURCES
+  floattisf.c floattidf.c floatuntisf.c floatuntidf.c)
+if(NOT WIN32)
+  set(ia64_80_BIT_SOURCES ${x86_80_BIT_SOURCES})
+  list(REMOVE_ITEM ia64_80_BIT_SOURCES
+    fixxfti.c fixunsxfti.c floattixf.c floatuntixf.c)
+  list(APPEND ia64_SOURCES ${ia64_80_BIT_SOURCES} ia64/divxf3.S)
+endif()
+
 set(m68k_SOURCES
   m68k/mulsi3.S
   ${GENERIC_SOURCES}
