@@ -5279,6 +5279,13 @@ def X86CompilerRt : LibcallLibrary<"compiler-rt",
                     isX86_32NotWindowsMSVCOrItanium>),
   isX86>;
 
+// The 80386 and the 8086 have no XADD or CMPXCHG, so 16-bit and 32-bit x86
+// code for a pre-486 CPU calls the 1, 2 and 4 byte __sync_* functions. The
+// clang-retro compiler-rt provides them.
+def X86Sync : LibcallLibrary<"compiler-rt",
+  (add SyncImpls<SyncOps, [1, 2, 4]>.Impls),
+  RuntimeLibcallAvailability<(any_of IsX86_32, IsX86_16)>>;
+
 // X86's libc extras. Darwin uses __bzero instead of bzero, and PS has
 // no mem*_chk functions.
 def X86Libc : LibcallLibrary<"libc",
