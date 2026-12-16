@@ -1,0 +1,82 @@
+# Build llc and clang with only the IA-64 back end and run the IA-64 tests:
+# llvm/test/CodeGen/IA64 and clang/test/CodeGen/ia64-*.c.
+#
+# A pull request runs this workflow only when it changes the IA-64 back end,
+# its tests or the shared files that the back end depends on. A push to main
+# always runs it. ccache keeps the build of an unchanged LLVM short.
+name: clang-retro IA-64 tests
+
+on:
+  pull_request:
+    paths:
+      - 'llvm/lib/Target/IA64/**'
+      - 'llvm/test/CodeGen/IA64/**'
+      - 'llvm/include/llvm/IR/RuntimeLibcalls*.td'
+      - 'llvm/include/llvm/TargetParser/Triple.h'
+      - 'llvm/lib/TargetParser/Triple.cpp'
+      - 'llvm/lib/TargetParser/TargetDataLayout.cpp'
+      - 'llvm/lib/CodeGen/SelectionDAG/**'
+      - 'llvm/lib/CodeGen/AtomicExpandPass.cpp'
+      - 'clang/lib/Basic/Targets/IA64.*'
+      - 'clang/lib/CodeGen/Targets/IA64.cpp'
+      - 'clang/test/CodeGen/ia64-*'
+      - 'clang/lib/Driver/ToolChains/Linux.cpp'
+      - 'clang/lib/Driver/ToolChains/Gnu.cpp'
+      - '.github/workflows/clang-retro-ia64.yml'
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.docs/**', 'mkdocs.yml', 'clang-retro-docs/**', 'LICENSE*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ia64:
+    name: IA-64 lit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build ccache clang lld
+          pip install --user 'cmake>=3.31'
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-ia64-${{ github.sha }}
+          restore-keys: ccache-ia64-
+      - name: Configure
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD= \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=IA64 \
+            -DLLVM_ENABLE_PROJECTS=clang \
+            -DCLANG_ENABLE_CIR=OFF \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_USE_LINKER=lld \
+            -DLLVM_CCACHE_BUILD=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF
+      - name: Build
+        run: ninja -C build llc clang FileCheck not count llvm-readobj llvm-config
+      - name: Test
+        run: |
+          build/bin/llvm-lit -sv llvm/test/CodeGen/IA64
+          build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c
+      - run: ccache -s
+        if: always()
