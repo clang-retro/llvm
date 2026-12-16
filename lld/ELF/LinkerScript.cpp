@@ -1149,9 +1149,13 @@ void LinkerScript::addOrphanSections() {
           // For --emit-relocs and -r, ensure the output section for .text.foo
           // is created before the output section for .rela.text.foo.
           // .eh_frame input sections are placed through the synthetic
-          // EhFrameSection.
+          // EhFrameSection, and .debug_frame input sections through the
+          // synthetic DebugFrameSection.
           if (isa<EhInputSection>(relocated))
             relocated = ctx.in.ehFrame.get();
+          else if (isa<DebugFrameInputSection>(relocated) &&
+                   ctx.in.debugFrame)
+            relocated = ctx.in.debugFrame.get();
           add(relocated);
         }
     }
