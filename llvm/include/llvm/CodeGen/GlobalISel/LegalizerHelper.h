@@ -548,6 +548,7 @@ public:
   LLVM_ABI LegalizeResult lowerFPTRUNC(MachineInstr &MI);
   LLVM_ABI LegalizeResult lowerFPOWI(MachineInstr &MI);
   LLVM_ABI LegalizeResult lowerFMODF(MachineInstr &MI);
+  LLVM_ABI LegalizeResult lowerFSINCOS(MachineInstr &MI);
 
   LLVM_ABI LegalizeResult lowerISFPCLASS(MachineInstr &MI);
 
