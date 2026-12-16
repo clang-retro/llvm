@@ -154,6 +154,7 @@ def isLongDoubleWideAndHasSinCos : RuntimeLibcallAvailability<
 
 def isOSWindows : RuntimeLibcallAvailability<(all_of IsOSWindows)>;
 def isNotOSWindows : RuntimeLibcallAvailability<(not IsOSWindows)>;
+def isOSLinux : RuntimeLibcallAvailability<(all_of IsOSLinux)>;
 def isNotOSLinux : RuntimeLibcallAvailability<(not IsOSLinux)>;
 def isNotOSMSVCRT : RuntimeLibcallAvailability<(not IsOSMSVCRT)>;
 def isPS : RuntimeLibcallAvailability<(all_of IsPS)>;
@@ -425,11 +426,43 @@ foreach FPTy = [F32, F64, F80, F128, PPCF128] in {
   }
   def FDIM_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
 
+  let Emittable = false in {
+  def ACOSH_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type]>;
+  def EXPM1_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type]>;
+  def LOG1P_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type]>;
+  def LOGB_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type]>;
+  def ASINH_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type]>;
+  def ATANH_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type]>;
+  def ERF_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type]>;
+  def ILOGB_#FPTy.Suffix : ErrnoMathLibcall<Int, [FPTy.Type]>;
+  def HYPOT_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
+  def NEXTAFTER_#FPTy.Suffix
+      : ErrnoMathLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
+  def FABS_#FPTy.Suffix : PureLibcall<FPTy.Type, [FPTy.Type]>;
+  } // Emittable = false
+
   def CABS_#FPTy.Suffix : RuntimeLibcall<NoneType, []>;
 }
 
 def SINCOS_STRET_F32 : RuntimeLibcall<CFltPair, [Flt]>;
 def SINCOS_STRET_F64 : RuntimeLibcall<CDblPair, [Dbl]>;
+
+let Emittable = false in {
+def SINCOSPI_STRET_F32 : RuntimeLibcall<CFltPair, [Flt]>;
+def SINCOSPI_STRET_F64 : RuntimeLibcall<CDblPair, [Dbl]>;
+def SINPI_F32 : ErrnoMathLibcall<Flt, [Flt]>;
+def SINPI_F64 : ErrnoMathLibcall<Dbl, [Dbl]>;
+def COSPI_F32 : ErrnoMathLibcall<Flt, [Flt]>;
+def COSPI_F64 : ErrnoMathLibcall<Dbl, [Dbl]>;
+
+// int __nvvm_reflect(const char *)
+def NVVM_REFLECT : RuntimeLibcall<Int, [Ptr]> {
+  let FnAttrs = [NoUnwind];
+  let Memory = NoMemory;
+  let RetAttrs = [NoUndef];
+  let ParamAttrs = [[NoUndef]];
+}
+} // Emittable = false
 
 foreach FPTy = [F32, F64, F80, F128, PPCF128] in {
   def POW_#FPTy.Suffix : ErrnoMathLibcall<FPTy.Type, [FPTy.Type, FPTy.Type]>;
@@ -1295,6 +1328,7 @@ def ABORT : RuntimeLibcall<Void, []> {
 }
 
 def ABS : PureLibcall<Int, [Int]>;
+let Emittable = false in {
 def ACCESS : RuntimeLibcall<Int, [Ptr, Int]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1309,11 +1343,13 @@ def ALIGNED_ALLOC : RuntimeLibcall<Ptr, [SizeT, SizeT]> {
   let RetAttrs = [NoAlias, NoUndef];
   let ParamAttrs = [[AllocAlign, NoUndef], [NoUndef]];
 }
+} // Emittable = false
 
 def ATEXIT : RuntimeLibcall<Int, [Ptr]> {
   let FnAttrs = [NoFree];
 }
 
+let Emittable = false in {
 def ATOF : RuntimeLibcall<Dbl, [Ptr]> {
   let FnAttrs = [NoCallback, NoFree, NoSync, NoUnwind, WillReturn];
   let Memory = ReadOnlyMemory;
@@ -1337,6 +1373,7 @@ def ATOLL : RuntimeLibcall<LLong, [Ptr]> {
   let Memory = ReadOnlyMemory;
   let ParamAttrs = [[CapturesNone]];
 }
+} // Emittable = false
 
 def BCMP : MemCmpLibcall;
 def BCOPY : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]> {
@@ -1345,6 +1382,7 @@ def BCOPY : RuntimeLibcall<Void, [Ptr, Ptr, SizeT]> {
   let ParamAttrs = [ReadPtrAttrs, [WriteOnly, CapturesNone]];
 }
 
+let Emittable = false in {
 def CHMOD : RuntimeLibcall<Int, [Ptr, IntX]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1373,6 +1411,7 @@ def CTERMID : RuntimeLibcall<Ptr, [Ptr]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef]];
 }
+} // Emittable = false
 
 def CXA_ATEXIT : NoUnwindLibcall<Int, [Ptr, Ptr, Ptr]>;
 def CXA_GUARD_ABORT : NoUnwindLibcall<Void, [Ptr]>;
@@ -1382,6 +1421,7 @@ def CXA_THROW : RuntimeLibcall<Void, [Ptr, Ptr, Ptr]> {
   let FnAttrs = [Cold, NoReturn];
 }
 
+let Emittable = false in {
 def DUNDER_ISOC99_SCANF : RuntimeLibcall<Int, [Ptr, Ellip]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1478,8 +1518,10 @@ def FFLUSH : RuntimeLibcall<Int, [Ptr]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef]];
 }
+} // Emittable = false
 
 def FFS : PureLibcall<Int, [Int]>;
+let Emittable = false in {
 def FFSL : PureLibcall<Int, [Long]>;
 def FFSLL : PureLibcall<Int, [LLong]>;
 def FGETC : RuntimeLibcall<Int, [Ptr]> {
@@ -1517,8 +1559,10 @@ def FILENO : RuntimeLibcall<Int, [Ptr]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef]];
 }
+} // Emittable = false
 
 def FIPRINTF : FPrintfLibcall;
+let Emittable = false in {
 def FLOCKFILE : RuntimeLibcall<Void, [Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let ParamAttrs = [[CapturesNone, NoUndef]];
@@ -1544,6 +1588,7 @@ def FOPEN64 : RuntimeLibcall<Ptr, [Ptr, Ptr]> {
 def FORK : RuntimeLibcall<Int, []> {
   let FnAttrs = [NoFree];
 }
+} // Emittable = false
 
 def FPRINTF : FPrintfLibcall;
 
@@ -1553,6 +1598,7 @@ def FPUTC : RuntimeLibcall<Int, [Int, Ptr]> {
   let ParamAttrs = [[NoUndef], [CapturesNone, NoUndef]];
 }
 
+let Emittable = false in
 def FPUTC_UNLOCKED : RuntimeLibcall<Int, [Int, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1565,6 +1611,7 @@ def FPUTS : RuntimeLibcall<Int, [Ptr, Ptr]> {
   let ParamAttrs = [[CapturesNone, NoUndef, ReadOnly], [CapturesNone, NoUndef]];
 }
 
+let Emittable = false in {
 def FPUTS_UNLOCKED : RuntimeLibcall<Int, [Ptr, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1584,6 +1631,7 @@ def FREAD_UNLOCKED : RuntimeLibcall<SizeT, [Ptr, SizeT, SizeT, Ptr]> {
   let ParamAttrs = [[CapturesNone, NoUndef, WriteOnly], [NoUndef], [NoUndef],
                     [CapturesNone, NoUndef]];
 }
+} // Emittable = false
 
 def FSCANF : RuntimeLibcall<Int, [Ptr, Ptr, Ellip]> {
   let FnAttrs = [NoFree, NoUnwind];
@@ -1591,6 +1639,7 @@ def FSCANF : RuntimeLibcall<Int, [Ptr, Ptr, Ellip]> {
   let ParamAttrs = [[CapturesNone, NoUndef], [CapturesNone, NoUndef, ReadOnly]];
 }
 
+let Emittable = false in {
 def FSEEK : RuntimeLibcall<Int, [Ptr, Long, Int]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1667,6 +1716,7 @@ def FUNLOCKFILE : RuntimeLibcall<Void, [Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let ParamAttrs = [[CapturesNone, NoUndef]];
 }
+} // Emittable = false
 
 def FWRITE : RuntimeLibcall<SizeT, [Ptr, SizeT, SizeT, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
@@ -1675,6 +1725,7 @@ def FWRITE : RuntimeLibcall<SizeT, [Ptr, SizeT, SizeT, Ptr]> {
                     [CapturesNone, NoUndef]];
 }
 
+let Emittable = false in {
 def FWRITE_UNLOCKED : RuntimeLibcall<SizeT, [Ptr, SizeT, SizeT, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1692,6 +1743,7 @@ def GETCHAR : RuntimeLibcall<Int, []> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
 }
+} // Emittable = false
 
 def GETCHAR_UNLOCKED : RuntimeLibcall<Int, []> {
   let FnAttrs = [NoFree, NoUnwind];
@@ -1704,6 +1756,7 @@ def GETC_UNLOCKED : RuntimeLibcall<Int, [Ptr]> {
   let ParamAttrs = [[NoUndef, CapturesNone]];
 }
 
+let Emittable = false in {
 def GETENV : RuntimeLibcall<Ptr, [Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let Memory = ReadOnlyMemory;
@@ -1743,7 +1796,9 @@ def GETTIMEOFDAY : RuntimeLibcall<Int, [Ptr, Ptr]> {
 
 def HTONL : PureLibcall<UInt32, [UInt32]>;
 def HTONS : PureLibcall<UInt16, [UInt16]>;
+} // Emittable = false
 def IPRINTF : PrintfLibcall;
+let Emittable = false in {
 def ISASCII : RuntimeLibcall<Int, [Int]> {
   let FnAttrs = CommonFnAttrs;
 }
@@ -1751,8 +1806,10 @@ def ISASCII : RuntimeLibcall<Int, [Int]> {
 def ISDIGIT : RuntimeLibcall<Int, [Int]> {
   let FnAttrs = CommonFnAttrs;
 }
+} // Emittable = false
 
 def LABS : PureLibcall<Long, [Same]>;
+let Emittable = false in
 def LCHOWN : RuntimeLibcall<Int, [Ptr, IntX, IntX]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1760,6 +1817,7 @@ def LCHOWN : RuntimeLibcall<Int, [Ptr, IntX, IntX]> {
 }
 
 def LLABS : PureLibcall<LLong, [LLong]>;
+let Emittable = false in {
 def LSTAT : RuntimeLibcall<Int, [Ptr, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1780,6 +1838,7 @@ def MEMALIGN : RuntimeLibcall<Ptr, [SizeT, SizeT]> {
   let RetAttrs = [NoAlias, NoUndef];
   let ParamAttrs = [[AllocAlign]];
 }
+} // Emittable = false
 
 def MEMCCPY : RuntimeLibcall<Ptr, [Ptr, Ptr, Int, SizeT]> {
   let FnAttrs = [NoCallback, NoFree, NoSync, NoUnwind, WillReturn];
@@ -1819,6 +1878,7 @@ foreach Size = [4, 8, 16] in {
   }
 }
 
+let Emittable = false in {
 def MKDIR : RuntimeLibcall<Int, [Ptr, IntX]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1830,6 +1890,7 @@ def MKTIME : RuntimeLibcall<IntPlus, [Ptr]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef]];
 }
+} // Emittable = false
 
 def MSVC_DELETE_ARRAY_PTR32 : OperatorDeleteLibcall<[Ptr]>;
 def MSVC_DELETE_ARRAY_PTR32_INT : OperatorDeleteLibcall<[Ptr, UInt]>;
@@ -1851,6 +1912,7 @@ def MSVC_NEW_INT : OperatorNewLibcall<[UInt]>;
 def MSVC_NEW_INT_NOTHROW : OperatorNewLibcall<[UInt, Ptr]>;
 def MSVC_NEW_LONGLONG : OperatorNewLibcall<[ULLong]>;
 def MSVC_NEW_LONGLONG_NOTHROW : OperatorNewLibcall<[ULLong, Ptr]>;
+let Emittable = false in {
 def NTOHL : PureLibcall<UInt32, [UInt32]>;
 def NTOHS : PureLibcall<UInt16, [UInt16]>;
 def OPEN : RuntimeLibcall<Int, [Ptr, Int, Ellip]> {
@@ -1901,9 +1963,11 @@ def PREAD : RuntimeLibcall<SSizeT, [Int, Ptr, SizeT, IntPlus]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[NoUndef], [CapturesNone, NoUndef], [NoUndef], [NoUndef]];
 }
+} // Emittable = false
 
 def PRINTF : PrintfLibcall;
 
+let Emittable = false in
 def PUTC : RuntimeLibcall<Int, [Int, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -1934,6 +1998,7 @@ def PUTS : RuntimeLibcall<Int, [Ptr]> {
   let ParamAttrs = [[CapturesNone, NoUndef, ReadOnly]];
 }
 
+let Emittable = false in {
 def PVALLOC : RuntimeLibcall<Ptr, [SizeT]> {
   let FnAttrs = [NoFree, NoUnwind, WillReturn,
                  UninitAllocKind,
@@ -1967,8 +2032,10 @@ def READLINK : RuntimeLibcall<SSizeT, [Ptr, Ptr, SizeT]> {
   let ParamAttrs = [[CapturesNone, NoUndef, ReadOnly], [CapturesNone, NoUndef],
                     [NoUndef]];
 }
+} // Emittable = false
 
 def REALLOC : ReallocLibcall<"malloc", [SizeT], AllocSizeAttr<1>>;
+let Emittable = false in {
 def REALLOCARRAY
     : ReallocLibcall<"malloc", [SizeT, SizeT], AllocSizeAttr<1, "2">>;
 def REALLOCF : ReallocLibcall<"malloc", [SizeT], AllocSizeAttr<1>>;
@@ -2001,6 +2068,7 @@ def RMDIR : RuntimeLibcall<Int, [Ptr]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef, ReadOnly]];
 }
+} // Emittable = false
 
 def SCANF : RuntimeLibcall<Int, [Ptr, Ellip]> {
   let FnAttrs = [NoFree, NoUnwind];
@@ -2008,6 +2076,7 @@ def SCANF : RuntimeLibcall<Int, [Ptr, Ellip]> {
   let ParamAttrs = [[CapturesNone, NoUndef, ReadOnly]];
 }
 
+let Emittable = false in {
 def SETBUF : RuntimeLibcall<Void, [Ptr, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let ParamAttrs = [[CapturesNone, NoUndef], [NoUndef]];
@@ -2025,6 +2094,7 @@ def SETVBUF : RuntimeLibcall<Int, [Ptr, Ptr, Int, SizeT]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef], [NoUndef], [NoUndef], [NoUndef]];
 }
+} // Emittable = false
 
 def SIPRINTF : SPrintfLibcall;
 def SizedPtr : StructFuncArgType<[Ptr, SizeT]>;
@@ -2067,6 +2137,7 @@ def SSCANF : RuntimeLibcall<Int, [Ptr, Ptr, Ellip]> {
                     [CapturesNone, NoUndef, ReadOnly]];
 }
 
+let Emittable = false in {
 def STAT : RuntimeLibcall<Int, [Ptr, Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -2090,6 +2161,7 @@ def STATVFS64 : RuntimeLibcall<Int, [Ptr, Ptr]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef, ReadOnly], [CapturesNone, NoUndef]];
 }
+} // Emittable = false
 
 def STPCPY : RuntimeLibcall<Ptr, [Ptr, Ptr]> {
   let FnAttrs = [NoCallback, NoFree, NoSync, NoUnwind, WillReturn];
@@ -2138,6 +2210,7 @@ def STRCMP : RuntimeLibcall<Int, [Ptr, Ptr]> {
   let ParamAttrs = [[CapturesNone], [CapturesNone]];
 }
 
+let Emittable = false in
 def STRCOLL : RuntimeLibcall<Int, [Ptr, Ptr]> {
   let FnAttrs = [NoCallback, NoFree, NoUnwind, WillReturn];
   let Memory = ReadOnlyMemory;
@@ -2184,6 +2257,7 @@ def STRLCPY_CHK : RuntimeLibcall<SizeT, [Ptr, Ptr, SizeT, SizeT]> {
   let FnAttrs = [NoFree];
 }
 
+let Emittable = false in
 def STRLEN_CHK : RuntimeLibcall<SizeT, [Ptr, SizeT]> {
   let FnAttrs = [NoFree];
 }
@@ -2228,6 +2302,7 @@ def STRNDUP : RuntimeLibcall<Ptr, [Ptr, SizeT]> {
   let ParamAttrs = [[CapturesNone, ReadOnly], [NoUndef]];
 }
 
+let Emittable = false in
 def STRNLEN : RuntimeLibcall<SizeT, [Ptr, SizeT]> {
   let FnAttrs = [NoCallback, NoFree, NoSync, NoUnwind, WillReturn];
   let Memory = ArgMemReadOnly;
@@ -2257,6 +2332,7 @@ def STRSTR : RuntimeLibcall<Ptr, [Ptr, Ptr]> {
   let ParamAttrs = [[], [CapturesNone]];
 }
 
+let Emittable = false in {
 def STRTOD : RuntimeLibcall<Dbl, [Ptr, Ptr]> {
   let FnAttrs = [NoCallback, NoFree, NoUnwind, WillReturn];
   let ParamAttrs = [[ReadOnly], [CapturesNone]];
@@ -2312,11 +2388,13 @@ def SYSTEM : RuntimeLibcall<Int, [Ptr]> {
   let RetAttrs = [NoUndef];
   let ParamAttrs = [[CapturesNone, NoUndef, ReadOnly]];
 }
+} // Emittable = false
 
 def TERMINATE : RuntimeLibcall<Void, []> {
   let FnAttrs = [Cold, NoFree, NoReturn];
 }
 
+let Emittable = false in {
 def TIMES : RuntimeLibcall<IntPlus, [Ptr]> {
   let FnAttrs = [NoFree, NoUnwind];
   let RetAttrs = [NoUndef];
@@ -2392,6 +2470,7 @@ def VALLOC : RuntimeLibcall<Ptr, [SizeT]> {
   let RetAttrs = [NoAlias, NoUndef];
   let ParamAttrs = [[NoUndef]];
 }
+} // Emittable = false
 
 def VEC_CALLOC : CallocLibcall<"vec_malloc">;
 def VEC_FREE : FreeLibcall<"vec_malloc">;
@@ -2458,6 +2537,7 @@ def WCSLEN : RuntimeLibcall<SizeT, [Ptr]> {
   let ParamAttrs = [[CapturesNone]];
 }
 
+let Emittable = false in
 def WRITE : RuntimeLibcall<SSizeT, [Int, Ptr, SizeT]> {
   let FnAttrs = [NoFree];
   let RetAttrs = [NoUndef];
@@ -2773,14 +2853,29 @@ def __unorddf2 : RuntimeLibcallImpl<UO_F64>;
 def __unordtf2 : RuntimeLibcallImpl<UO_F128>;
 def __gcc_qunord : RuntimeLibcallImpl<UO_PPCF128>;
 
+// Clear cache
+def __clear_cache : RuntimeLibcallImpl<CLEAR_CACHE>;
+} // End defset CompilerRtLibgccImpls
+
 // Atomic '__sync_*' libcalls.
 foreach lc = LibCalls__sync in {
   def __#!tolower(!cast<string>(lc)) : RuntimeLibcallImpl<lc>;
 }
 
-// Clear cache
-def __clear_cache : RuntimeLibcallImpl<CLEAR_CACHE>;
-} // End defset CompilerRtLibgccImpls
+class SyncImpls<list<string> ops, list<int> sizes> {
+  list<RuntimeLibcallImpl> Impls =
+    !foldl([]<RuntimeLibcallImpl>, ops, acc, op,
+           !listconcat(acc, !foreach(size, sizes,
+             !cast<RuntimeLibcallImpl>("__sync_"#op#"_"#size))));
+}
+
+defvar SyncFetchOps = ["fetch_and_add", "fetch_and_sub", "fetch_and_and",
+                       "fetch_and_or", "fetch_and_xor", "fetch_and_nand"];
+defvar SyncMinMaxOps = ["fetch_and_max", "fetch_and_min", "fetch_and_umax",
+                        "fetch_and_umin"];
+defvar SyncLibgccOps = !listconcat(SyncFetchOps, ["val_compare_and_swap",
+                                                  "lock_test_and_set"]);
+defvar SyncOps = !listconcat(SyncLibgccOps, SyncMinMaxOps);
 
 // libatomic
 //--------------------------------------------------------------------
@@ -2821,17 +2916,23 @@ defset list<RuntimeLibcallImpl> LLVMClientRuntimeImpls = {
 defset list<RuntimeLibcallImpl> LibmCoreImpls = {
 // Unless specified, all of these have been available since C99.
 defm acos : LibmLibcallImpls;
+defm acosh : LibmLibcallImpls;
 defm asin : LibmLibcallImpls;
+defm asinh : LibmLibcallImpls;
 defm atan : LibmLibcallImpls;
 defm atan2 : LibmLibcallImpls;
+defm atanh : LibmLibcallImpls;
 defm cbrt : LibmLibcallImpls;
 defm ceil : LibmLibcallImpls;
 defm copysign : LibmLibcallImpls;
 defm cos : LibmLibcallImpls;
 defm cosh : LibmLibcallImpls;
+defm erf : LibmLibcallImpls;
 defm exp : LibmLibcallImpls;
 defm exp10 : LibmLibcallImpls; // C23
 defm exp2 : LibmLibcallImpls;
+defm expm1 : LibmLibcallImpls;
+defm fabs : LibmLibcallImpls;
 defm fdim : LibmLibcallImpls;
 defm floor : LibmLibcallImpls;
 defm fma : LibmLibcallImpls;
@@ -2843,17 +2944,22 @@ defm fminimum : LibmLibcallImpls; // C23
 defm fminimum_num : LibmLibcallImpls; // C23
 defm fmod : LibmLibcallImpls<"REM">;
 defm frexp : LibmLibcallImpls;
+defm hypot : LibmLibcallImpls;
+defm ilogb : LibmLibcallImpls;
 defm ldexp : LibmLibcallImpls;
 defm llrint : LibmLibcallImpls;
 defm llround : LibmLibcallImpls;
 defm log : LibmLibcallImpls;
 defm log10 : LibmLibcallImpls;
+defm log1p : LibmLibcallImpls;
 defm log2 : LibmLibcallImpls;
+defm logb : LibmLibcallImpls;
 defm lrint : LibmLibcallImpls;
 defm lround : LibmLibcallImpls;
 defm modf : LibmLibcallImpls;
 defm nan : LibmLibcallImpls;
 defm nearbyint : LibmLibcallImpls;
+defm nextafter : LibmLibcallImpls;
 defm nexttoward : LibmLibcallImpls;
 defm pow : LibmLibcallImpls;
 defm remainder : LibmLibcallImpls;
@@ -2930,6 +3036,14 @@ def __stack_chk_fail : RuntimeLibcallImpl<STACKPROTECTOR_CHECK_FAIL>;
 // systems.
 ///
 // --------------------------------------------------------------------
+
+def __cospi : RuntimeLibcallImpl<COSPI_F64>;
+def __cospif : RuntimeLibcallImpl<COSPI_F32>;
+def __sinpi : RuntimeLibcallImpl<SINPI_F64>;
+def __sinpif : RuntimeLibcallImpl<SINPI_F32>;
+def __sincospi_stret : RuntimeLibcallImpl<SINCOSPI_STRET_F64>;
+def __sincospif_stret : RuntimeLibcallImpl<SINCOSPI_STRET_F32>;
+def __nvvm_reflect : RuntimeLibcallImpl<NVVM_REFLECT>;
 
 def __2_YAPAXI_Z : RuntimeLibcallImpl<MSVC_NEW_INT, "??2@YAPAXI@Z">;
 def __2_YAPAXIABUnothrow_t_std___Z
@@ -3462,12 +3576,9 @@ foreach Ver = [ 8, 9 ] in {
 }
 
 foreach TypeStr = [ "store", "load" ] in {
-  foreach ExpStr = [ "exp_", "" ] in {
-    foreach EndingStr = [ "_noabort", "" ] in {
-      def ASAN_REPORT_#!toupper(ExpStr#TypeStr#"_n"#EndingStr)
-          : NoUnwindLibcall<Void, !if(!empty(ExpStr), [SizeT, SizeT],
-                                      [SizeT, SizeT, UInt32])>;
-    }
+  foreach EndingStr = [ "_noabort", "" ] in {
+    def ASAN_REPORT_#!toupper(TypeStr#"_n"#EndingStr)
+        : NoUnwindLibcall<Void, [SizeT, SizeT]>;
   }
 }
 
@@ -3487,15 +3598,10 @@ defset list<RuntimeLibcallImpl> AsanImpls = {
   def __asan_handle_no_return : RuntimeLibcallImpl<ASAN_HANDLE_NO_RETURN>;
 
   foreach TypeStr = [ "store", "load" ] in {
-    foreach ExpStr = [ "exp_", "" ] in {
-      foreach EndingStr = [ "_noabort", "" ] in {
-        // The runtime does not provide the exp variants of the noabort
-        // reports.
-        if !or(!empty(ExpStr), !empty(EndingStr)) then
-          def __asan_report_#ExpStr#TypeStr#"_n"#EndingStr
-              : RuntimeLibcallImpl<!cast<RuntimeLibcall>(
-                    "ASAN_REPORT_"#!toupper(ExpStr#TypeStr#"_n"#EndingStr))>;
-      }
+    foreach EndingStr = [ "_noabort", "" ] in {
+      def __asan_report_#TypeStr#"_n"#EndingStr
+          : RuntimeLibcallImpl<!cast<RuntimeLibcall>(
+                "ASAN_REPORT_"#!toupper(TypeStr#"_n"#EndingStr))>;
     }
   }
 }
@@ -3570,7 +3676,9 @@ defvar CompilerRtLibgccImpls_core =
 
 // TODO: Guessing sincospi added at same time as sincos_stret
 defvar DarwinSinCosStret = LibcallImpls<(add __sincosf_stret, __sincos_stret,
-                                             __sincospif, __sincospi),
+                                             __sincospif, __sincospi,
+                                             __sincospif_stret, __sincospi_stret,
+                                             __sinpif, __sinpi, __cospif, __cospi),
                                         darwinHasSinCosStret>;
 defvar DarwinExp10 = LibcallImpls<(add __exp10f, __exp10), darwinHasExp10>;
 
@@ -3708,7 +3816,8 @@ def Libatomic : LibcallLibrary<"libatomic", (add LibatomicImpls)>;
 def LLVMClientRuntime : LibcallLibrary<"llvm-client-runtime",
   (add LLVMClientRuntimeImpls)>;
 
-def Libc : LibcallLibrary<"libc", (add LibcCoreImpls)>;
+def Libc : LibcallLibrary<"libc",
+  (add LibcCoreImpls, LibcallImpls<(add access), isOSLinux>)>;
 
 // PPC and SPARC provide their own stack protector, and XCore has none.
 def isStackProtectorDefault : RuntimeLibcallAvailability<
@@ -4425,6 +4534,13 @@ def ARMCompilerRt : LibcallLibrary<"compiler-rt",
                                       OSVersionAtLeast<5, 0>))>>),
   isARMOrThumb>;
 
+// FIXME: compiler-rt only provides the 4 and 8 byte fetch operations, for
+// ARMv6K and later on any OS. libgcc only provides these on Linux and FreeBSD,
+// without the min and max operations.
+def ARMSync : LibcallLibrary<"compiler-rt",
+  (add __sync_synchronize, SyncImpls<SyncOps, [1, 2, 4, 8]>.Impls),
+  isARMOrThumb>;
+
 // The l-suffixed libm functions are fp128 only when long double is.
 def ARMLibm : LibcallLibrary<"libm",
   (add LibcallImpls<(add frexpl, ldexpl, sincosl, exp10l), isLongDoubleF128>),
@@ -4472,6 +4588,13 @@ def AVRCompilerRt : LibcallLibrary<"compiler-rt", (add
                  AVR_BUILTIN>,
   avr___divmodsi4, avr___udivmodsi4,
   avr_sin, avr_cos), isAVR>;
+
+// FIXME: libgcc does not provide these.
+def AVRSync : LibcallLibrary<"compiler-rt",
+  (add SyncImpls<!listconcat(["lock_test_and_set", "val_compare_and_swap",
+                              "fetch_and_nand"], SyncMinMaxOps),
+                 [1, 2]>.Impls),
+  isAVR>;
 
 // AVR uses the divmod functions instead of these.
 defvar AVRCompilerRtOptOut = [
@@ -4986,6 +5109,13 @@ def isRISCV64 : RuntimeLibcallAvailability<(all_of IsRISCV64)>;
 
 def RISCVLibc : LibcallLibrary<"libc", (add __riscv_flush_icache), isRISCV>;
 
+// FIXME: libgcc only provides the 1 and 2 byte operations, without
+// __sync_lock_test_and_set. The user provides the rest with +forced-atomics.
+def RISCVSync : LibcallLibrary<"compiler-rt",
+  (add SyncImpls<SyncOps, [1, 2, 4]>.Impls,
+       LibcallImpls<(add SyncImpls<SyncOps, [8]>.Impls), isRISCV64>),
+  isRISCV>;
+
 def RISCVSystemLibrary
     : SystemRuntimeLibrary<isRISCV,
                            ["compiler-rt", "libatomic", "llvm-client-runtime",
@@ -5148,6 +5278,13 @@ def X86CompilerRt : LibcallLibrary<"compiler-rt",
        LibcallImpls<(add WindowsDivRemMulLibcallOverrides),
                     isX86_32NotWindowsMSVCOrItanium>),
   isX86>;
+
+// The 80386 and the 8086 have no XADD or CMPXCHG, so 16-bit and 32-bit x86
+// code for a pre-486 CPU calls the 1, 2 and 4 byte __sync_* functions. The
+// clang-retro compiler-rt provides them.
+def X86Sync : LibcallLibrary<"compiler-rt",
+  (add SyncImpls<SyncOps, [1, 2, 4]>.Impls),
+  RuntimeLibcallAvailability<(any_of IsX86_32, IsX86_16)>>;
 
 // X86's libc extras. Darwin uses __bzero instead of bzero, and PS has
 // no mem*_chk functions.
@@ -5430,6 +5567,23 @@ def isDefaultLibcallArch : RuntimeLibcallAvailability<
   (any_of IsMIPS, IsLoongArch, IsVE, IsBPF, IsArchCSKY, IsArchArc, IsArchM68k,
           IsArchXtensa, (all_of IsSystemZ, (not IsOSzOS)))>;
 
+// FIXME: libgcc does not provide the min and max operations, or the 8 byte
+// operations on 32-bit targets. The user provides them with +forced-atomics.
+def MIPSSync : LibcallLibrary<"compiler-rt",
+  (add __sync_synchronize, SyncImpls<SyncOps, [1, 2, 4, 8]>.Impls),
+  RuntimeLibcallAvailability<(all_of IsMIPS)>>;
+
+def CSKYSync : LibcallLibrary<"compiler-rt",
+  (add __sync_synchronize,
+       LibcallImpls<(add SyncImpls<SyncLibgccOps, [1, 2, 4]>.Impls),
+                    isOSLinux>),
+  RuntimeLibcallAvailability<(all_of IsArchCSKY)>>;
+
+// FIXME: libgcc only provides these on Linux, without the min and max
+// operations.
+def M68kSync : LibcallLibrary<"compiler-rt",
+  (add SyncImpls<SyncOps, [1, 2, 4]>.Impls),
+  RuntimeLibcallAvailability<(all_of IsArchM68k)>>;
 
 def LegacyDefaultSystemLibrary
     : SystemRuntimeLibrary<isDefaultLibcallArch,

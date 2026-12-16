@@ -90,28 +90,28 @@ define i16 @umul_fix_sat_i16(i16 %a, i16 %b) {
 ; Z80-NEXT:    call __mulsi3
 ; Z80-NEXT:    pop bc
 ; Z80-NEXT:    pop bc
-; Z80-NEXT:    ld c, l
-; Z80-NEXT:    ld b, h
-; Z80-NEXT:    ld hl, -1
+; Z80-NEXT:    ld bc, -1
 ; Z80-NEXT:    ld a, e
 ; Z80-NEXT:    sub 0
 ; Z80-NEXT:    ld a, d
 ; Z80-NEXT:    sbc a, 1
 ; Z80-NEXT:    jp nc, .LBB1_2
 ; Z80-NEXT:  ; %bb.1:
+; Z80-NEXT:    ld c, l
+; Z80-NEXT:    ld b, h
+; Z80-NEXT:    ld h, 0
+; Z80-NEXT:    ld l, b
+; Z80-NEXT:    ld c, h
+; Z80-NEXT:    ld b, e
+; Z80-NEXT:    ld a, c
+; Z80-NEXT:    or l
+; Z80-NEXT:    ld c, a
+; Z80-NEXT:    ld a, b
+; Z80-NEXT:    or h
+; Z80-NEXT:    ld b, a
+; Z80-NEXT:  .LBB1_2:
 ; Z80-NEXT:    ld l, c
 ; Z80-NEXT:    ld h, b
-; Z80-NEXT:    ld b, 0
-; Z80-NEXT:    ld c, h
-; Z80-NEXT:    ld l, b
-; Z80-NEXT:    ld h, e
-; Z80-NEXT:    ld a, l
-; Z80-NEXT:    or c
-; Z80-NEXT:    ld l, a
-; Z80-NEXT:    ld a, h
-; Z80-NEXT:    or b
-; Z80-NEXT:    ld h, a
-; Z80-NEXT:  .LBB1_2:
 ; Z80-NEXT:    pop bc
 ; Z80-NEXT:    ret
 ;
@@ -125,28 +125,28 @@ define i16 @umul_fix_sat_i16(i16 %a, i16 %b) {
 ; I8080-NEXT:    call __mulsi3
 ; I8080-NEXT:    pop bc
 ; I8080-NEXT:    pop bc
-; I8080-NEXT:    ld c, l
-; I8080-NEXT:    ld b, h
-; I8080-NEXT:    ld hl, -1
+; I8080-NEXT:    ld bc, -1
 ; I8080-NEXT:    ld a, e
 ; I8080-NEXT:    sub 0
 ; I8080-NEXT:    ld a, d
 ; I8080-NEXT:    sbc a, 1
 ; I8080-NEXT:    jp nc, .LBB1_2
 ; I8080-NEXT:  ; %bb.1:
+; I8080-NEXT:    ld c, l
+; I8080-NEXT:    ld b, h
+; I8080-NEXT:    ld h, 0
+; I8080-NEXT:    ld l, b
+; I8080-NEXT:    ld c, h
+; I8080-NEXT:    ld b, e
+; I8080-NEXT:    ld a, c
+; I8080-NEXT:    or l
+; I8080-NEXT:    ld c, a
+; I8080-NEXT:    ld a, b
+; I8080-NEXT:    or h
+; I8080-NEXT:    ld b, a
+; I8080-NEXT:  .LBB1_2:
 ; I8080-NEXT:    ld l, c
 ; I8080-NEXT:    ld h, b
-; I8080-NEXT:    ld b, 0
-; I8080-NEXT:    ld c, h
-; I8080-NEXT:    ld l, b
-; I8080-NEXT:    ld h, e
-; I8080-NEXT:    ld a, l
-; I8080-NEXT:    or c
-; I8080-NEXT:    ld l, a
-; I8080-NEXT:    ld a, h
-; I8080-NEXT:    or b
-; I8080-NEXT:    ld h, a
-; I8080-NEXT:  .LBB1_2:
 ; I8080-NEXT:    pop bc
 ; I8080-NEXT:    ret
   %r = call i16 @llvm.umul.fix.sat.i16(i16 %a, i16 %b, i32 8)
