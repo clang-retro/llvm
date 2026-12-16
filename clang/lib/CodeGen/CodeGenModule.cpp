@@ -127,6 +127,8 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
   case llvm::Triple::i8086:
     return createI8086TargetCodeGenInfo(CGM);
 
+  case llvm::Triple::ia64:
+    return createIA64TargetCodeGenInfo(CGM);
   case llvm::Triple::m68k:
     return createM68kTargetCodeGenInfo(CGM);
   case llvm::Triple::mips:

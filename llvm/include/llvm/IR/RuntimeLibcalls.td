@@ -124,6 +124,7 @@ def IsArchCSKY : LibcallPredicate<[{TT.getArch() == Triple::csky}]>;
 def IsArchArc : LibcallPredicate<[{TT.getArch() == Triple::arc}]>;
 def IsArchM68k : LibcallPredicate<[{TT.getArch() == Triple::m68k}]>;
 def IsArchXtensa : LibcallPredicate<[{TT.getArch() == Triple::xtensa}]>;
+def IsArchIA64 : LibcallPredicate<[{TT.getArch() == Triple::ia64}]>;
 
 /// Libcall Predicates
 def isOSDarwin : RuntimeLibcallAvailability<(all_of IsOSDarwin)>;
@@ -3802,11 +3803,14 @@ defvar CompilerRtPowiF32F64 = [__powisf2, __powidf2];
 defvar CompilerRtLibgccImpls_core_noPowi =
     !listremove(CompilerRtLibgccImpls_core, CompilerRtPowiF32F64);
 
+// x86 and IA-64 use the x87-style 80-bit format for 'long double'.
+def hasF80Builtins : RuntimeLibcallAvailability<(any_of IsX86, IsArchIA64)>;
+
 // The compiler builtins runtime, compiler-rt or libgcc.
 def CompilerRtLibgcc : LibcallLibrary<"compiler-rt",
   (add CompilerRtLibgccImpls_core_noPowi,
        LibcallImpls<(add CompilerRtPowiF32F64), isNotOSMSVCRT>,
-       LibcallImpls<(add CompilerRtLibgccImpls_f80), isX86>,
+       LibcallImpls<(add CompilerRtLibgccImpls_f80), hasF80Builtins>,
        LibcallImpls<(add CompilerRtLibgccImpls_ppcf128), isLongDoublePPCF128>,
        LibcallImpls<(add Int128RTLibcalls), isArch64Bit>)>;
 
@@ -5589,6 +5593,21 @@ def LegacyDefaultSystemLibrary
     : SystemRuntimeLibrary<isDefaultLibcallArch,
                            ["compiler-rt", "libatomic", "llvm-client-runtime",
                             "libm", "libc", "unwind", "clang_rt.asan"]>;
+
+//===----------------------------------------------------------------------===//
+// IA-64 Runtime Libcalls
+//===----------------------------------------------------------------------===//
+
+def isIA64 : RuntimeLibcallAvailability<(all_of IsArchIA64)>;
+
+// IA-64 'long double' is 80-bit double extended. The f80 libcalls come from
+// the same libraries as on x86: compiler-rt (or libgcc) supplies
+// __divxf3/__divdf3/__divsf3 (FP divide has no instruction), and libm
+// supplies the l-suffixed math functions (fmodl, sinl, sqrtl, ...).
+def IA64SystemLibrary
+    : SystemRuntimeLibrary<isIA64,
+                           ["compiler-rt", "libatomic", "llvm-client-runtime",
+                            "libm", "libc", "unwind"]>;
 
 //===----------------------------------------------------------------------===//
 // Vector math libraries
