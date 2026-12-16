@@ -4198,8 +4198,7 @@ void elf::combineDebugFrameSections(Ctx &ctx) {
     LLVM_DEBUG(llvm::dbgs() << "combineDebugFrameSections: adding section from "
                             << sec->file->getName()
                             << " size=" << sec->getSize() << "\n");
-    sec->parent = &df;
-    df.addralign = std::max(df.addralign, sec->addralign);
+    df.p2align = std::max(df.p2align, sec->p2align);
     df.sections.push_back(sec);
   }
   LLVM_DEBUG(llvm::dbgs() << "combineDebugFrameSections: total sections="

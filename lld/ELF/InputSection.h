@@ -421,9 +421,10 @@ struct DebugFramePiece {
 class DebugFrameInputSection : public InputSectionBase {
 public:
   template <class ELFT>
-  DebugFrameInputSection(ObjFile<ELFT> &f, const typename ELFT::Shdr &header,
+  DebugFrameInputSection(ObjFile<ELFT> &f,
+                         const llvm::object::ELF64LE::Shdr &header,
                          StringRef name);
-  static bool classof(const SectionBase *s) {
+  static bool classof(const InputSectionBase *s) {
     return s->kind() == DebugFrame;
   }
   template <class ELFT> void split();

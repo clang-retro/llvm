@@ -101,7 +101,7 @@ public:
   bool isNeeded() const override { return !sections.empty(); }
   size_t getSize() const override;
 
-  static bool classof(const SectionBase *d) {
+  static bool classof(const InputSectionBase *d) {
     return SyntheticSection::classof(d) && d->name == ".debug_frame";
   }
 

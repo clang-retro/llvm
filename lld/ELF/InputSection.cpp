@@ -291,6 +291,8 @@ OutputSection *InputSectionBase::getOutputSection() const {
     sec = ms->mergedSec;
   else if (isa<EhInputSection>(this))
     sec = getCtx().in.ehFrame.get();
+  else if (isa<DebugFrameInputSection>(this))
+    sec = getCtx().in.debugFrame.get();
   return sec ? sec->parent : nullptr;
 }
 
@@ -1656,12 +1658,12 @@ template void EhInputSection::split<ELF64BE>();
 
 template <class ELFT>
 DebugFrameInputSection::DebugFrameInputSection(ObjFile<ELFT> &f,
-                                               const typename ELFT::Shdr &header,
+                                               const ELF64LE::Shdr &header,
                                                StringRef name)
     : InputSectionBase(f, header, name, InputSectionBase::DebugFrame) {}
 
 SyntheticSection *DebugFrameInputSection::getParent() const {
-  return cast_or_null<SyntheticSection>(parent);
+  return getCtx().in.debugFrame.get();
 }
 
 // Return the offset within the parent synthetic section for a given input
@@ -1771,13 +1773,13 @@ void DebugFrameInputSection::preprocessRelocs(Relocs<RelTy> elfRels) {
 }
 
 template DebugFrameInputSection::DebugFrameInputSection(ObjFile<ELF32LE> &,
-                                                        const ELF32LE::Shdr &, StringRef);
+                                                        const ELF64LE::Shdr &, StringRef);
 template DebugFrameInputSection::DebugFrameInputSection(ObjFile<ELF32BE> &,
-                                                        const ELF32BE::Shdr &, StringRef);
+                                                        const ELF64LE::Shdr &, StringRef);
 template DebugFrameInputSection::DebugFrameInputSection(ObjFile<ELF64LE> &,
                                                         const ELF64LE::Shdr &, StringRef);
 template DebugFrameInputSection::DebugFrameInputSection(ObjFile<ELF64BE> &,
-                                                        const ELF64BE::Shdr &, StringRef);
+                                                        const ELF64LE::Shdr &, StringRef);
 
 template void DebugFrameInputSection::split<ELF32LE>();
 template void DebugFrameInputSection::split<ELF32BE>();
