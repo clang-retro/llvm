@@ -18,7 +18,7 @@
 ; register value stays in a virtual register, and the add reads its PHI.
 ; CHECK-LABEL: sum#:
 ; CHECK:       mov ar.lc = [[N:r[0-9]+]]
-; CHECK-NEXT:  mov ar.ec = [[EC:r[0-9]+]]
+; CHECK:       mov ar.ec = [[EC:r[0-9]+]]
 ; CHECK-NEXT:  mov [[PR:r[0-9]+]] = pr
 ; CHECK:       mov pr.rot = 0x10000
 ; CHECK-NEXT:  [[KERNEL:.LBB0_[0-9]+]]:
@@ -56,7 +56,7 @@
 
 ; The kernel bundle at 0x50 is MMB with a stop (0x19). Slot 2 has br.ctop
 ; (B2, btype 7) to the same bundle.
-; OBJ: 000050 39 42 20 14 00 20 a4 40 80 30 28 e0 00 00 00 40
+; OBJ: 000050 39 4a 24 14 00 20 a4 40 80 30 28 e0 00 00 00 40
 ; OBJ: 000060 11 00 00 00 01 00 00 00 00 02 00 00 00 00 10 00
 define i64 @sum(ptr %a, i64 %n) {
 entry:
@@ -81,7 +81,7 @@ exit:
 ; its first register before the loop (setf.d), and the result is in the
 ; register after its last one after the loop.
 ; CHECK-LABEL: dot#:
-; CHECK:       setf.d [[S0:f[0-9]+]] = r9
+; CHECK:       setf.d [[S0:f[0-9]+]] = r{{[0-9]+}}
 ; CHECK:       mov pr.rot = 0x10000
 ; CHECK:       // =>This Inner Loop Header
 ; CHECK-NEXT:  ;;

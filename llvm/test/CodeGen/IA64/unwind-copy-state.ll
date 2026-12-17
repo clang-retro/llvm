@@ -23,13 +23,16 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    .label_state 1
+; CHECK-NEXT:    adds r8 = 11, r0
 ; CHECK-NEXT:    zxt4 r3 = r32
+; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    cmp.eq p6, p0 = 0, r3
+; CHECK-NEXT:    adds r3 = 22, r0
 ; CHECK-NEXT:    (p6) br.cond.dpnt .LBB0_1
 ; CHECK-NEXT:  // %bb.2: // %b
-; CHECK-NEXT:    adds out0 = 22, r0
-; CHECK-NEXT:    mov r32 = r1
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov out0 = r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = ext1#
 ; CHECK-NEXT:    ;;
@@ -41,8 +44,7 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    add r12 = 32, r12
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:  .LBB0_1: // %a
-; CHECK-NEXT:    adds out0 = 11, r0
-; CHECK-NEXT:    mov r32 = r1
+; CHECK-NEXT:    mov out0 = r8
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = ext1#
 ; CHECK-NEXT:    ;;

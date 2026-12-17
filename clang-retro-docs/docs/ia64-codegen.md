@@ -81,6 +81,27 @@ Reference Manual for Software Development and Optimization* (tables 2-1 and
   store to different memory. The software pipeliner also needs the memory
   operands: without them, it does not change a loop with loads or stores.
 
+## Region scheduling
+
+The machine scheduler works on one block at a time. A block that ends
+with a conditional branch often has free slots. The `IA64RegionSchedule`
+pass moves instructions of a successor up into these slots, before
+register allocation.
+
+- The successor must have only this block as its predecessor, and it must
+  be in the same loop. The pass examines the most probable successor
+  first.
+- An instruction moves only if it is safe on the other path: no memory
+  access, no side effects, not a copy, and only virtual registers as
+  results.
+- Each register that the instruction reads must be ready in the block: a
+  value from the block, from a block before it, from an instruction that
+  moved already, or a constant register (`r0`).
+- The block must have a free slot (six instructions each cycle), and the
+  instruction must be able to start before the block ends. Not more than
+  8 instructions move from one successor.
+- `-mllvm -ia64-region-sched=false` disables the pass.
+
 ## Counted loops
 
 The HardwareLoops pass changes an innermost loop with a known iteration
