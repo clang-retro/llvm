@@ -29,6 +29,7 @@
 #include "MCTargetDesc/IA64TargetStreamer.h"
 #include "MCTargetDesc/IA64UnwindInfo.h"
 #include "TargetInfo/IA64TargetInfo.h"
+#include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
