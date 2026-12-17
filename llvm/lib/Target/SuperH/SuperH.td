@@ -6,7 +6,7 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This is the top level file of the SuperH (SH-1 to SH-4A) target. It gives
+// This is the top level file of the SuperH (SH-1 to SH-4A and SH-2A) target. It gives
 // the subtarget features, the processors, and the parts of the target.
 //
 //===----------------------------------------------------------------------===//
@@ -17,12 +17,21 @@ include "llvm/Target/Target.td"
 // Subtarget features
 //===----------------------------------------------------------------------===//
 
-// The ISA levels. Each level includes the levels below it.
+// The ISA levels. Each level includes the levels below it. The SH-2A is a
+// branch of its own: it has the SH-2 instructions, the dynamic shifts of the
+// SH-3, and instructions of its own. It does not have the SH-3 system
+// instructions.
 def FeatureSH2 : SubtargetFeature<"sh2", "HasSH2", "true",
     "SH-2 instructions (mul.l, dmuls.l, dt, bt/s, braf, mac.l)">;
+def FeatureDynShift : SubtargetFeature<"dyn-shift", "HasDynShift", "true",
+    "Dynamic shifts and prefetch (shad, shld, pref)">;
+def FeatureSH2A : SubtargetFeature<"sh2a", "HasSH2A", "true",
+    "SH-2A instructions (32-bit moves, movi20, bit operations, divs, "
+    "register banks)",
+    [FeatureSH2, FeatureDynShift]>;
 def FeatureSH3 : SubtargetFeature<"sh3", "HasSH3", "true",
     "SH-3 instructions (shad, shld, pref, banked registers, ldtlb)",
-    [FeatureSH2]>;
+    [FeatureSH2, FeatureDynShift]>;
 def FeatureSH4 : SubtargetFeature<"sh4", "HasSH4", "true",
     "SH-4 instructions (movca.l, ocbi, ocbp, ocbwb, sgr, dbr)",
     [FeatureSH3]>;
@@ -34,7 +43,7 @@ def FeatureSH4A : SubtargetFeature<"sh4a", "HasSH4A", "true",
 def FeatureFPU : SubtargetFeature<"fpu", "HasFPU", "true",
     "Single-precision FPU (SH-2E, SH-3E)">;
 def FeatureFPUDouble : SubtargetFeature<"fpu-double", "HasFPUDouble", "true",
-    "SH-4 FPU: double precision, pair moves, fipr, ftrv",
+    "Double-precision FPU (SH-4, SH-2A): double precision and pair moves",
     [FeatureFPU]>;
 def FeatureFSCA : SubtargetFeature<"fsca", "HasFSCA", "true",
     "Use fsca (sine and cosine) in code generation", [FeatureFPUDouble]>;
@@ -58,6 +67,10 @@ def FeatureFPUSingleOnly : SubtargetFeature<"fpu-single-only",
 
 def HasSH2 : Predicate<"Subtarget->hasSH2()">,
              AssemblerPredicate<(all_of FeatureSH2), "sh2">;
+def HasSH2A : Predicate<"Subtarget->hasSH2A()">,
+              AssemblerPredicate<(all_of FeatureSH2A), "sh2a">;
+def HasDynShift : Predicate<"Subtarget->hasDynShift()">,
+                  AssemblerPredicate<(all_of FeatureDynShift), "dyn-shift">;
 def HasSH3 : Predicate<"Subtarget->hasSH3()">,
              AssemblerPredicate<(all_of FeatureSH3), "sh3">;
 def HasSH4 : Predicate<"Subtarget->hasSH4()">,
@@ -66,12 +79,26 @@ def HasSH4A : Predicate<"Subtarget->hasSH4A()">,
               AssemblerPredicate<(all_of FeatureSH4A), "sh4a">;
 def HasFPU : Predicate<"Subtarget->hasFPU()">,
              AssemblerPredicate<(all_of FeatureFPU), "fpu">;
-def HasFSQRT : Predicate<"Subtarget->hasFPU() && Subtarget->hasSH3()">,
-               AssemblerPredicate<(all_of FeatureFPU, FeatureSH3),
-                                  "fpu,sh3">;
+// fsqrt is on the SH-3E, the SH-4 and the SH-2A, but not on the SH-2E.
+def HasFSQRT : Predicate<"Subtarget->hasFPU() && Subtarget->hasDynShift()">,
+               AssemblerPredicate<(all_of FeatureFPU, FeatureDynShift),
+                                  "fpu,dyn-shift">;
 def HasFPUDouble : Predicate<"Subtarget->hasFPUDouble()">,
                    AssemblerPredicate<(all_of FeatureFPUDouble),
                                       "fpu-double">;
+// The SH-4 FPU instructions that the SH-2A FPU does not have: fipr, ftrv,
+// fsca, fsrra and frchg.
+def HasSH4FPU : Predicate<"Subtarget->hasFPUDouble() && Subtarget->hasSH4()">,
+                AssemblerPredicate<(all_of FeatureFPUDouble, FeatureSH4),
+                                   "fpu-double,sh4">;
+// The 32-bit fmov of the SH-2A FPU.
+def HasSH2AFPU : Predicate<"Subtarget->hasFPU() && Subtarget->hasSH2A()">,
+                 AssemblerPredicate<(all_of FeatureFPU, FeatureSH2A),
+                                    "fpu,sh2a">;
+def HasSH2AFPUDouble
+    : Predicate<"Subtarget->hasFPUDouble() && Subtarget->hasSH2A()">,
+      AssemblerPredicate<(all_of FeatureFPUDouble, FeatureSH2A),
+                         "fpu-double,sh2a">;
 def HasFPCHG : Predicate<"Subtarget->hasFPUDouble() && Subtarget->hasSH4A()">,
                AssemblerPredicate<(all_of FeatureFPUDouble, FeatureSH4A),
                                   "fpu-double,sh4a">;
@@ -102,6 +129,8 @@ def : SHProc<"generic", []>;
 def : SHProc<"sh1", []>;
 def : SHProc<"sh2", [FeatureSH2]>;
 def : SHProc<"sh2e", [FeatureSH2, FeatureFPU]>;
+def : SHProc<"sh2a", [FeatureSH2A, FeatureFPUDouble]>;
+def : SHProc<"sh2a-nofpu", [FeatureSH2A]>;
 def : SHProc<"sh3", [FeatureSH3]>;
 def : SHProc<"sh3e", [FeatureSH3, FeatureFPU]>;
 def : SHProc<"sh4", [FeatureSH4, FeatureFPUDouble]>;

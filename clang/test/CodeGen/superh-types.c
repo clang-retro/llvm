@@ -5,8 +5,8 @@
 
 // The GCC type layout: long long and double have an alignment of 4, and
 // long double is a 64-bit double.
-// CHECK: target datalayout = "e-m:e-p:32:32-i64:32-f64:32-a:0:32-n32-S32"
-// BE: target datalayout = "E-m:e-p:32:32-i64:32-f64:32-a:0:32-n32-S32"
+// CHECK: target datalayout = "e-m:_-p:32:32-i64:32-f64:32-a:0:32-n32-S32"
+// BE: target datalayout = "E-m:_-p:32:32-i64:32-f64:32-a:0:32-n32-S32"
 
 // Initialized variables come first in the output.
 struct LL { char c; long long x; };

@@ -10,7 +10,8 @@
 // (bra, braf, jmp, bsr, bsrf, jsr, rts, rte, bt/s, bf/s). It moves an earlier
 // independent instruction of the same block into the slot. If it finds no
 // such instruction, it puts a nop into the slot. The branch and its slot
-// instruction become one bundle.
+// instruction become one bundle. On the SH-2A, a jsr or an rts with no
+// useful slot instruction becomes jsr/n or rts/n, which has no slot.
 //
 // The pass runs after the constant island pass. A move removes one
 // instruction from in front of the branch and the island pass counted a nop
@@ -36,6 +37,7 @@ using namespace llvm;
 
 STATISTIC(NumFilled, "Number of delay slots filled with useful instructions");
 STATISTIC(NumNops, "Number of delay slots filled with nop");
+STATISTIC(NumNoDelay, "Number of jsr and rts changed to jsr/n and rts/n");
 
 static cl::opt<bool>
     DisableDelaySlotFiller("disable-superh-delay-slot-filler", cl::init(false),
@@ -261,6 +263,14 @@ bool SuperHDelaySlotFiller::fillSlot(MachineBasicBlock &MBB,
     }
     ++NumFilled;
   } else {
+    // The SH-2A has jsr/n and rts/n: a call and a return without a delay
+    // slot. They take the place of a jsr or an rts with a nop.
+    if (Br->getMF()->getSubtarget<SuperHSubtarget>().hasSH2A() &&
+        (Br->getOpcode() == SH::JSR || Br->getOpcode() == SH::RTS)) {
+      Br->setDesc(TII->get(Br->getOpcode() == SH::JSR ? SH::JSRN : SH::RTSN));
+      ++NumNoDelay;
+      return true;
+    }
     Slot = BuildMI(MBB, After, Br->getDebugLoc(), TII->get(SH::NOP));
     ++NumNops;
   }

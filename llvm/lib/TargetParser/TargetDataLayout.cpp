@@ -547,10 +547,15 @@ static std::string computeVEDataLayout(const Triple &T) {
 
 /// Returns the SuperH data layout. It agrees with the GCC SH ABI: 64-bit
 /// integers and doubles are aligned to 4 bytes, the stack is aligned to 4
-/// bytes and the native integer is 32 bits.
+/// bytes and the native integer is 32 bits. On the bare-metal ELF targets
+/// (no OS, for example sh-elf and the Dreamcast), GCC puts "_" before the
+/// C names; on Linux and the BSDs it does not.
 static std::string computeSuperHDataLayout(const Triple &T) {
   std::string Ret = T.isLittleEndian() ? "e" : "E";
-  Ret += getManglingComponent(T);
+  if (T.isOSBinFormatELF() && T.getOS() == Triple::UnknownOS)
+    Ret += "-m:_";
+  else
+    Ret += getManglingComponent(T);
   Ret += "-p:32:32-i64:32-f64:32-a:0:32-n32-S32";
   return Ret;
 }
