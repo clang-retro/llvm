@@ -650,8 +650,10 @@ void PPCFrameLowering::emitPrologue(MachineFunction &MF,
 
   const MCRegisterInfo *MRI = MF.getContext().getRegisterInfo();
   DebugLoc dl;
-  // AIX assembler does not support cfi directives.
-  const bool needsCFI = MF.needsFrameMoves() && !Subtarget.isAIXABI();
+  // The AIX assembler does not support CFI directives. Windows NT uses
+  // them for the DWARF unwind tables of C++ exceptions.
+  const bool needsCFI = MF.needsFrameMoves() &&
+                        (!Subtarget.isAIXABI() || Subtarget.isWinNTABI());
 
   const bool HasFastMFLR = Subtarget.hasFastMFLR();
 
@@ -1278,8 +1280,10 @@ void PPCFrameLowering::inlineStackProbe(MachineFunction &MF,
   const PPCInstrInfo &TII = *Subtarget.getInstrInfo();
   MachineFrameInfo &MFI = MF.getFrameInfo();
   const MCRegisterInfo *MRI = MF.getContext().getRegisterInfo();
-  // AIX assembler does not support cfi directives.
-  const bool needsCFI = MF.needsFrameMoves() && !Subtarget.isAIXABI();
+  // The AIX assembler does not support CFI directives. Windows NT uses
+  // them for the DWARF unwind tables of C++ exceptions.
+  const bool needsCFI = MF.needsFrameMoves() &&
+                        (!Subtarget.isAIXABI() || Subtarget.isWinNTABI());
   auto StackAllocMIPos = llvm::find_if(PrologMBB, [](MachineInstr &MI) {
     int Opc = MI.getOpcode();
     return Opc == PPC::PROBED_STACKALLOC_64 || Opc == PPC::PROBED_STACKALLOC_32;
