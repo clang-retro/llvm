@@ -61,6 +61,9 @@ class IA64ELFStreamer : public MCELFStreamer {
 
   /// The sequence number of the next instruction.
   uint64_t NextSeq = 0;
+  /// The number of stops that flushBundles added. The assembly parser uses
+  /// it to see the end of an instruction group.
+  unsigned GroupBreaks = 0;
   /// The offset in the current section, if it is known. Each section starts
   /// at 0, and bundles, data and alignments move it.
   std::optional<uint64_t> CurOffset = 0;
@@ -112,6 +115,8 @@ public:
   /// ends with a stop, so that a ';;' that follows a label (the first
   /// instruction after it must start a new group) is always satisfied.
   void flushBundles();
+  /// The number of stops that flushBundles added.
+  unsigned getGroupBreaks() const { return GroupBreaks; }
 
   /// Encode \p Inst and keep it for the next bundle. A STOP pseudo marks a
   /// stop after the last kept instruction.
@@ -171,6 +176,8 @@ public:
   IA64TargetELFStreamer(MCStreamer &S, const MCSubtargetInfo &STI);
   /// Write out the instructions that are kept at the end of the file.
   void finish() override;
+  /// The number of stops that the object streamer added.
+  unsigned getGroupBreaks() override;
   /// Forward the explicit-bundle directives to IA64ELFStreamer.
   void emitBundleBegin() override;
   void emitBundleTemplate(unsigned Code) override;

@@ -33,7 +33,7 @@ struct RawEntry {
 
 // The unit letters of IA64AsmTable.def.
 constexpr UnitKind A = UnitA, I = UnitI, M = UnitM, F = UnitF, B = UnitB,
-                   L = UnitLX, N = UnitAny, MIF = UnitMIF;
+                   L = UnitLX, N = UnitAny, MIF = UnitMIF, MI = UnitMI;
 
 const RawEntry RawTable[] = {
 #define IA64_ASM(MN, OPS, UNIT, BASE) {MN, OPS, UNIT, BASE},

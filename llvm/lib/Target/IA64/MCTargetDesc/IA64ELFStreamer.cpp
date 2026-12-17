@@ -66,6 +66,8 @@ bool fits(UnitKind Inst, UnitKind Slot) {
     return Slot != UnitLX;
   case UnitMIF:
     return Slot == UnitM || Slot == UnitI || Slot == UnitF;
+  case UnitMI:
+    return Slot == UnitM || Slot == UnitI;
   default:
     return Inst == Slot;
   }
@@ -144,8 +146,10 @@ void IA64ELFStreamer::emitBundle(const BundleTemplate &T, const int Assign[3],
   for (unsigned S = 0; S != 3; ++S) {
     int Idx = Assign[S];
     if (Idx >= 0) {
-      Slots[S] = Work[Idx].Enc.Unit == UnitLX ? Work[Idx].Enc.LSlot
-                                              : Work[Idx].Enc.Slot;
+      UnitKind U = Work[Idx].Enc.Unit;
+      Slots[S] = U == UnitLX ? Work[Idx].Enc.LSlot : Work[Idx].Enc.Slot;
+      if (U == UnitMI && T.Slots[S] == UnitM)
+        Slots[S] |= MUnitBit;
     } else if (S == 2 && T.Slots[1] == UnitLX) {
       Slots[S] = Work[Assign[1]].Enc.Slot;
     } else {
@@ -185,11 +189,15 @@ void IA64ELFStreamer::flushBundles() {
   // The instructions of an open explicit bundle wait for its '}'.
   if (Explicit)
     return;
+  bool ClosedStop = Closed && Closed->EndStop;
   emitClosedBundle();
-  if (Queue.empty())
+  if (Queue.empty()) {
+    GroupBreaks += ClosedStop;
     return;
+  }
   // Each written sequence ends a group: see the comment in the header.
   Queue.back().StopAfter = true;
+  ++GroupBreaks;
 
   std::vector<Pending> Work;
   Work.swap(Queue);
@@ -501,6 +509,11 @@ IA64TargetELFStreamer::IA64TargetELFStreamer(MCStreamer &S,
   // LP64 objects (the only ABI of this back end).
   auto &W = static_cast<MCELFStreamer &>(S).getWriter();
   W.setELFHeaderEFlags(ELF::EF_IA_64_ABI64);
+}
+
+/// Forward the count of group ends to the object streamer.
+unsigned IA64TargetELFStreamer::getGroupBreaks() {
+  return getIA64Streamer().getGroupBreaks();
 }
 
 IA64ELFStreamer &IA64TargetELFStreamer::getIA64Streamer() {
