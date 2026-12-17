@@ -1,4 +1,4 @@
-//===--- SuperH.cpp - Declare SuperH target feature support -----*- C++ -*-===//
+//===--- SuperH.cpp - Implement SuperH target feature support -------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,58 +6,234 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file declares SuperH TargetInfo objects.
+// This file implements the SuperH TargetInfo.
 //
 //===----------------------------------------------------------------------===//
 
 #include "SuperH.h"
 #include "clang/Basic/MacroBuilder.h"
+#include "llvm/ADT/STLExtras.h"
 #include "llvm/ADT/StringRef.h"
+#include "llvm/ADT/StringSwitch.h"
 
 using namespace clang;
 using namespace clang::targets;
 
-struct LLVM_LIBRARY_VISIBILITY SHCPUInfo {
+namespace {
+/// A CPU that the SuperH back end knows.
+struct SHCPUInfo {
   llvm::StringLiteral Name;
+  unsigned ISA;
+  bool SH4A;
+  bool SH2A;
+  SuperHTargetInfo::FPUKind FPU;
 };
+} // namespace
 
+using FK = SuperHTargetInfo::FPUKind;
+
+/// The CPUs. The names agree with the processors in SuperH.td.
 static constexpr SHCPUInfo CPUInfo[] = {
-    {{"sh1"}}, {{"sh2"}}, {{"sh2e"}}, {{"sh2a"}}, {{"sh3"}}, {{"sh3e"}}, {{"sh4"}}, {{"sh4a"}},
+    {{"generic"}, 1, false, false, FK::None},
+    {{"sh1"}, 1, false, false, FK::None},
+    {{"sh2"}, 2, false, false, FK::None},
+    {{"sh2e"}, 2, false, false, FK::Single},
+    {{"sh3"}, 3, false, false, FK::None},
+    {{"sh3e"}, 3, false, false, FK::Single},
+    {{"sh4"}, 4, false, false, FK::Double},
+    {{"sh4-nofpu"}, 4, false, false, FK::None},
+    {{"sh4a"}, 4, true, false, FK::Double},
+    {{"sh4a-nofpu"}, 4, true, false, FK::None},
+    {{"sh7091"}, 4, false, false, FK::Double},
+    {{"sh7750"}, 4, false, false, FK::Double},
+    {{"sh7751"}, 4, false, false, FK::Double},
+    {{"sh7780"}, 4, true, false, FK::Double},
 };
 
+/// Makes the target. The types agree with GCC: 64-bit integers and double
+/// are aligned to 4 bytes, long double is a 64-bit double, wchar_t is long.
+SuperHTargetInfo::SuperHTargetInfo(const llvm::Triple &Triple,
+                                   const TargetOptions &)
+    : TargetInfo(Triple) {
+  BigEndian = Triple.getArch() == llvm::Triple::sheb;
+  TLSSupported = false;
+  LongLongAlign = 32;
+  DoubleAlign = 32;
+  LongDoubleWidth = 64;
+  LongDoubleAlign = 32;
+  LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+  SuitableAlign = 32;
+  DefaultAlignForAttributeAligned = 32;
+  MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 32;
+  SizeType = UnsignedInt;
+  PtrDiffType = SignedInt;
+  IntPtrType = SignedInt;
+  WCharType = SignedLong;
+  WIntType = UnsignedInt;
+  Char32Type = UnsignedInt;
+  SigAtomicType = SignedInt;
+  resetDataLayout();
+}
+
+/// Returns true if Name is in the CPU table.
 bool SuperHTargetInfo::isValidCPUName(StringRef Name) const {
   return llvm::any_of(CPUInfo,
                       [&](const SHCPUInfo &Info) { return Info.Name == Name; });
 }
 
+/// Adds the CPU names to Values.
 void SuperHTargetInfo::fillValidCPUList(
     SmallVectorImpl<StringRef> &Values) const {
   for (const SHCPUInfo &Info : CPUInfo)
     Values.push_back(Info.Name);
 }
 
+/// Sets the CPU. SH-2E and SH-3E have a single-precision FPU only, so
+/// double is float on them, as in GCC.
 bool SuperHTargetInfo::setCPU(StringRef Name) {
-  // Set the ABI field based on the device or family name.
   const auto *It = llvm::find_if(
       CPUInfo, [&](const SHCPUInfo &Info) { return Info.Name == Name; });
-  if (It != std::end(CPUInfo)) {
-    CPU = Name;
-    ABI = "sh";
-    return true;
+  if (It == std::end(CPUInfo))
+    return false;
+  CPU = Name.str();
+  ISA = It->ISA;
+  IsSH4A = It->SH4A;
+  IsSH2A = It->SH2A;
+  FPU = It->FPU;
+  SingleOnly = FPU == FK::Single;
+  return true;
+}
+
+/// Reads the FPU mode features. "+fpu-single-only" makes double 32 bits.
+/// "+fpu-single" keeps double 64 bits, but FPSCR.PR is 0 at calls.
+bool SuperHTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
+                                            DiagnosticsEngine &Diags) {
+  for (const std::string &F : Features) {
+    if (F == "+fpu-single-only" && FPU != FK::None)
+      SingleOnly = true;
+    else if (F == "+fpu-single" && FPU == FK::Double)
+      SingleDefault = true;
   }
-
-  // Parameter Name is neither valid family name nor valid device name.
-  return false;
+  if (SingleOnly) {
+    DoubleWidth = 32;
+    DoubleAlign = 32;
+    DoubleFormat = &llvm::APFloat::IEEEsingle();
+  }
+  return true;
 }
 
-std::optional<std::string>
-SuperHTargetInfo::handleAsmEscapedChar(char EscChar) const {
-  return std::nullopt;
+/// Returns true for "sh", the ISA levels of the CPU and the FPU kinds.
+bool SuperHTargetInfo::hasFeature(StringRef Feature) const {
+  return llvm::StringSwitch<bool>(Feature)
+      .Case("sh", true)
+      .Case("sh2", ISA >= 2)
+      .Case("sh3", ISA >= 3)
+      .Case("sh4", ISA >= 4)
+      .Case("sh4a", IsSH4A)
+      .Case("fpu", FPU != FK::None)
+      .Case("fpu-double", FPU == FK::Double && !SingleOnly)
+      .Case("fpu-single", SingleDefault)
+      .Case("fpu-single-only", SingleOnly)
+      .Default(false);
 }
 
+/// Returns the register names: r0-r15, fr0-fr15, the double and vector
+/// registers and the system registers.
+ArrayRef<const char *> SuperHTargetInfo::getGCCRegNames() const {
+  static const char *const GCCRegNames[] = {
+      "r0",   "r1",   "r2",   "r3",   "r4",   "r5",  "r6",   "r7",  "r8",
+      "r9",   "r10",  "r11",  "r12",  "r13",  "r14", "r15",  "fr0", "fr1",
+      "fr2",  "fr3",  "fr4",  "fr5",  "fr6",  "fr7", "fr8",  "fr9", "fr10",
+      "fr11", "fr12", "fr13", "fr14", "fr15", "dr0", "dr2",  "dr4", "dr6",
+      "dr8",  "dr10", "dr12", "dr14", "xd0",  "xd2", "xd4",  "xd6", "xd8",
+      "xd10", "xd12", "xd14", "fv0",  "fv4",  "fv8", "fv12", "pr",  "t",
+      "mach", "macl", "gbr",  "fpul", "fpscr"};
+  return llvm::ArrayRef(GCCRegNames);
+}
+
+/// Returns the other register names: sp is r15 and fp is r14.
+ArrayRef<TargetInfo::GCCRegAlias> SuperHTargetInfo::getGCCRegAliases() const {
+  static const TargetInfo::GCCRegAlias Aliases[] = {
+      {{"sp"}, "r15"},
+      {{"fp"}, "r14"},
+  };
+  return llvm::ArrayRef(Aliases);
+}
+
+/// Accepts f, d and z. The other constraints are the generic ones.
+bool SuperHTargetInfo::validateAsmConstraint(
+    const char *&Name, TargetInfo::ConstraintInfo &Info) const {
+  switch (*Name) {
+  case 'f': // An FPU register fr0-fr15.
+  case 'd': // A double register dr0-dr14.
+  case 'z': // The register r0.
+    Info.setAllowsRegister();
+    return true;
+  default:
+    return false;
+  }
+}
+
+/// Defines the macros that GCC defines for the same options.
 void SuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
                                         MacroBuilder &Builder) const {
-  Builder.defineMacro("SH");
-  Builder.defineMacro("__SH");
-  Builder.defineMacro("__SH__");
+  Builder.defineMacro("__sh__");
+  Builder.defineMacro(BigEndian ? "__BIG_ENDIAN__" : "__LITTLE_ENDIAN__");
+  // GCC defines the word order of floating-point values. C libraries (for
+  // example newlib and picolibc) use it to find the layout of a double.
+  Builder.defineMacro("__FLOAT_WORD_ORDER__", BigEndian
+                                                  ? "__ORDER_BIG_ENDIAN__"
+                                                  : "__ORDER_LITTLE_ENDIAN__");
+
+  const bool HasFPU = FPU != FK::None;
+  // The SH-4 macro of the FPU mode.
+  auto SH4Mode = [&]() -> const char * {
+    if (!HasFPU)
+      return "__SH4_NOFPU__";
+    if (SingleOnly)
+      return "__SH4_SINGLE_ONLY__";
+    return SingleDefault ? "__SH4_SINGLE__" : "__SH4__";
+  };
+
+  switch (ISA) {
+  case 1:
+    Builder.defineMacro("__sh1__");
+    Builder.defineMacro("__SH1__");
+    break;
+  case 2:
+    if (HasFPU) {
+      Builder.defineMacro("__SH2E__");
+    } else {
+      Builder.defineMacro("__sh2__");
+      Builder.defineMacro("__SH2__");
+    }
+    break;
+  case 3:
+    if (HasFPU) {
+      Builder.defineMacro("__SH3E__");
+    } else {
+      Builder.defineMacro("__sh3__");
+      Builder.defineMacro("__SH3__");
+    }
+    break;
+  default:
+    if (IsSH4A) {
+      Builder.defineMacro("__SH4A__");
+      Builder.defineMacro(SH4Mode());
+    } else if (!HasFPU) {
+      // GCC treats -m4-nofpu as an SH-3.
+      Builder.defineMacro("__sh3__");
+      Builder.defineMacro("__SH3__");
+      Builder.defineMacro("__SH4_NOFPU__");
+    } else {
+      Builder.defineMacro(SH4Mode());
+    }
+    break;
+  }
+
+  if (HasFPU)
+    Builder.defineMacro("__SH_FPU_ANY__");
+  if (FPU == FK::Double && !SingleOnly)
+    Builder.defineMacro("__SH_FPU_DOUBLE__");
+  Builder.defineMacro("__SH_ATOMIC_MODEL_NONE__");
 }

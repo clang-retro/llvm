@@ -6,7 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file declares SuperH TargetInfo objects.
+// This file declares the SuperH TargetInfo. The types, the predefined macros
+// and va_list agree with GCC for SH-1 to SH-4A (the GCC options -m1 to
+// -m4a, -m4-single, -m4-single-only and -m4-nofpu).
 //
 //===----------------------------------------------------------------------===//
 
@@ -21,92 +23,88 @@
 namespace clang {
 namespace targets {
 
-// SuperH Target
+/// The SuperH target. The CPU gives the instruction set and the FPU. The
+/// features "fpu-single" and "fpu-single-only" give the FPU mode of the
+/// GCC options -m4-single and -m4-single-only.
 class LLVM_LIBRARY_VISIBILITY SuperHTargetInfo : public TargetInfo {
 public:
-  SuperHTargetInfo(const llvm::Triple &Triple, const TargetOptions &)
-      : TargetInfo(Triple) {
-    TLSSupported = false;
-    PointerWidth = 32;
-    PointerAlign = 32;
-    ShortWidth = 16;
-    ShortAlign = 16;
-    IntWidth = 32;
-    IntAlign = 32;
-    LongWidth = 32;
-    LongAlign = 32;
-    LongLongWidth = 64;
-    LongLongAlign = 64;
-    SuitableAlign = 32;
-    DefaultAlignForAttributeAligned = 32;
-    HalfWidth = 16;
-    HalfAlign = 16;
-    FloatWidth = 32;
-    FloatAlign = 32;
-    DoubleWidth = 32;
-    DoubleAlign = 32;
-    DoubleFormat = &llvm::APFloat::IEEEsingle();
-    LongDoubleWidth = 64;
-    LongDoubleAlign = 64;
-    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
-    SizeType = UnsignedInt;
-    PtrDiffType = SignedInt;
-    IntPtrType = SignedInt;
-    Char16Type = UnsignedShort;
-    WIntType = SignedInt;
-    Int16Type = SignedShort;
-    Char32Type = UnsignedLong;
-    SigAtomicType = SignedChar;
-    resetDataLayout();
-  }
+  /// The FPU of a CPU.
+  enum class FPUKind { None, Single, Double };
 
+  /// Makes the target with the GCC types. The CPU is set later.
+  SuperHTargetInfo(const llvm::Triple &Triple, const TargetOptions &);
+
+  /// Defines the GCC macros of the CPU and the FPU mode.
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;
 
+  /// Returns no target builtins.
   llvm::SmallVector<Builtin::InfosShard> getTargetBuiltins() const override {
     return {};
   }
 
-  bool allowsLargerPreferedTypeAlignment() const override { return false; }
-
+  /// Returns the va_list kind: the GCC structure if the CPU has an FPU,
+  /// else void *.
   BuiltinVaListKind getBuiltinVaListKind() const override {
-    return TargetInfo::VoidPtrBuiltinVaList;
+    return FPU != FPUKind::None ? TargetInfo::SuperHBuiltinVaList
+                                : TargetInfo::VoidPtrBuiltinVaList;
   }
 
+  /// Returns the default clobbers of inline asm.
   std::string_view getClobbers() const override { return ""; }
 
-  ArrayRef<const char *> getGCCRegNames() const override {
-    static const char *const GCCRegNames[] = {
-        "r0", "r1", "r2",  "r3",  "r4",  "r5",  "r6",  "r7",
-        "r8", "r9", "r10", "r11", "r12", "r13", "r14", "r15"};
-    return llvm::ArrayRef(GCCRegNames);
-  }
+  /// Returns the register names that inline asm can use.
+  ArrayRef<const char *> getGCCRegNames() const override;
 
-  ArrayRef<TargetInfo::GCCRegAlias> getGCCRegAliases() const override {
-    return {};
-  }
+  /// Returns the other names of the registers.
+  ArrayRef<TargetInfo::GCCRegAlias> getGCCRegAliases() const override;
 
+  /// Accepts the SuperH constraints: f (FPU register), d (double register)
+  /// and z (r0).
   bool validateAsmConstraint(const char *&Name,
-                             TargetInfo::ConstraintInfo &Info) const override {
-    return false;
-  }
+                             TargetInfo::ConstraintInfo &Info) const override;
 
+  /// Returns true if Name is a CPU that this target knows.
   bool isValidCPUName(StringRef Name) const override;
-  void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
-  bool setCPU(StringRef Name) override;
-  std::optional<std::string> handleAsmEscapedChar(char EscChar) const override;
-  StringRef getABI() const override { return ABI; }
 
+  /// Adds the CPU names to Values.
+  void fillValidCPUList(SmallVectorImpl<StringRef> &Values) const override;
+
+  /// Sets the CPU and its FPU.
+  bool setCPU(StringRef Name) override;
+
+  /// Reads "+fpu-single" and "+fpu-single-only", and sets the double type.
+  bool handleTargetFeatures(std::vector<std::string> &Features,
+                            DiagnosticsEngine &Diags) override;
+
+  /// Returns true for the features of this target that are on.
+  bool hasFeature(StringRef Feature) const override;
+
+  /// GCC aligns long long and double to 4 bytes, also for variables.
+  bool allowsLargerPreferedTypeAlignment() const override { return false; }
+
+  /// Returns the ABI name.
+  StringRef getABI() const override { return "gcc"; }
+
+  /// Returns the size of a cache line: 32 bytes.
   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
     return std::make_pair(32, 32);
   }
 
-protected:
+  /// Returns true if double is 32 bits (SH-2E, SH-3E, -m4-single-only).
+  bool isSingleOnly() const { return SingleOnly; }
+
+private:
   std::string CPU;
-  StringRef ABI;
+  unsigned ISA = 1; ///< 1, 2, 3 or 4.
+  bool IsSH4A = false;
+  bool IsSH2A = false;
+  FPUKind FPU = FPUKind::None;
+  bool SingleDefault = false; ///< -m4-single: FPSCR.PR is 0 at calls.
+  bool SingleOnly = false;    ///< double is float.
 };
 
 } // namespace targets
 } // namespace clang
 
-#endif
+#endif // LLVM_CLANG_LIB_BASIC_TARGETS_SUPERH_H

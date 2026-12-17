@@ -384,7 +384,18 @@ public:
     //    int* __va_reg;
     //    int __va_ndx;
     //} va_list;
-    XtensaABIBuiltinVaList
+    XtensaABIBuiltinVaList,
+
+    // The GCC SuperH va_list of the CPUs with an FPU. It is a structure,
+    // not an array:
+    // typedef struct __va_list_tag {
+    //    void *__va_next_o;
+    //    void *__va_next_o_limit;
+    //    void *__va_next_fp;
+    //    void *__va_next_fp_limit;
+    //    void *__va_next_stack;
+    //} va_list;
+    SuperHBuiltinVaList
   };
 
 protected:
