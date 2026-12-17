@@ -1,0 +1,234 @@
+# IA-64 code generation
+
+This page tells how the IA-64 backend makes code: instruction groups,
+bundles, scheduling, loops, and the optimizations that use the features of
+the architecture. Refer to [IA-64 (Itanium)](ia64.md) for the use of the
+backend.
+
+## Instruction groups
+
+The `IA64Bundling` pass puts stops between instructions that have a
+read-after-write or a write-after-write dependency. The pass uses the
+exceptions that the architecture permits in one instruction group:
+
+- An integer compare, then a branch on the predicate that it writes.
+- A move to a branch register, then a branch or a return through that
+  register.
+- A move to `ar.pfs`, then `br.ret`.
+
+Debug values and other meta instructions make no code, so they do not
+add stops. Thus `-g` does not change the instructions or the stops.
+
+Pending writes go from a block to the next block only on the fall-through
+path. If the block before cannot fall through, the pass starts with no
+pending writes. A taken branch ends a group. So when a write from the
+block before conflicts with an instruction in a block that a branch goes
+to (such as a loop header), the stop goes at the top of the block. There
+the stop costs nothing on the paths that come in through a branch, such
+as each iteration of a loop.
+
+The `.explicit` check of the integrated assembler and the GNU `as`
+`-xexplicit` check find no violations in the compiler output. Refer to
+[IA-64 dependency checks](ia64-dependency-checks.md).
+
+## Bundle order
+
+The object streamer puts the instructions into bundles in their order. An
+instruction that does not fit the next slot of a template makes nops. At
+`-O1` and higher, the `IA64BundleOrder` pass runs after `IA64Bundling`. It
+can change the order of the instructions in an instruction group, so that
+the streamer makes fewer bundles.
+
+- The pass counts bundles with the same packer as the streamer
+  (`IA64Bundle.h`). The unit of each opcode comes from the encoder
+  (`IA64::getSlotNeed`).
+- Two instructions keep their order if one writes a register that the
+  other uses, or if both access memory and one is a store.
+- Branches, calls, instructions with side effects, and the prologue and
+  epilogue instructions keep their position.
+- The pass does not change a group with inline assembly, a label or an
+  instruction that the encoder does not know. A debug value moves with
+  the instruction before it.
+- For a group of five or fewer instructions, the pass tries all the
+  permitted orders. For a larger group, it uses a greedy search. The
+  number of bundles never increases.
+- `-mllvm -ia64-bundle-order=false` disables the pass.
+
+The stops do not change, so the number of instruction groups does not
+change. On 80 libm files, the pass removes 3.3% of the bundles. On the
+string functions, it removes 1.2%.
+
+## Scheduling
+
+`IA64Schedule.td` has the scheduling model of the Itanium 2 processor. The
+units and the latencies come from the public *Intel Itanium 2 Processor
+Reference Manual for Software Development and Optimization* (tables 2-1 and
+4-3). The `generic` CPU and the `itanium2` CPU use this model.
+
+- Six instructions issue in one cycle: four M ports (M0 and M1 for loads,
+  M2 and M3 for stores), two I ports, two F ports and three B ports.
+- Latencies: ALU 1, integer load 1 (L1D hit), FP load 6 (L2 hit), fma 4,
+  getf 5, setf 6, multimedia 3 (to an ALU consumer).
+- The machine scheduler runs before and after register allocation. The
+  prologue and epilogue instructions are scheduling boundaries, so that
+  their unwind directives stay correct.
+- The instructions have no side effects unless they need them (`alloc`,
+  `mf`, moves to `ar.pfs` and `ar.ccv`, moves of all the predicates,
+  `cmpxchg`, branches). Loads set `mayLoad`, so they are not barriers to
+  each other.
+- Each load and store keeps its memory operand from instruction selection.
+  The schedulers use alias analysis (`useAA`), so a load can go above a
+  store to different memory. The software pipeliner also needs the memory
+  operands: without them, it does not change a loop with loads or stores.
+
+## Counted loops
+
+The HardwareLoops pass changes an innermost loop with a known iteration
+count into a counted loop. The loop count goes into `ar.lc` (the count
+minus one) before the loop, and `br.cloop` closes the loop. Thus the loop
+needs no compare and no add for its exit test.
+
+- `IA64TTIImpl::isHardwareLoopProfitable` selects the loops. A loop with
+  inline assembly or a call to a function that returns twice (`setjmp`)
+  does not change.
+- `ar.lc` is preserved across calls. A function that writes `ar.lc` copies
+  it at its entry and writes it back before each return
+  (`IA64SaveLoopCount`).
+- `br.cloop` is only allowed in slot 2 of a bundle. The object streamer
+  puts it there.
+- The unwind information does not record the copy of `ar.lc`.
+
+## Software pipelining
+
+At `-O1` and higher, the MachinePipeliner pass runs on the counted loops.
+It puts the work of more than one iteration in the loop body (the
+kernel), and adds a prologue and an epilogue.
+
+- Each prologue tests the count with `br.cexit`. `br.cexit` goes to the
+  epilogue if `ar.lc` is zero. Else it decrements `ar.lc` and falls
+  through. Thus the kernel runs once less for each prologue.
+- `br.cexit` is a loop branch, so it is only allowed in slot 2.
+- The pipeliner uses the scheduling model. A DAG mutation
+  (`IA64LoopCarriedLatency`) gives a value that goes to the next
+  iteration the latency of its writer. Thus the recurrence of an `fma`
+  accumulator is 4 cycles, not 1.
+- The target uses a schedule only if no value lives longer than the
+  initiation interval. Without rotating registers, such a value needs a
+  copy at the end of the kernel, and the copy waits for the latency of
+  its writer. Thus loops with FP loads (latency 6) do not change yet.
+  Step 5b of the plan (rotating registers) removes this limit.
+- `-mllvm -ia64-pipeliner=false` disables the pass.
+
+## Post-increment loads and stores
+
+A load or a store can add an increment to its address register after the
+access: `ld8 r8 = [r9], 8` and `st8 [r9] = r8, 8`. Then a loop needs no
+add for each pointer.
+
+- The DAG combiner makes a POST_INC load or store from a load or store and
+  an add of its address in the same block. `getPostIndexedAddressParts`
+  accepts an increment from -256 to 255 (9 bits). Volatile and atomic
+  accesses do not change.
+- `getPreferredAddressingMode` asks loop strength reduction for addresses
+  that these forms can use.
+- The forms are `LD{1,2,4,8}_POST`, `LDF{4,8}_POST`, `ST{1,2,4,8}_POST`
+  and `STF{4,8}_POST`. The new address is a second result, tied to the
+  address input. A sign-extending load gets `sxt` after it.
+
+## Prefetch
+
+`lfetch` moves a cache line near the processor. It does not fault, and it
+writes no register.
+
+- `llvm.prefetch` (`__builtin_prefetch`) becomes `lfetch`. A write
+  prefetch uses `.excl`. The locality 3, 2, 1, 0 gives no hint, `.nt1`,
+  `.nt2` and `.nta`. An instruction prefetch is removed.
+- The option `-mllvm -ia64-loop-prefetch` adds the loop data prefetch pass.
+  This pass adds an `lfetch` for each strided access in a loop. The
+  distance is 600 instructions, and the line size is 128 bytes. The option
+  is off by default, because Ski does not model the caches. Measure it on
+  hardware before you use it.
+
+## If-conversion
+
+Each IA-64 instruction has a qualifying predicate. If-conversion uses it in
+place of a branch around a small block.
+
+- TableGen makes a predicated form, `NAME_P`, of 141 instructions: the
+  ALU, shift, compare, FP and move instructions, and the plain loads and
+  stores. The form has the operands of `NAME` and a predicate as the last
+  operand. A form that writes a register also reads the old value of that
+  register, tied to the result. When the predicate is false, the register
+  keeps that value.
+- The table `IA64PredForms` connects each form to its base instruction.
+  The code emitter encodes the base instruction and puts the predicate in
+  bits 0-5.
+- The early if-predicator (`-ia64-ifcvt`, on by default) runs on the SSA
+  form. It predicates a triangle (if) or a diamond (if-else) and removes
+  the branch. The "else" block uses the complement predicate: a copy of
+  the compare with the complement relation.
+- At the merge, a value that a predicated form makes writes the merge
+  register directly, with the value of the other path as its old value.
+  Otherwise a predicated `mov` selects the value.
+- The cost model: Itanium 2 issues six instructions in one cycle. A branch
+  costs one cycle, and a misprediction costs six more. The model converts
+  a block if the issue cycles of the instructions that do nothing are not
+  more than the expected branch cost.
+- A loop body that becomes one block can be software pipelined.
+
+## Branches
+
+- `IA64BranchHints` runs last. It gives each conditional branch the hint
+  of the probability that it is taken. The limits are those of GCC:
+  less than 2% `.spnt`, less than 50% `.dpnt`, less than 98% `.dptk`,
+  else `.sptk`. The probabilities come from profile data, or else from
+  the static heuristics of LLVM (`__builtin_expect`, loop back edges,
+  cold calls). `-mllvm -ia64-branch-hints=false` makes all branches
+  `.sptk`.
+- `br.cexit` is `.spnt`, because it is taken only when the count is zero.
+- A compare with a constant in -128..127 uses the A8 form
+  `cmp.rel p = imm8, r3`. The constant is the first operand, so `a > c`
+  is `c < a`, and `a < c` is `!(c - 1 < a)`. Before, each constant went
+  into a register first, which also needed a stop before the compare.
+- Block placement and branch folding can reverse a branch condition. The
+  compares write `p0` for the complement predicate, so `analyzeBranch`
+  finds the compare that sets the predicate. If the branch is the only
+  reader of the predicate and the relation has a complement (`eq` and
+  `ne`, `lt` and `ge`, `fcmp.lt` and `fcmp.nlt`, `ord` and `unord`, and
+  the others), the condition has a second part. `insertBranch` then gives
+  the compare the complement relation. The FP `n` relations are true when
+  the operands are unordered, so the result is correct for NaN.
+
+## Data speculation
+
+The scheduler cannot move a load above a store that can write the same
+memory. `IA64DataSpeculation` (`IA64Speculate.cpp`) runs before register
+allocation and does this with the ALAT (advanced load address table):
+
+- The load moves above the first store that can alias it, as an advanced
+  load (`ldfd.a`). The processor keeps the address in the ALAT. A store to
+  the same address removes the entry.
+- A check load (`ldfd.c.clr`) stays where the load was. If the ALAT entry
+  is still there, the check load keeps the register value. Its latency is
+  then 0 (Itanium 2 manual, table 4-1). If not, it loads again, and the
+  processor stops for 8 cycles.
+- The pass does not move a load above a store to the same address, above
+  a call, a fence, inline assembly or an ordered (volatile or atomic)
+  access, or above the instruction that computes its address. It moves
+  the address computation up with the load if the computation has no side
+  effects.
+- The check load has the value of the advanced load as a tied input, so
+  the register allocator gives both loads the same register.
+  `IA64CheckLoadFixup` runs before the stop pass. If the last write of the
+  register before a check load is not its advanced load with the same
+  address register (for example a copy or a reload), the check load
+  becomes a plain load.
+- By default only FP loads (latency 6) are speculated. An integer load
+  has a latency of 1, so the gain is small and an ALAT miss costs 8 cycles.
+  `-mllvm -ia64-data-spec=all` also speculates integer loads, and
+  `-mllvm -ia64-data-spec=none` disables the pass.
+- Ski always does the load of a check load again, so a Ski test cannot
+  find an incorrect ALAT hit. The tied register and `IA64CheckLoadFixup`
+  prevent it.
+
+Control speculation (`ld.s` and `chk.s`) is not done yet.
