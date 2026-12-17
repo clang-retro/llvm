@@ -18,6 +18,7 @@
 #include "WasmException.h"
 #include "WinCFGuard.h"
 #include "WinException.h"
+#include "WinFunctionTable.h"
 #include "llvm/ADT/APFloat.h"
 #include "llvm/ADT/APInt.h"
 #include "llvm/ADT/DenseMap.h"
@@ -700,6 +701,10 @@ bool AsmPrinter::doInitialization(Module &M) {
   }
   if (ES)
     EHHandlers.push_back(std::unique_ptr<EHStreamer>(ES));
+
+  // The .pdata function table of Windows NT on MIPS.
+  if (WinFunctionTable::isNeeded(TM.getTargetTriple()))
+    Handlers.push_back(std::make_unique<WinFunctionTable>(this));
 
   // All CFG modes required the tables emitted.
   if (M.getControlFlowGuardMode() != ControlFlowGuardMode::Disabled)
