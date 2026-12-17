@@ -31,6 +31,10 @@ enum Fixups {
   fixup_ia64_pcrel21b,
   // imm60 of 'brl' (formats X3 and X4), in bundles.
   fixup_ia64_pcrel60b,
+  // imm21 of chk.s (formats I20, M20 and M21): bits 6-12, 20-32 and 36.
+  fixup_ia64_pcrel21m,
+  // imm21 of fchkf (format F14): bits 6-25 and 36.
+  fixup_ia64_pcrel21f,
 
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind

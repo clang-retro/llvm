@@ -72,6 +72,18 @@ enum class AsmOpKind : uint8_t {
   I24,    // 24 bits: 6-26, 31-32, 36.
   Tgt21,  // IP-relative target, 21 bits (B1, B3).
   Tgt60,  // IP-relative target, 60 bits (X3, X4).
+  Tgt21m, // IP-relative target of chk.s: 6-12, 20-32, sign 36 (I20, M20, M21).
+  Tgt21f, // IP-relative target of fchkf: 6-25, sign 36 (F14).
+  I2,     // 0-3, bits 13-14 (probe).
+  Imm5t,  // 32-63, as value - 32 in bits 14-18 (tf).
+  Cnt5,   // 0-31, bits 14-18 (pshr).
+  Ccnt5,  // 0-31, as 31 - value in bits 20-24 (pshl).
+  Cnt2a,  // 1-3, as value - 1 in bits 27-28 (pshladd2, pshradd2).
+  Cnt2m,  // 0, 7, 15 or 16, as 0-3 in bits 30-31 (pmpyshr2).
+  Mht8,   // 8 bits, 20-27 (mux2).
+  I19,    // Unsigned 19 bits: 6-25, 36 (hint).
+  I62,    // 62 bits: 6-25 and 36 of the X slot, the rest in the L slot.
+  Ind3,   // Indirect register file entry, such as rr[r3]: r3 in bits 20-26.
   Literal // A fixed name, such as ar.ccv or pr.
 };
 

@@ -51,12 +51,14 @@ namespace {
 
 /// An operand of the statement that the parser reads.
 struct IA64Opnd {
-  enum KindTy { GR, FR, PR, BR, AR, CR, Mem, Key, Expr } Kind;
-  /// The register number (GR, FR, PR, BR, AR, CR, Mem).
+  enum KindTy { GR, FR, PR, BR, AR, CR, Mem, Ind, Key, Expr } Kind;
+  /// The register number (GR, FR, PR, BR, AR, CR, Mem, and the index
+  /// register of Ind).
   unsigned Num = 0;
   /// The expression (Expr).
   const MCExpr *Value = nullptr;
-  /// The name (Key), such as "pr" or "psr.um".
+  /// The name (Key), such as "pr", "psr.um" or "@rev", or the register
+  /// file (Ind), such as "rr".
   StringRef Name;
   SMLoc Loc;
 };
@@ -425,9 +427,43 @@ bool IA64AsmParser::parseOperand(IA64Opnd &Op) {
     return false;
   }
 
+  // A mux1 permutation or a hint, such as @rev or @pause.
+  if (P.getTok().is(AsmToken::At)) {
+    const AsmToken &Next = P.getLexer().peekTok();
+    if (Next.is(AsmToken::Identifier))
+      for (StringRef Key :
+           {"@brcst", "@mix", "@shuf", "@alt", "@rev", "@pause"})
+        if (Key.drop_front() == Next.getString()) {
+          Op.Kind = IA64Opnd::Key;
+          Op.Name = Key;
+          P.Lex();
+          P.Lex();
+          return false;
+        }
+  }
+
   // A name with a '#' suffix, such as f3#, is a symbol, not a register.
   if (P.getTok().is(AsmToken::Identifier) && !hasHashSuffix(P.getTok())) {
     StringRef Name = P.getTok().getString();
+    // An entry of an indirect register file, such as rr[r3].
+    if (is_contained({"rr", "dbr", "ibr", "pkr", "pmc", "pmd", "msr", "cpuid",
+                      "dahr", "itr", "dtr"},
+                     Name) &&
+        P.getLexer().peekTok().is(AsmToken::LBrac)) {
+      Op.Name = Name;
+      P.Lex();
+      P.Lex();
+      IA64Opnd::KindTy Kind;
+      if (P.getTok().isNot(AsmToken::Identifier) ||
+          !lookupRegister(P.getTok().getString(), Kind, Op.Num) ||
+          Kind != IA64Opnd::GR)
+        return Error(P.getTok().getLoc(), "expected a general register");
+      P.Lex();
+      if (P.parseToken(AsmToken::RBrac, "expected ']'"))
+        return true;
+      Op.Kind = IA64Opnd::Ind;
+      return false;
+    }
     if (lookupRegister(Name, Op.Kind, Op.Num)) {
       P.Lex();
       return false;
@@ -456,7 +492,11 @@ static bool matchLiteral(const IA64Opnd &Op, StringRef Name) {
     return Op.Name == Name;
   if (Op.Kind == IA64Opnd::AR)
     return (Name == "ar.ccv" && Op.Num == 32) ||
-           (Name == "ar.pfs" && Op.Num == 64);
+           (Name == "ar.pfs" && Op.Num == 64) ||
+           (Name == "ar.csd" && Op.Num == 25);
+  // r0 of the parallel compares with zero.
+  if (Op.Kind == IA64Opnd::GR)
+    return Name == "r0" && Op.Num == 0;
   return false;
 }
 
@@ -474,6 +514,13 @@ bool IA64AsmParser::encodeForm(const AsmInsn &Insn, ArrayRef<IA64Opnd> Ops,
     if (K == AsmOpKind::Literal) {
       if (!matchLiteral(Op, Spec.Name))
         return false;
+      continue;
+    }
+    if (K == AsmOpKind::Ind3) {
+      if (Op.Kind != IA64Opnd::Ind || !Spec.Name.starts_with(Op.Name) ||
+          Spec.Name[Op.Name.size()] != '[')
+        return false;
+      Slot |= field(Op.Num, 20, 7);
       continue;
     }
     if (isAsmRegKind(K)) {
@@ -526,10 +573,20 @@ bool IA64AsmParser::encodeForm(const AsmInsn &Insn, ArrayRef<IA64Opnd> Ops,
       return false;
     int64_t V;
     bool IsConst = Op.Value->evaluateAsAbsolute(V);
-    if (K == AsmOpKind::Tgt21 || K == AsmOpKind::Tgt60) {
-      Fixups.push_back({K == AsmOpKind::Tgt21 ? IA64::fixup_ia64_pcrel21b
-                                              : IA64::fixup_ia64_pcrel60b,
+    if (K == AsmOpKind::Tgt21 || K == AsmOpKind::Tgt60 ||
+        K == AsmOpKind::Tgt21m || K == AsmOpKind::Tgt21f) {
+      Fixups.push_back({K == AsmOpKind::Tgt21    ? IA64::fixup_ia64_pcrel21b
+                        : K == AsmOpKind::Tgt21m ? IA64::fixup_ia64_pcrel21m
+                        : K == AsmOpKind::Tgt21f ? IA64::fixup_ia64_pcrel21f
+                                                 : IA64::fixup_ia64_pcrel60b,
                         Op.Value});
+      continue;
+    }
+    if (K == AsmOpKind::I62) {
+      if (!IsConst || !isUInt<62>(uint64_t(V)))
+        return false;
+      Slot |= field(uint64_t(V), 6, 20) | field(uint64_t(V) >> 20, 36, 1);
+      LSlot = (uint64_t(V) >> 21) & IA64::SlotMask;
       continue;
     }
     if (K == AsmOpKind::I64) {
@@ -808,6 +865,11 @@ bool IA64AsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
     else
       PendingStop = true;
   }
+  // The TLB inserts and global purges must also be the last instruction of
+  // a group. GNU as puts the stop right after them, also in an explicit
+  // bundle.
+  if (Name == "itc.i" || Name == "itc.d" || Name == "ptc.g" || Name == "ptc.ga")
+    PendingStop = true;
   return false;
 }
 

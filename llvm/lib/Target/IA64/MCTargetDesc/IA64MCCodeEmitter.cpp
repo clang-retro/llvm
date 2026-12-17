@@ -532,8 +532,10 @@ void IA64MCCodeEmitter::encodeInstruction(const MCInst &MI,
   for (unsigned I = 4, E = MI.getNumOperands(); I + 1 < E; I += 2) {
     uint64_t KS = MI.getOperand(I).getImm();
     unsigned Kind = KS & 0xffff, Slot = KS >> 16;
-    bool PCRel =
-        Kind == IA64::fixup_ia64_pcrel21b || Kind == IA64::fixup_ia64_pcrel60b;
+    bool PCRel = Kind == IA64::fixup_ia64_pcrel21b ||
+                 Kind == IA64::fixup_ia64_pcrel21m ||
+                 Kind == IA64::fixup_ia64_pcrel21f ||
+                 Kind == IA64::fixup_ia64_pcrel60b;
     Fixups.push_back(MCFixup::create(Start + Slot,
                                      MI.getOperand(I + 1).getExpr(),
                                      MCFixupKind(Kind), PCRel));

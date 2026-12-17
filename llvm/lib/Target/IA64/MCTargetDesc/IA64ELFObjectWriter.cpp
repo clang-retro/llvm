@@ -131,6 +131,12 @@ unsigned IA64ELFObjectWriter::getRelocType(const MCFixup &Fixup,
   case IA64::fixup_ia64_pcrel60b:
     Type = Spec == IA64::S_None ? ELF::R_IA64_PCREL60B : 0;
     break;
+  case IA64::fixup_ia64_pcrel21m:
+    Type = Spec == IA64::S_None ? ELF::R_IA64_PCREL21M : 0;
+    break;
+  case IA64::fixup_ia64_pcrel21f:
+    Type = Spec == IA64::S_None ? ELF::R_IA64_PCREL21F : 0;
+    break;
   case IA64::fixup_ia64_imm14:
     Type = getInstRelocs(Spec).Imm14;
     break;
