@@ -1,0 +1,61 @@
+# RUN: llc -mtriple=ia64-unknown-linux-gnu -run-pass=ia64-check-load-fixup %s -o - | FileCheck %s
+
+# A check load is kept only if the last write of its register is the advanced
+# load with the same address register. Else it becomes a plain load.
+
+---
+name: good
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rp, $ar_pfs, $r32, $r33, $f8
+    $f9 = LDF8_A $r32
+    STF8 $r33, $f8
+    $f9 = LDF8_C $f9, $r32
+    $f8 = COPY $f9
+    RET implicit $rp, implicit $ar_pfs, implicit $f8
+...
+# CHECK-LABEL: name: good
+# CHECK: $f9 = LDF8_C $f9, $r32
+---
+name: copied
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rp, $ar_pfs, $r32, $r33, $f8
+    $f9 = LDF8_A $r32
+    STF8 $r33, $f8
+    $f10 = COPY $f9
+    $f10 = LDF8_C $f10, $r32
+    $f8 = COPY $f10
+    RET implicit $rp, implicit $ar_pfs, implicit $f8
+...
+# CHECK-LABEL: name: copied
+# CHECK: $f10 = LDF8 $r32
+---
+name: newaddr
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rp, $ar_pfs, $r32, $r33, $f8
+    $f9 = LDF8_A $r32
+    STF8 $r33, $f8
+    $r32 = ADDS $r32, 8
+    $f9 = LDF8_C $f9, $r32
+    $f8 = COPY $f9
+    RET implicit $rp, implicit $ar_pfs, implicit $f8
+...
+# CHECK-LABEL: name: newaddr
+# CHECK: $f9 = LDF8 $r32
+---
+name: otherblock
+tracksRegLiveness: true
+body: |
+  bb.0:
+    liveins: $rp, $ar_pfs, $r32, $f9
+    $f9 = LDF8_C $f9, $r32
+    $f8 = COPY $f9
+    RET implicit $rp, implicit $ar_pfs, implicit $f8
+...
+# CHECK-LABEL: name: otherblock
+# CHECK: $f9 = LDF8 $r32

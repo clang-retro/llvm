@@ -17,15 +17,15 @@
 ; CHECK:       .LBB0_2:
 ; CHECK-NEXT:  // =>This Inner Loop Header
 ; CHECK-NEXT:  ;;
-; CHECK-NEXT:  st8 [r32] = r34
-; CHECK-NEXT:  adds r32 = 8, r32
+; The store adds 8 to its address (post-increment), so the loop needs no add.
+; CHECK-NEXT:  st8 [r32] = r34, 8
 ; CHECK-NEXT:  br.cloop.sptk .LBB0_2
 ; CHECK:       mov ar.lc = [[SAVED]]
 ; CHECK:       br.ret.sptk.many rp
 
 ; br.cloop is only allowed in slot 2: the bundle at 0x30 is MIB (0x11) with
 ; br.cloop (B2, btype 5) in its last slot.
-; OBJ: 0x00000030 11008840 98110042 800042a0 00000040
+; OBJ: 0x00000030 11408840 98150000 000200a0 00000040
 define void @fill(ptr %p, i64 %n, i64 %v) {
 entry:
   %c = icmp sgt i64 %n, 0

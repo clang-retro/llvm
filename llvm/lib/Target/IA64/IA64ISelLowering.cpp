@@ -374,6 +374,7 @@ IA64TargetLowering::IA64TargetLowering(const TargetMachine &TM,
   // IA-64 uses SELECT, not SELECT_CC, and has no native BR_CC / jump tables.
   setOperationAction(ISD::BRIND, MVT::Other, Legal);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
+  setOperationAction(ISD::PREFETCH, MVT::Other, Legal);
 
   // BR_CC / SELECT_CC must be keyed by the *compare operand* value type, not
   // MVT::Other. The DAGCombiner folds brcond(setcc) -> br_cc whenever BR_CC is
@@ -540,11 +541,50 @@ IA64TargetLowering::IA64TargetLowering(const TargetMachine &TM,
 
   setStackPointerRegisterToSaveRestore(IA64::r12);
 
+  // Post-increment loads and stores ("ld8 r1 = [r3], 8"). The DAG combiner
+  // makes POST_INC nodes from a load or store and an add of its address in
+  // the same block; getPostIndexedAddressParts accepts an increment that
+  // fits in 9 bits.
+  for (MVT VT : {MVT::i8, MVT::i16, MVT::i32, MVT::i64, MVT::f32, MVT::f64}) {
+    setIndexedLoadAction(ISD::POST_INC, VT, Legal);
+    setIndexedStoreAction(ISD::POST_INC, VT, Legal);
+  }
+
   // The pre-removal backend reported a Log2 function alignment of 5, i.e. a
   // 32-byte alignment ('.align 32' in the reference output).
   setMinFunctionAlignment(Align(32));
 
   computeRegisterProperties(STI.getRegisterInfo());
+}
+
+/// Accept \p Op as the address increment of \p N if it is base + c or
+/// base - c with c in -256 to 255: the 9-bit immediate of the post-increment
+/// forms. An ordered (volatile or atomic) access is not changed.
+bool IA64TargetLowering::getPostIndexedAddressParts(SDNode *N, SDNode *Op,
+                                                    SDValue &Base,
+                                                    SDValue &Offset,
+                                                    ISD::MemIndexedMode &AM,
+                                                    SelectionDAG &DAG) const {
+  auto *Mem = cast<MemSDNode>(N);
+  if (!Mem->isSimple())
+    return false;
+  EVT VT = Mem->getMemoryVT();
+  if (!VT.isSimple() || VT == MVT::i1 || VT == MVT::f80 || VT == MVT::f16)
+    return false;
+  if (Op->getOpcode() != ISD::ADD && Op->getOpcode() != ISD::SUB)
+    return false;
+  auto *C = dyn_cast<ConstantSDNode>(Op->getOperand(1));
+  if (!C)
+    return false;
+  int64_t Inc = C->getSExtValue();
+  if (Op->getOpcode() == ISD::SUB)
+    Inc = -Inc;
+  if (Inc < -256 || Inc > 255)
+    return false;
+  Base = Op->getOperand(0);
+  Offset = DAG.getSignedConstant(Inc, SDLoc(N), MVT::i64);
+  AM = ISD::POST_INC;
+  return true;
 }
 
 EVT IA64TargetLowering::getSetCCResultType(const DataLayout & /*DL*/,

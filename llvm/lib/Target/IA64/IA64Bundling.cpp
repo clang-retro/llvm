@@ -14,6 +14,11 @@
 //     and a branch on its predicate;
 //   - a move to a branch register (b6, rp) and a branch through it;
 //   - a move to ar.pfs and a return.
+// Two instructions whose qualifying predicates are the two targets of one
+// compare (a compare with two targets, IA64PairForms) are mutually
+// exclusive: only one of them executes. They can write and read the same
+// register in one group. The old value that a predicated form reads (its
+// tied operand) is not a read in the hardware.
 //
 // The object streamer forms the bundles; this pass only inserts stop bits.
 //
@@ -68,9 +73,29 @@ private:
     MovToPFS,      // A move to ar.pfs.
   };
 
+  /// A register write that no stop separates yet from the next
+  /// instructions: the kind of its writer, and the qualifying predicate of
+  /// the writer (0 if it has none).
+  struct PendingWrite {
+    WriterKind Kind;
+    unsigned QP;
+  };
+
   // Ugly carried state, but pending writes can cross basic blocks. Taken
   // branches end instruction groups, so only fallthrough code matters.
-  DenseMap<unsigned, WriterKind> PendingRegWrites;
+  DenseMap<unsigned, PendingWrite> PendingRegWrites;
+
+  /// The writes of the current block since its last stop.
+  DenseMap<unsigned, PendingWrite> BlockWrites;
+
+  /// For each predicate that a compare with two targets wrote in this
+  /// block, the other target, until an instruction writes one of them.
+  DenseMap<unsigned, unsigned> Mutex;
+
+  /// Return the qualifying predicate of \p MI, or 0 if it has none.
+  static unsigned qualifyingPred(const MachineInstr &MI);
+  /// Record the predicate writes of \p MI in Mutex.
+  void updateMutex(const MachineInstr &MI);
 
   /// Return the writer kind of \p MI for its def \p Reg.
   WriterKind writerKind(const MachineInstr &MI, Register Reg) const;
@@ -128,8 +153,48 @@ bool IA64BundlingPass::isAllowedRAW(const MachineInstr &MI, Register Reg,
   llvm_unreachable("unknown writer kind");
 }
 
+unsigned IA64BundlingPass::qualifyingPred(const MachineInstr &MI) {
+  if (IA64::getPredFormByPred(MI.getOpcode()))
+    return MI.getOperand(MI.getNumExplicitOperands() - 1).getReg().id();
+  if (MI.getOpcode() == IA64::CMOV || MI.getOpcode() == IA64::CFMOV)
+    return MI.getOperand(3).getReg().id();
+  return 0;
+}
+
+void IA64BundlingPass::updateMutex(const MachineInstr &MI) {
+  for (const MachineOperand &MO : MI.defs()) {
+    if (!MO.isReg() || !IA64::PRRegClass.contains(MO.getReg()))
+      continue;
+    unsigned R = MO.getReg().id();
+    auto It = Mutex.find(R);
+    if (It != Mutex.end()) {
+      unsigned Other = It->second;
+      Mutex.erase(It);
+      Mutex.erase(Other);
+    }
+    // A pending write under the old value of R is not exclusive with
+    // anything that the new value predicates.
+    for (DenseMap<unsigned, PendingWrite> *Writes :
+         {&PendingRegWrites, &BlockWrites})
+      for (auto &[Reg, W] : *Writes)
+        if (W.QP == R)
+          W.QP = 0;
+  }
+  if (IA64::getPairFormByPair(MI.getOpcode())) {
+    unsigned A = MI.getOperand(0).getReg().id();
+    unsigned B = MI.getOperand(1).getReg().id();
+    if (A != B && A != IA64::p0 && B != IA64::p0) {
+      Mutex[A] = B;
+      Mutex[B] = A;
+    }
+  }
+}
+
 bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
   bool Changed = false;
+  // A relation of two predicates holds on every path into the block only
+  // if the block finds it again.
+  Mutex.clear();
 
   // The pending writes come from the block before, on the fall-through path.
   // If that block does not fall through into this one, no path brings them:
@@ -152,21 +217,30 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
       });
   bool StopInBlock = false;
   // The writes of this block since its last stop, and its alloc.
-  DenseMap<unsigned, WriterKind> BlockWrites;
+  BlockWrites.clear();
   bool BlockRSEWrite = false;
 
   // True if \p MI reads or writes a register in \p Writes (that is, not yet
   // separated from its writer by a stop), or is a call after an alloc.
   auto Conflicts = [&](const MachineInstr &MI,
-                       const DenseMap<unsigned, WriterKind> &Writes, bool RSE) {
+                       const DenseMap<unsigned, PendingWrite> &Writes,
+                       bool RSE) {
     if (RSE && MI.isCall())
       return true;
+    unsigned QP = qualifyingPred(MI);
     for (const MachineOperand &MO : MI.operands()) {
       if (!MO.isReg() || !MO.getReg())
         continue;
+      // The old value of a predicated form is not read.
+      if (QP && MO.isUse() && MO.isTied())
+        continue;
       auto It = Writes.find(MO.getReg());
-      if (It != Writes.end() &&
-          (MO.isDef() || !isAllowedRAW(MI, MO.getReg(), It->second)))
+      if (It == Writes.end())
+        continue;
+      // Only one of two mutually exclusive instructions executes.
+      if (QP && It->second.QP && Mutex.lookup(QP) == It->second.QP)
+        continue;
+      if (MO.isDef() || !isAllowedRAW(MI, MO.getReg(), It->second.Kind))
         return true;
     }
     return false;
@@ -218,12 +292,20 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
       ++StopBitsAdded;
     }
     // Accumulate this instruction's writes.
+    unsigned QP = qualifyingPred(MI);
     for (const MachineOperand &MO : MI.operands())
       if (MO.isReg() && MO.isDef() && MO.getReg()) {
-        WriterKind K = writerKind(MI, MO.getReg());
-        PendingRegWrites[MO.getReg()] = K;
-        BlockWrites[MO.getReg()] = K;
+        PendingWrite W = {writerKind(MI, MO.getReg()), QP};
+        // Two writes in one group: they are mutually exclusive. Keep the
+        // predicate only if both have it, so that a later write conflicts
+        // with one of them.
+        auto It = PendingRegWrites.find(MO.getReg());
+        if (It != PendingRegWrites.end() && It->second.QP != QP)
+          W.QP = 0;
+        PendingRegWrites[MO.getReg()] = W;
+        BlockWrites[MO.getReg()] = W;
       }
+    updateMutex(MI);
 
     // An alloc writes into the RSE and has to be separated from calls.
     if (MI.getOpcode() == IA64::ALLOC)

@@ -77,9 +77,15 @@ def u6imm : Operand<i8>;
 def s8imm : Operand<i8> {
   let PrintMethod = "printS8ImmOperand";
 }
+// A signed 8-bit immediate of a 64-bit operation (the A8 compares).
+def s8imm64 : Operand<i64> {
+  let PrintMethod = "printS8ImmOperand";
+}
 def s14imm  : Operand<i64> {
   let PrintMethod = "printS14ImmOperand";
 }
+// The increment of a post-increment load or store: -256 to 255.
+def s9imm  : Operand<i64>;
 def s22imm  : Operand<i64> {
   let PrintMethod = "printS22ImmOperand";
 }
@@ -300,6 +306,38 @@ def CMPLEU: AForm_DAG<0x03, 0x0b, (outs PR:$dst), (ins GR:$src1, GR:$src2),
 def CMPGEU: AForm_DAG<0x03, 0x0b, (outs PR:$dst), (ins GR:$src1, GR:$src2),
           "cmp.geu $dst, p0 = $src1, $src2",
           [(set PR:$dst, (setcc GR:$src1, GR:$src2, SETUGE))]>, isA;
+
+// Compares with an 8-bit immediate (A8): "cmp.rel p = imm8, r3" compares
+// imm8 (sign-extended) with r3. A8 has eq, lt and ltu; ne, ge and geu are
+// the same instructions with the two predicate targets swapped.
+foreach Rel = ["EQ", "NE", "LT", "GE", "LTU", "GEU"] in
+def CMP#Rel#I : AForm<0x03, 0x0b, (outs PR:$dst), (ins s8imm64:$imm, GR:$src),
+  "cmp."#!tolower(Rel)#" $dst, p0 = $imm, $src">, isA;
+
+// An immediate in -128..127, or one whose value minus 1 is in -128..127 (for
+// a < c as !(c - 1 < a)), and the value minus 1.
+def immS8 : ImmLeaf<i64, [{ return isInt<8>(Imm); }]>;
+def immS8Dec : ImmLeaf<i64, [{ return isInt<8>(Imm - 1); }]>;
+def immS8DecNZ : ImmLeaf<i64, [{ return Imm != 0 && isInt<8>(Imm - 1); }]>;
+def DecImm : SDNodeXForm<imm, [{
+  return CurDAG->getSignedTargetConstant(N->getSExtValue() - 1, SDLoc(N),
+                                         MVT::i64);
+}]>;
+
+// a rel c with a small constant c: the constant is the first operand of the
+// A8 form, so the relation turns around.
+def : Pat<(setcc GR:$a, immS8:$c, SETEQ), (CMPEQI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETNE), (CMPNEI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETGT), (CMPLTI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETLE), (CMPGEI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8Dec:$c, SETLT), (CMPGEI (DecImm imm:$c), GR:$a)>;
+def : Pat<(setcc GR:$a, immS8Dec:$c, SETGE), (CMPLTI (DecImm imm:$c), GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETUGT), (CMPLTUI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETULE), (CMPGEUI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8DecNZ:$c, SETULT),
+          (CMPGEUI (DecImm imm:$c), GR:$a)>;
+def : Pat<(setcc GR:$a, immS8DecNZ:$c, SETUGE),
+          (CMPLTUI (DecImm imm:$c), GR:$a)>;
 
 // FP compares. Each sets a predicate from an IA-64 fcmp relation. The ordered
 // relations (eq/lt/le/gt/ge) are false when an operand is NaN; the negated
@@ -626,6 +664,79 @@ let canFoldAsLoad = 1, mayLoad = 1 in {
     "ldfe $dst = [$srcPtr]">, isM;
 }
 
+// Post-increment loads and stores: "ld8 r1 = [r3], imm9" loads from r3 and
+// then adds imm9 to r3; "st8 [r3] = r2, imm9" stores and adds. The new
+// address is a second result, tied to the address input. The selector makes
+// them from the POST_INC indexed loads and stores of the DAG combiner.
+let mayLoad = 1, Constraints = "$base = $base_wb" in {
+  foreach Sz = ["1", "2", "4", "8"] in
+  def LD#Sz#_POST : AForm<0x03, 0x0b, (outs GR:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ld"#Sz#" $dst = [$base], $inc">, isM;
+  def LDF4_POST : AForm<0x03, 0x0b, (outs FP:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ldfs $dst = [$base], $inc">, isM;
+  def LDF8_POST : AForm<0x03, 0x0b, (outs FP:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ldfd $dst = [$base], $inc">, isM;
+}
+let mayStore = 1, Constraints = "$base = $base_wb" in {
+  foreach Sz = ["1", "2", "4", "8"] in
+  def ST#Sz#_POST : AForm<0x03, 0x0b, (outs GR:$base_wb),
+    (ins GR:$base, GR:$value, s9imm:$inc),
+    "st"#Sz#" [$base] = $value, $inc">, isM;
+  def STF4_POST : AForm<0x03, 0x0b, (outs GR:$base_wb),
+    (ins GR:$base, FP:$value, s9imm:$inc), "stfs [$base] = $value, $inc">, isM;
+  def STF8_POST : AForm<0x03, 0x0b, (outs GR:$base_wb),
+    (ins GR:$base, FP:$value, s9imm:$inc), "stfd [$base] = $value, $inc">, isM;
+}
+
+// Data prefetch: "lfetch[.excl][.hint] [r3]". lfetch does not fault, and it
+// writes no register. The hint is the cache level that the line goes to:
+// none (all levels), .nt1 (not L1), .nt2 (not L1 or L2), .nta (not
+// temporal in any level). .excl gets the line for a write. The selector
+// makes them from llvm.prefetch (IA64DAGToDAGISel::selectPrefetch): the
+// locality 3, 2, 1, 0 is no hint, .nt1, .nt2, .nta.
+let hasSideEffects = 1, mayLoad = 1 in
+foreach Excl = ["", "_EXCL"] in
+foreach Hint = ["", "_NT1", "_NT2", "_NTA"] in
+def LFETCH#Excl#Hint : AForm<0x03, 0x0b, (outs), (ins GR:$addr),
+  "lfetch"#!tolower(!subst("_", ".", Excl#Hint))#" [$addr]">, isM;
+
+// Data speculation (advanced loads). IA64Speculate moves a load above the
+// stores that can change its memory: "ld.a" loads early and writes an ALAT
+// entry for its target register; a store to the same address removes the
+// entry. "ld.c.clr" stays where the load was. If the ALAT entry is still there,
+// it keeps the register value and costs nothing; else it loads again. The
+// check has the target of the advanced load as a tied input, so the register
+// allocator gives both the same register. IA64Speculate checks this after
+// register allocation and makes the check a plain load if not.
+let mayLoad = 1 in {
+  def LD1_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld1.a $dst = [$srcPtr]">, isM;
+  def LD2_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld2.a $dst = [$srcPtr]">, isM;
+  def LD4_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld4.a $dst = [$srcPtr]">, isM;
+  def LD8_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld8.a $dst = [$srcPtr]">, isM;
+  def LDF4_A : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfs.a $dst = [$srcPtr]">, isM;
+  def LDF8_A : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfd.a $dst = [$srcPtr]">, isM;
+  let Constraints = "$dst = $prev" in {
+    def LD1_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld1.c.clr $dst = [$srcPtr]">, isM;
+    def LD2_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld2.c.clr $dst = [$srcPtr]">, isM;
+    def LD4_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld4.c.clr $dst = [$srcPtr]">, isM;
+    def LD8_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld8.c.clr $dst = [$srcPtr]">, isM;
+    def LDF4_C : AForm<0x03, 0x0b, (outs FP:$dst), (ins FP:$prev, GR:$srcPtr),
+      "ldfs.c.clr $dst = [$srcPtr]">, isM;
+    def LDF8_C : AForm<0x03, 0x0b, (outs FP:$dst), (ins FP:$prev, GR:$srcPtr),
+      "ldfd.c.clr $dst = [$srcPtr]">, isM;
+  }
+}
+
 def POPCNT : AForm_DAG<0x03, 0x0b, (outs GR:$dst), (ins GR:$src),
   "popcnt $dst = $src", [(set GR:$dst, (ctpop GR:$src))]>, isI;
 
@@ -906,9 +1017,19 @@ let isTerminator = 1, isBranch = 1 in {
   let Uses = [AR_LC], Defs = [AR_LC] in {
   def BR_CLOOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.cloop.sptk $dst">, isB;
+  // br.cexit is taken only when the count is zero, so it has the hint
+  // "predicted not taken".
   def BR_CEXIT : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
-    "br.cexit.sptk $dst">, isB;
+    "br.cexit.spnt $dst">, isB;
   }
+  // BRCOND_NOTCALL with the other branch hints: static not taken, dynamic
+  // taken, dynamic not taken. IA64BranchHints puts them in place of
+  // BRCOND_NOTCALL (static taken) from the branch probabilities, after all
+  // other passes that examine branches.
+  let isCodeGenOnly = 1 in
+  foreach Hint = ["SPNT", "DPTK", "DPNT"] in
+  def BRCOND_NOTCALL_#Hint : RawForm<0x03, 0xb0, (outs),
+    (ins PR:$qp, i64imm:$dst), "($qp) br.cond."#!tolower(Hint)#" $dst">, isB;
   let isBarrier = 1 in
   def BRL_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "(p0) brl.cond.sptk $dst">, isB;
@@ -981,3 +1102,141 @@ def BUNDLE128 : PseudoInstIA64<(outs), (ins variable_ops), "">;
 // are the unit (IA64::UnitKind), the slot, the L slot of an L+X instruction,
 // a branch flag, and then a (kind, expression) pair for each fixup.
 def RAWSLOT : PseudoInstIA64<(outs), (ins variable_ops), "">;
+
+//===----------------------------------------------------------------------===//
+// Predicated forms
+//===----------------------------------------------------------------------===//
+//
+// Each instruction in the lists below gets a predicated form, NAME_P. It has
+// the operands of NAME and a qualifying predicate as its last operand. A form
+// that writes a register also reads the old value of its first result ($old,
+// the first operand after the results, tied to the result): when the
+// predicate is false, the register keeps that value. A result that NAME
+// ties to an input already (the new address of a post-increment access)
+// keeps the input. If-conversion (IA64InstrInfo::PredicateInstruction) makes these
+// forms. The table IA64PredForms connects each form to its base instruction.
+// The code emitter encodes the base instruction and puts the predicate in
+// bits 0-5.
+
+class IA64PredForm<Instruction base, Instruction pred, int oldIdx> {
+  Instruction Base = base;
+  Instruction Pred = pred;
+  // The operand index of $old, or 0 if the form has none.
+  bits<4> OldIdx = oldIdx;
+}
+
+def IA64PredForms : GenericTable {
+  let FilterClass = "IA64PredForm";
+  let Fields = ["Base", "Pred", "OldIdx"];
+  let PrimaryKey = ["Base"];
+  let PrimaryKeyName = "getPredFormByBase";
+}
+
+def getPredFormByPred : SearchIndex {
+  let Table = IA64PredForms;
+  let Key = ["Pred"];
+}
+
+/// Make NAME_P from instruction Name. Kind is 0 for an instruction that does
+/// not access memory, 1 for a load and 2 for a store.
+multiclass PredForm<string Name, int Kind> {
+  defvar B = !cast<Instruction>(Name);
+  defvar NumDefs = !size(B.OutOperandList);
+  defvar Dst = !if(NumDefs, "$" # !getdagname(B.OutOperandList, 0), "");
+  defvar HasOld = !and(!ne(NumDefs, 0), !eq(!find(B.Constraints, Dst), -1));
+  def _P : InstIA64<0, B.OutOperandList,
+      !con(!if(HasOld,
+               !dag(ins, [!getdagarg<DAGOperand>(B.OutOperandList, 0)],
+                    ["old"]),
+               (ins)),
+           B.InOperandList, (ins PR:$qp)),
+      "($qp) " # B.AsmString> {
+    let Constraints = !if(HasOld,
+        !if(!empty(B.Constraints), "", B.Constraints # ", ") # Dst #
+            " = $old",
+        B.Constraints);
+    let hasSideEffects = 0;
+    let mayLoad = !eq(Kind, 1);
+    let mayStore = !eq(Kind, 2);
+    let Uses = B.Uses;
+    let Defs = B.Defs;
+    let isCodeGenOnly = 1;
+  }
+  def : IA64PredForm<B, !cast<Instruction>(NAME # "_P"),
+                     !if(HasOld, NumDefs, 0)>;
+}
+
+foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
+             "AND", "ANDCM", "OR", "XOR", "SUB", "SUB1", "SUBIMM8",
+             "SHL", "SHLI", "SHRS", "SHRSI", "SHRU", "SHRUI", "SHLADD",
+             "DEPZ", "EXTRU", "SXT1", "SXT2", "SXT4", "ZXT1", "ZXT2", "ZXT4",
+             "MOV", "MOVL", "MOVLIMM64", "MOVL_GA", "MOVSIMM14", "MOVSIMM22",
+             "MIX1L", "MIX1R", "MIX2L", "MIX2R", "MIX4L", "MIX4R", "POPCNT",
+             "GETFD", "GETFSIG", "GETFSIGD", "SETFD", "SETFSIG", "SETFSIGD",
+             "CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
+             "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
+             "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
+             "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
+             "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
+             "FCMPUNORD",
+             "FADD", "FADDD", "FADDS", "FSUB", "FSUBD", "FSUBS",
+             "FMPY", "FMPYD", "FMPYS", "FMA", "FMAD", "FMAS",
+             "FMS", "FMSD", "FMSS", "FNMA", "FNMAD", "FNMAS",
+             "FNEG", "FABS", "FNEGABS", "FMOV", "FNORMD", "FNORMS",
+             "FCVTFX", "FCVTFXTRUNC", "FCVTFXTRUNCS1", "FCVTFXU",
+             "FCVTFXUTRUNC", "FCVTFXUTRUNCS1", "FCVTXF", "FCVTXUF",
+             "FCVTXUFS1", "XMAHD", "XMAHUD", "XMAL", "XMALD"] in
+  defm I : PredForm<I, 0>;
+foreach I = ["LD1", "LD2", "LD4", "LD8", "LDF4", "LDF8", "LDFE",
+             "LD1_POST", "LD2_POST", "LD4_POST", "LD8_POST", "LDF4_POST",
+             "LDF8_POST"] in
+  defm I : PredForm<I, 1>;
+foreach I = ["ST1", "ST2", "ST4", "ST8", "STF4", "STF8", "STFE",
+             "ST1_POST", "ST2_POST", "ST4_POST", "ST8_POST", "STF4_POST",
+             "STF8_POST"] in
+  defm I : PredForm<I, 2>;
+
+// Compares with two targets: "cmp.lt p6, p7 = r8, r9" writes the relation
+// to p6 and its complement to p7. If-conversion (getComplementPred) makes
+// these forms for the "else" block. The two targets are mutually exclusive,
+// so the stop pass lets instructions that they predicate write the same
+// register in one instruction group. The table IA64PairForms connects each
+// form to its one-target compare. The code emitter puts the second target
+// in the predicate field that the one-target compare does not use.
+
+class IA64PairForm<Instruction base, Instruction pair> {
+  Instruction Base = base;
+  Instruction Pair = pair;
+}
+
+def IA64PairForms : GenericTable {
+  let FilterClass = "IA64PairForm";
+  let Fields = ["Base", "Pair"];
+  let PrimaryKey = ["Base"];
+  let PrimaryKeyName = "getPairFormByBase";
+}
+
+def getPairFormByPair : SearchIndex {
+  let Table = IA64PairForms;
+  let Key = ["Pair"];
+}
+
+/// Make NAME_PAIR from the one-target compare Name.
+multiclass PairForm<string Name> {
+  defvar B = !cast<Instruction>(Name);
+  def _PAIR : InstIA64<0, (outs PR:$dst, PR:$dst2), B.InOperandList,
+                       !subst(", p0 =", ", $dst2 =", B.AsmString)> {
+    let hasSideEffects = 0;
+    let Uses = B.Uses;
+    let isCodeGenOnly = 1;
+  }
+  def : IA64PairForm<B, !cast<Instruction>(NAME # "_PAIR")>;
+}
+
+foreach I = ["CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
+             "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
+             "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
+             "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
+             "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
+             "FCMPUNORD"] in
+  defm I : PairForm<I>;
