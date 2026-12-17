@@ -120,9 +120,12 @@ def : InstRW<[WriteIA64MM], (instregex
   "^(PADD|PSUB|PAVG|PCMP[124]|PMIN|PMAX|PMPY|PSAD|PSHL|PSHR|MUX)")>;
 def : InstRW<[WriteIA64MovL], (instregex "^MOVL")>;
 def : InstRW<[WriteIA64Load], (instregex "^LD[1248](_A|_SA|_P)?$")>;
-def : InstRW<[WriteIA64FLoad], (instregex "^LDF(4|8|E|_FILL)(_A|_SA|_P)?$")>;
+def : InstRW<[WriteIA64FLoad],
+             (instregex "^LDF(4|8|E|_FILL)(_A|_SA|_P)?$", "^LDF8I$")>;
 def : InstRW<[WriteIA64LdC], (instregex "^LDF?[1248]_C$")>;
-def : InstRW<[WriteIA64Store], (instregex "^ST[1248](_P)?$", "^STF(4|8|E|_SPILL)(_P)?$")>;
+def : InstRW<[WriteIA64Store], (instregex "^ST[1248](_P)?$",
+                                          "^STF(4|8|E|_SPILL)(_P)?$",
+                                          "^STF8I$")>;
 // Post-increment forms: the new address is ready after one cycle.
 def : InstRW<[WriteIA64Load, WriteIA64ALU], (instregex "^LD[1248]_POST(_P)?$")>;
 def : InstRW<[WriteIA64FLoad, WriteIA64ALU], (instregex "^LDF[48]_POST(_P)?$")>;
@@ -132,9 +135,11 @@ def : InstRW<[WriteIA64Store], (instregex "^LFETCH")>;
 def : InstRW<[WriteIA64GetF], (instregex "^GETF")>;
 def : InstRW<[WriteIA64SetF], (instregex "^SETF")>;
 def : InstRW<[WriteIA64FMA], (instregex
-  "^T?C?F(N?MA|N?MS|ADD|SUB|MPY|NORM|CVT|RCPA)", "^XMA")>;
+  "^T?C?F(N?MA|N?MS|ADD|SUB|MPY|NORM|CVT|RCPA)", "^XMA",
+  "^FP(N?MA|MS|MPY)$", "^FPCVT")>;
 def : InstRW<[WriteIA64FMisc], (instregex
-  "^[PC]?FMOV(_P)?$", "^FABS(_P)?$", "^FNEG", "^FCMP")>;
+  "^[PC]?FMOV(_P)?$", "^FABS(_P)?$", "^FNEG", "^FCMP",
+  "^FP(ABS|NEG|MAX|MIN|MERGE|ACK|CMP)", "^FSWAP$")>;
 def : InstRW<[WriteIA64AR], (instregex
   "^MOV_TO_(AR|BR)", "^MOV_FROM_AR", "^ALLOC$", "^MF$")>;
 def : InstRW<[WriteIA64PR], (instregex

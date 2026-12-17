@@ -19,8 +19,9 @@ def CC_IA64 : CallingConv<[
   // §8.6). r8 is scratch, so it does not consume out0.
   CCIfSRet<CCIfType<[i64], CCAssignToReg<[r8]>>>,
 
-  // A 64-bit vector (v8i8, v4i16, v2i32) goes in a general register like
-  // an 8-byte integer.
+  // A 64-bit integer vector (v8i8, v4i16, v2i32) goes in a general register
+  // like an 8-byte integer. A v2f32 (paired single) is an FP value, as in gcc
+  // (V2SFmode): it goes in one FP register, in its paired form.
   CCIfType<[v8i8, v4i16, v2i32], CCBitConvertToType<i64>>,
 
   // Integer types smaller than a register are passed as i64.
@@ -38,7 +39,7 @@ def CC_IA64 : CallingConv<[
   // a variadic arg arrives in the GR slot in memory format (psABI 8.5.4).
   // CCAssignToRegWithShadow cannot express the "reserve the slot, not the
   // FP-indexed GR" rule, so use a custom hook.
-  CCIfType<[f64, f32], CCCustom<"CC_IA64_FP">>,
+  CCIfType<[f64, f32, v2f32], CCCustom<"CC_IA64_FP">>,
 
   // Everything beyond the eight register slots is passed in 8-byte stack slots.
   CCIfType<[i64], CCAssignToStack<8, 8>>
@@ -56,8 +57,9 @@ def CC_IA64_Call : CallingConv<[
   // incoming side in CC_IA64.
   CCIfSRet<CCIfType<[i64], CCAssignToReg<[r8]>>>,
 
-  // A 64-bit vector (v8i8, v4i16, v2i32) goes in a general register like
-  // an 8-byte integer.
+  // A 64-bit integer vector (v8i8, v4i16, v2i32) goes in a general register
+  // like an 8-byte integer. A v2f32 (paired single) is an FP value, as in gcc
+  // (V2SFmode): it goes in one FP register, in its paired form.
   CCIfType<[v8i8, v4i16, v2i32], CCBitConvertToType<i64>>,
 
   CCIfType<[i1, i8, i16, i32], CCPromoteToType<i64>>,
@@ -76,7 +78,7 @@ def CC_IA64_Call : CallingConv<[
   // ('...' match) goes in the output GR slot in memory format (prototyped-
   // variadic psABI 8.5.4) - LowerCall bit-casts it to its i64 pattern. The hook
   // reserves the slot positionally, which CCAssignToRegWithShadow cannot do.
-  CCIfType<[f64], CCCustom<"CC_IA64_Call_FP">>,
+  CCIfType<[f64, v2f32], CCCustom<"CC_IA64_Call_FP">>,
 
   CCIfType<[i64], CCAssignToStack<8, 8>>
 ]>;
@@ -85,8 +87,9 @@ def CC_IA64_Call : CallingConv<[
 // IA-64 C return-value convention.
 //===----------------------------------------------------------------------===//
 def RetCC_IA64 : CallingConv<[
-  // A 64-bit vector (v8i8, v4i16, v2i32) goes in a general register like
-  // an 8-byte integer.
+  // A 64-bit integer vector (v8i8, v4i16, v2i32) goes in a general register
+  // like an 8-byte integer. A v2f32 (paired single) is an FP value, as in gcc
+  // (V2SFmode): it goes in one FP register, in its paired form.
   CCIfType<[v8i8, v4i16, v2i32], CCBitConvertToType<i64>>,
 
   // FIXME: Extend 8 and 16-bit values to 32 bits, per psABI Section 8.6.
@@ -101,6 +104,7 @@ def RetCC_IA64 : CallingConv<[
 
   // Floating-point and homogeneous FP aggregates return in F8-F15 (a coerced
   // [N x double]/[N x float] supplies one value per register).
-  CCIfType<[f64, f32], CCAssignToReg<[F8, F9, F10, F11, F12, F13, F14, F15]>>,
+  CCIfType<[f64, f32, v2f32],
+           CCAssignToReg<[F8, F9, F10, F11, F12, F13, F14, F15]>>,
   CCIfType<[f80], CCAssignToReg<[F8, F9, F10, F11, F12, F13, F14, F15]>>
 ]>;

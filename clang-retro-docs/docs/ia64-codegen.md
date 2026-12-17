@@ -379,6 +379,33 @@ instructions.
 - A vector load or store needs 8-byte alignment. A misaligned vector
   access is done one element at a time.
 
+### Paired singles
+
+The type `v2f32` is legal in the FP registers (register class `FPV`). The
+significand holds element 0 in bits 31-0 and element 1 in bits 63-32.
+
+| Operation | Instructions |
+| --- | --- |
+| Add, subtract | `fpma`, `fpms` with the pair (1.0, 1.0) as multiplier |
+| Multiply | `fpmpy` |
+| Fused multiply-add | `fpma`, `fpms`, `fpnma` |
+| Negate, absolute value, copy sign | `fpneg`, `fpabs`, `fpnegabs`, `fpmerge.s` |
+| Compare | `fpcmp.eq`, `.lt`, `.le`, `.unord`, `.neq`, `.nlt`, `.nle`, `.ord` |
+| Minimum, maximum | `fpmin`, `fpmax` (`a < b ? a : b` and `a > b ? a : b`) |
+| Build, splat | `fpack`, or `setf.sig` for a constant |
+| Element extract, insert | `getf.sig`, `setf.s`, `getf.s` |
+| Convert to integer | `fpcvt.fx.trunc`, `fpcvt.fxu.trunc` |
+| Load, store | `ldf8`, `stf8` |
+
+- A `v2f32` argument or return value goes in an FP register (F8-F15), as
+  in gcc (`V2SFmode`). A variadic `v2f32` goes in a general register.
+- A compare gives a mask in an FP register. `getf.sig` moves it to a
+  general register as a `v2i32`.
+- Divide, square root and conversion from integers are done one element
+  at a time.
+
+### Vectorizers
+
 The loop vectorizer and the SLP vectorizer do not make these vectors. They
 cannot make sure that an access is aligned to 8 bytes, and a misaligned
 vector loop is slower than the scalar loop. Use vector extensions

@@ -106,7 +106,7 @@ void IA64InstrInfo::storeRegToStackSlot(
   if (MI != MBB.end())
     DL = MI->getDebugLoc();
 
-  if (RC == &IA64::FPRegClass) {
+  if (IA64::FPRegClass.hasSubClassEq(RC) || RC == &IA64::FPVRegClass) {
     BuildMI(MBB, MI, DL, get(IA64::STF_SPILL))
         .addFrameIndex(FrameIdx)
         .addReg(SrcReg, getKillRegState(isKill));
@@ -145,7 +145,7 @@ void IA64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   if (MI != MBB.end())
     DL = MI->getDebugLoc();
 
-  if (RC == &IA64::FPRegClass) {
+  if (IA64::FPRegClass.hasSubClassEq(RC) || RC == &IA64::FPVRegClass) {
     BuildMI(MBB, MI, DL, get(IA64::LDF_FILL), DestReg).addFrameIndex(FrameIdx);
   } else if (IA64::GRRegClass.hasSubClassEq(RC) || RC == &IA64::GRVRegClass) {
     // GR or a GR sub-class (e.g. GR03): reload with a plain 8-byte load.

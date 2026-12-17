@@ -447,6 +447,12 @@ def FP : RegisterClass<"IA64", [f64, f32, f80], 128,
   let Size = 128;
 }
 
+// The FP registers as paired singles (v2f32): two singles in the
+// significand, for the parallel FP instructions (fpma and others).
+def FPV : RegisterClass<"IA64", [v2f32], 128, (add FP)> {
+  let Size = 128;
+}
+
 // An alternate view of the same physical FP registers whose sole value type is
 // f80 ('long double'). This mirrors x86's RFP80 (a single-type class layered
 // over the x87 stack registers).
