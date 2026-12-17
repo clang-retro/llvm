@@ -75,7 +75,7 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build ccache clang lld \
             gcc-sh4-linux-gnu libc6-dev-sh4-cross qemu-user \
-            gcc-sh-elf libnewlib-sh-elf-dev binutils-sh-elf
+            gcc-sh-elf libnewlib-sh-elf-dev binutils-sh-elf libreadline-dev
           pip install --user 'cmake>=3.31'
       - uses: actions/cache@v6
         with:
@@ -84,6 +84,7 @@ jobs:
           restore-keys: ccache-superh-
       # The GNU SuperH simulator (sh-elf-run) runs the SH-2A programs. qemu
       # does not have the SH-2A. The simulator is built from the GDB source.
+      # The simulator needs the readline library (libreadline-dev).
       - uses: actions/cache@v6
         id: sim-cache
         with:
@@ -99,7 +100,7 @@ jobs:
           ../gdb-18.1/configure --target=sh-elf --prefix="$HOME/sh-sim" \
             --disable-gdb --disable-gdbserver --disable-binutils --disable-ld \
             --disable-gas --disable-gprof --disable-nls --disable-werror \
-            --disable-readline --disable-libdecnumber --disable-sim-hardware
+            --disable-libdecnumber --disable-sim-hardware
           make -j"$(nproc)" all-sim
           make install-sim
       - name: Configure
