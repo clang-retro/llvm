@@ -65,7 +65,7 @@ define void @va_fpu(i32 %n, ...) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI0_0:
-; CHECK-NEXT:    .long consume
+; CHECK-NEXT:    .long _consume
 ;
 ; SH3-LABEL: va_fpu:
 ; SH3:       ! %bb.0:
@@ -88,7 +88,7 @@ define void @va_fpu(i32 %n, ...) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI0_0:
-; SH3-NEXT:    .long consume
+; SH3-NEXT:    .long _consume
   %ap = alloca %va
   call void @llvm.va_start.p0(ptr %ap)
   call void @consume(ptr %ap)
@@ -118,9 +118,9 @@ define void @call_varargs(i32 %a, double %d) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI1_0:
-; CHECK-NEXT:    .long fmt
+; CHECK-NEXT:    .long _fmt
 ; CHECK-NEXT:  .LCPI1_1:
-; CHECK-NEXT:    .long printf
+; CHECK-NEXT:    .long _printf
 ;
 ; SH3-LABEL: call_varargs:
 ; SH3:       ! %bb.0:
@@ -138,9 +138,9 @@ define void @call_varargs(i32 %a, double %d) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI1_0:
-; SH3-NEXT:    .long fmt
+; SH3-NEXT:    .long _fmt
 ; SH3-NEXT:  .LCPI1_1:
-; SH3-NEXT:    .long printf
+; SH3-NEXT:    .long _printf
   %r = call i32 (ptr, ...) @printf(ptr @fmt, i32 %a, double %d)
   ret void
 }

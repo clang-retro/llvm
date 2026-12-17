@@ -128,7 +128,10 @@ private:
     MM_WinCOFFX86,
     MM_GOFF,
     MM_Mips,
-    MM_XCOFF
+    MM_XCOFF,
+    /// ELF with a "_" prefix on C names (GCC USER_LABEL_PREFIX "_"), as on
+    /// the bare-metal SuperH targets.
+    MM_ELFUnderscore
   };
   ManglingModeT ManglingMode = MM_None;
 
@@ -302,6 +305,7 @@ public:
       return '\0';
     case MM_MachO:
     case MM_WinCOFFX86:
+    case MM_ELFUnderscore:
       return '_';
     }
     llvm_unreachable("invalid mangling mode");
@@ -313,6 +317,7 @@ public:
       return "";
     case MM_ELF:
     case MM_WinCOFF:
+    case MM_ELFUnderscore:
       return ".L";
     case MM_GOFF:
       return "L#";

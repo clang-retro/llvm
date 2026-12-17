@@ -53,7 +53,7 @@ TEST(DataLayoutTest, ParseEndianness) {
 }
 
 TEST(DataLayoutTest, ParseMangling) {
-  for (StringRef Str : {"m:a", "m:e", "m:l", "m:m", "m:o", "m:w", "m:x"})
+  for (StringRef Str : {"m:a", "m:e", "m:l", "m:m", "m:o", "m:w", "m:x", "m:_"})
     EXPECT_THAT_EXPECTED(DataLayout::parse(Str), Succeeded());
 
   for (StringRef Str : {"m", "ms:m", "m:"})
@@ -65,6 +65,15 @@ TEST(DataLayoutTest, ParseMangling) {
   for (StringRef Str : {"m:ms", "m:E", "m:0"})
     EXPECT_THAT_EXPECTED(DataLayout::parse(Str),
                          FailedWithMessage("unknown mangling mode"));
+}
+
+/// Checks that "m:_" gives ELF names with a "_" prefix on C names and the
+/// ".L" prefix on internal names, as GCC does for the SuperH ELF targets.
+TEST(DataLayoutTest, ELFUnderscoreMangling) {
+  DataLayout DL = cantFail(DataLayout::parse("m:_"));
+  EXPECT_EQ(DL.getGlobalPrefix(), '_');
+  EXPECT_EQ(DL.getInternalSymbolPrefix(), ".L");
+  EXPECT_EQ(DL.getLinkerPrivateGlobalPrefix(), "");
 }
 
 TEST(DataLayoutTest, ParseStackNaturalAlign) {

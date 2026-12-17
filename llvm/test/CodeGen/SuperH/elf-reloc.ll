@@ -8,8 +8,8 @@
 ; CHECK: Format: elf32-sh-linux
 ; CHECK: Machine: EM_SH (0x2A)
 ; CHECK: Relocations [
-; CHECK-DAG: R_SH_DIR32 ext 0x0
-; CHECK-DAG: R_SH_DIR32 g 0x0
+; CHECK-DAG: R_SH_DIR32 _ext 0x0
+; CHECK-DAG: R_SH_DIR32 _g 0x0
 ; BE: Format: elf32-shbig-linux
 ; BE: Machine: EM_SH (0x2A)
 ; BE: R_SH_DIR32

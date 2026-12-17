@@ -5,9 +5,9 @@
 ; quick_exit.)
 
 ; CHECK-LABEL: quick_exit:
-; CHECK-DAG:   .long quick_exits-4
-; CHECK-DAG:   .long quick_exits-8
-; CHECK-DAG:   .long quick_exits-12
+; CHECK-DAG:   .long _quick_exits-4
+; CHECK-DAG:   .long _quick_exits-8
+; CHECK-DAG:   .long _quick_exits-12
 
 %struct.lock = type { i8 }
 %struct.quick_exit = type { ptr, ptr, i32 }

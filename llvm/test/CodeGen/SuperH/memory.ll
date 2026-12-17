@@ -101,7 +101,7 @@ define i32 @global() {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI8_0:
-; CHECK-NEXT:    .long g
+; CHECK-NEXT:    .long _g
   %v = load i32, ptr @g
   ret i32 %v
 }
@@ -115,7 +115,7 @@ define void @global_store(i32 %v) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI9_0:
-; CHECK-NEXT:    .long arr
+; CHECK-NEXT:    .long _arr
   %q = getelementptr [100 x i32], ptr @arr, i32 0, i32 10
   store i32 %v, ptr %q
   ret void
@@ -154,7 +154,7 @@ define void @memcpy_call(ptr %d, ptr %s, i32 %n) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI11_0:
-; CHECK-NEXT:    .long memcpy
+; CHECK-NEXT:    .long _memcpy
   call void @llvm.memcpy.p0.p0.i32(ptr %d, ptr %s, i32 %n, i1 false)
   ret void
 }
