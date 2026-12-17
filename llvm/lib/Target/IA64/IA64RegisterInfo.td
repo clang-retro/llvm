@@ -419,6 +419,11 @@ def GR : RegisterClass<"IA64", [i64], 64,
         // reserved registers
         r0, r1, r2, r5, r12, r13, r22, rp)>;
 
+// The general registers as 64-bit vectors, for the integer multimedia
+// instructions (padd1, pcmp2, pshl4 and others): eight bytes, four
+// halfwords or two words in one register.
+def GRV : RegisterClass<"IA64", [v8i8, v4i16, v2i32], 64, (add GR)>;
+
 // Restricted class of registers representable in 3 bits.
 // Used as adddend for ADDL instruction (22-bit immediate add).
 def GR03 : RegisterClass<"IA64", [i64], 64, (add r3, r2, r0, r1)>;

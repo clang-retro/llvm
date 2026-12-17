@@ -25,6 +25,20 @@ def SDT_IA64PClr : SDTypeProfile<1, 2, [SDTCisVT<0, i1>, SDTCisVT<1, i1>,
                                         SDTCisVT<2, i1>]>;
 def ia64_pclr : SDNode<"IA64ISD::PCLR", SDT_IA64PClr>;
 
+// VSHL, VSRL, VSRA v, n - shift each element of the vector v by the scalar
+// n. SPLAT v - put the low element of the scalar v in each element.
+def SDT_IA64VShift : SDTypeProfile<1, 2, [SDTCisVec<0>, SDTCisSameAs<0, 1>,
+                                          SDTCisVT<2, i64>]>;
+def ia64_vshl : SDNode<"IA64ISD::VSHL", SDT_IA64VShift>;
+def ia64_vsrl : SDNode<"IA64ISD::VSRL", SDT_IA64VShift>;
+def ia64_vsra : SDNode<"IA64ISD::VSRA", SDT_IA64VShift>;
+// PCMPEQ, PCMPGT a, b - the masks of a == b and a > b (signed) in each
+// element. The lowering of vector setcc makes them.
+def ia64_pcmpeq : SDNode<"IA64ISD::PCMPEQ", SDTIntBinOp>;
+def ia64_pcmpgt : SDNode<"IA64ISD::PCMPGT", SDTIntBinOp>;
+def ia64_splat : SDNode<"IA64ISD::SPLAT",
+                        SDTypeProfile<1, 1, [SDTCisVec<0>, SDTCisVT<1, i64>]>>;
+
 // RET_FLAG - return with a flag (glue) operand. LowerReturn emits this after
 // copying the return values into place; it selects to the RET (br.ret)
 // instruction below. SDNPVariadic is required so the instruction selector
@@ -1361,3 +1375,98 @@ foreach I = ["CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
              "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
              "FCMPUNORD"] in
   defm I : PairForm<I>;
+
+//===----------------------------------------------------------------------===//
+// Integer multimedia (SIMD) instructions. Each operates on the eight bytes,
+// four halfwords or two words of a general register (class GRV). The
+// selector uses them for the 64-bit vector types v8i8, v4i16 and v2i32.
+//===----------------------------------------------------------------------===//
+
+/// A multimedia instruction "Asm r1 = r2, r3" with the pattern of the
+/// operation Op on the vector type VT.
+class MMOp<string asm, ValueType vt, SDPatternOperator op>
+    : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GRV:$src1, GRV:$src2),
+                asm # " $dst = $src1, $src2",
+                [(set GRV:$dst, (vt (op (vt GRV:$src1), (vt GRV:$src2))))]>;
+
+// A unit: parallel add, subtract, average and compare.
+def PADD1 : MMOp<"padd1", v8i8, add>, isA;
+def PADD2 : MMOp<"padd2", v4i16, add>, isA;
+def PADD4 : MMOp<"padd4", v2i32, add>, isA;
+def PADD1_SSS : MMOp<"padd1.sss", v8i8, saddsat>, isA;
+def PADD1_UUU : MMOp<"padd1.uuu", v8i8, uaddsat>, isA;
+def PADD2_SSS : MMOp<"padd2.sss", v4i16, saddsat>, isA;
+def PADD2_UUU : MMOp<"padd2.uuu", v4i16, uaddsat>, isA;
+def PSUB1 : MMOp<"psub1", v8i8, sub>, isA;
+def PSUB2 : MMOp<"psub2", v4i16, sub>, isA;
+def PSUB4 : MMOp<"psub4", v2i32, sub>, isA;
+def PSUB1_SSS : MMOp<"psub1.sss", v8i8, ssubsat>, isA;
+def PSUB1_UUU : MMOp<"psub1.uuu", v8i8, usubsat>, isA;
+def PSUB2_SSS : MMOp<"psub2.sss", v4i16, ssubsat>, isA;
+def PSUB2_UUU : MMOp<"psub2.uuu", v4i16, usubsat>, isA;
+def PAVG1 : MMOp<"pavg1", v8i8, avgceilu>, isA;
+def PAVG2 : MMOp<"pavg2", v4i16, avgceilu>, isA;
+foreach I = [0, 1, 2] in {
+  defvar Sz = !cast<string>(!shl(1, I));
+  defvar VT = !cast<ValueType>(!cond(!eq(I, 0): "v8i8", !eq(I, 1): "v4i16",
+                                     true: "v2i32"));
+  def PCMP#Sz#EQ : MMOp<"pcmp"#Sz#".eq", VT, ia64_pcmpeq>, isA;
+  def PCMP#Sz#GT : MMOp<"pcmp"#Sz#".gt", VT, ia64_pcmpgt>, isA;
+}
+
+// I unit: minimum, maximum and multiply.
+def PMIN1U : MMOp<"pmin1.u", v8i8, umin>, isI;
+def PMAX1U : MMOp<"pmax1.u", v8i8, umax>, isI;
+def PMIN2 : MMOp<"pmin2", v4i16, smin>, isI;
+def PMAX2 : MMOp<"pmax2", v4i16, smax>, isI;
+// The low 16 bits of each product (shift count 0).
+def PMPYSHR2U : AForm_DAG<0x03, 0x0b, (outs GRV:$dst),
+    (ins GRV:$src1, GRV:$src2), "pmpyshr2.u $dst = $src1, $src2, 0",
+    [(set GRV:$dst, (v4i16 (mul (v4i16 GRV:$src1), (v4i16 GRV:$src2))))]>,
+    isI;
+// The sum of the absolute differences of the bytes, in a scalar.
+def PSAD1 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GRV:$src1, GRV:$src2),
+    "psad1 $dst = $src1, $src2">, isI;
+
+// Shifts of each element by the count in a general register.
+/// A parallel shift "Asm r1 = r2, r3" of type VT, with count r3.
+class MMShift<string asm, ValueType vt, SDNode op>
+    : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GRV:$src, GR:$count),
+                asm # " $dst = $src, $count",
+                [(set GRV:$dst, (vt (op (vt GRV:$src), GR:$count)))]>, isI;
+def PSHL2 : MMShift<"pshl2", v4i16, ia64_vshl>;
+def PSHL4 : MMShift<"pshl4", v2i32, ia64_vshl>;
+def PSHR2 : MMShift<"pshr2", v4i16, ia64_vsra>;
+def PSHR4 : MMShift<"pshr4", v2i32, ia64_vsra>;
+def PSHR2U : MMShift<"pshr2.u", v4i16, ia64_vsrl>;
+def PSHR4U : MMShift<"pshr4.u", v2i32, ia64_vsrl>;
+
+// Splats: mux1 @brcst copies byte 0 to each byte, mux2 0 copies halfword
+// 0 to each halfword, and mix4.r with the same register twice copies word 0.
+def MUX1BRCST : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GR:$src),
+    "mux1 $dst = $src, @brcst", [(set GRV:$dst, (v8i8 (ia64_splat GR:$src)))]>,
+    isI;
+def MUX2SPLAT : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GR:$src),
+    "mux2 $dst = $src, 0", [(set GRV:$dst, (v4i16 (ia64_splat GR:$src)))]>,
+    isI;
+def : Pat<(v2i32 (ia64_splat GR:$src)),
+          (COPY_TO_REGCLASS (MIX4R GR:$src, GR:$src), GRV)>;
+
+// The bitwise operations and bitcasts use the scalar instructions. The
+// selector (IA64ISelDAGToDAG) makes ld8 and st8 for vector loads and stores.
+foreach VT = [v8i8, v4i16, v2i32] in {
+  def : Pat<(VT (and GRV:$a, GRV:$b)),
+            (COPY_TO_REGCLASS (AND (COPY_TO_REGCLASS GRV:$a, GR),
+                                   (COPY_TO_REGCLASS GRV:$b, GR)), GRV)>;
+  def : Pat<(VT (or GRV:$a, GRV:$b)),
+            (COPY_TO_REGCLASS (OR (COPY_TO_REGCLASS GRV:$a, GR),
+                                  (COPY_TO_REGCLASS GRV:$b, GR)), GRV)>;
+  def : Pat<(VT (xor GRV:$a, GRV:$b)),
+            (COPY_TO_REGCLASS (XOR (COPY_TO_REGCLASS GRV:$a, GR),
+                                   (COPY_TO_REGCLASS GRV:$b, GR)), GRV)>;
+  def : Pat<(VT (bitconvert (i64 GR:$v))), (COPY_TO_REGCLASS GR:$v, GRV)>;
+  def : Pat<(i64 (bitconvert (VT GRV:$v))), (COPY_TO_REGCLASS GRV:$v, GR)>;
+  foreach VT2 = [v8i8, v4i16, v2i32] in
+    if !ne(VT, VT2) then
+      def : Pat<(VT (bitconvert (VT2 GRV:$v))), (VT GRV:$v)>;
+}

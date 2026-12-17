@@ -513,6 +513,9 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
       Opc = IA64::LD4;
       break;
     case MVT::i64:
+    case MVT::v8i8: // A 64-bit vector (multimedia) is one ld8.
+    case MVT::v4i16:
+    case MVT::v2i32:
       Opc = IA64::LD8;
       break;
     case MVT::f32:
@@ -601,6 +604,9 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
     if (!ST->isTruncatingStore()) {
       switch (Value.getValueType().getSimpleVT().SimpleTy) {
       case MVT::i64:
+      case MVT::v8i8: // A 64-bit vector (multimedia) is one st8.
+      case MVT::v4i16:
+      case MVT::v2i32:
         Opc = IA64::ST8;
         break;
       case MVT::f64:

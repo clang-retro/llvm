@@ -347,3 +347,40 @@ allocation and does this with the ALAT (advanced load address table):
   prevent it.
 
 Control speculation (`ld.s` and `chk.s`) is not done yet.
+
+## Multimedia vectors
+
+The 64-bit vector types `v8i8`, `v4i16` and `v2i32` are legal. They use the
+general registers (register class `GRV`) and the integer multimedia
+instructions.
+
+| Operation | Instructions |
+| --- | --- |
+| Add, subtract | `padd1/2/4`, `psub1/2/4` |
+| Saturating add, subtract | `padd1/2.sss`, `padd1/2.uuu`, `psub1/2.sss`, `psub1/2.uuu` |
+| Average (round up) | `pavg1`, `pavg2` |
+| Compare | `pcmp1/2/4.eq`, `pcmp1/2/4.gt` |
+| Minimum, maximum | `pmin1.u`, `pmax1.u` (`v8i8`), `pmin2`, `pmax2` (`v4i16`) |
+| Multiply | `pmpyshr2.u` with a count of 0 (`v4i16`) |
+| Shift | `pshl2/4`, `pshr2/4`, `pshr2/4.u` |
+| Splat | `mux1 @brcst`, `mux2 0x0`, `mix4.r` |
+| And, or, xor, load, store | `and`, `or`, `xor`, `ld8`, `st8` |
+
+- A vector argument or return value goes in a general register as an
+  `i64`.
+- A compare gives all ones or all zeros in each element. An unsigned
+  compare flips the sign bit of the two operands and then uses
+  `pcmp.gt`. Other compares swap the operands or invert the result.
+- A shift with the same count in all elements uses one instruction. A
+  shift with different counts, and all shifts of `v8i8`, are done one
+  element at a time.
+- A constant vector becomes one 64-bit constant. Other vectors and
+  element inserts and extracts use shifts, masks and `or`.
+- A vector load or store needs 8-byte alignment. A misaligned vector
+  access is done one element at a time.
+
+The loop vectorizer and the SLP vectorizer do not make these vectors. They
+cannot make sure that an access is aligned to 8 bytes, and a misaligned
+vector loop is slower than the scalar loop. Use vector extensions
+(`__attribute__((vector_size(8)))`) to get the multimedia instructions.
+`-mllvm -ia64-autovec` lets the vectorizers use the vectors, for tests.
