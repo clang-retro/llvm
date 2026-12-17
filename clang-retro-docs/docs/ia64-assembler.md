@@ -10,12 +10,13 @@ different.
 ```sh
 llc -mtriple=ia64-unknown-linux-gnu -filetype=obj prog.ll -o prog.o
 llvm-mc -triple=ia64-unknown-linux-gnu -filetype=obj prog.s -o prog.o
-clang --target=ia64-unknown-linux-gnu -fintegrated-as -O2 -c prog.c
+clang --target=ia64-unknown-linux-gnu -O2 -c prog.c
 ```
 
-With `-fintegrated-as`, clang assembles `.s` and `.S` files and inline
-assembly too. The picolibc sysroot and the Linux tests of unix-sdk build
-and pass with `-fintegrated-as` and no GNU `as`.
+Clang uses the integrated assembler by default for `.c`, `.s` and `.S`
+files and for inline assembly. `-fno-integrated-as` selects GNU `as`
+(in its explicit-stop mode, `-x`). The picolibc sysroot and the Linux
+tests of unix-sdk build and pass with no GNU `as` on `PATH`.
 
 ## Design
 

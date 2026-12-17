@@ -58,8 +58,9 @@ IA64MCAsmInfo::IA64MCAsmInfo(const Triple &TheTriple,
 
   CommentString = "//";
 
-  // The integrated assembler writes objects, reads assembly and writes the
-  // unwind sections, but clang still uses GNU as by default.
+  // Clang uses the integrated assembler by default (-fno-integrated-as
+  // selects GNU as). This flag stays false so that assembly output (-S)
+  // keeps inline assembly as text: the object streamer parses it anyway.
   UseIntegratedAssembler = false;
 
   // GNU 'as' for IA-64 treats a bare identifier that matches a register alias

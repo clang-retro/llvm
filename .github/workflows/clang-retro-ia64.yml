@@ -29,6 +29,7 @@ on:
       - 'clang/lib/Basic/Targets/IA64.*'
       - 'clang/lib/CodeGen/Targets/IA64.cpp'
       - 'clang/test/CodeGen/ia64-*'
+      - 'clang/test/Driver/ia64-*'
       - 'clang/lib/Driver/ToolChains/Linux.cpp'
       - 'clang/lib/Driver/ToolChains/Gnu.cpp'
       - '.github/workflows/clang-retro-ia64.yml'
@@ -86,6 +87,6 @@ jobs:
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/IA64 llvm/test/MC/IA64
-          build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c
+          build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c clang/test/Driver/ia64-*.c
       - run: ccache -s
         if: always()
