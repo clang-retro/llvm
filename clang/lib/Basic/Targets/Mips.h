@@ -169,6 +169,9 @@ public:
   }
 
   const std::string &getCPU() const { return CPU; }
+
+  // Returns true when the code uses software floating point.
+  bool isSoftFloat() const { return FloatABI == SoftFloat; }
   bool
   initFeatureMap(llvm::StringMap<bool> &Features, DiagnosticsEngine &Diags,
                  StringRef CPU,
@@ -495,6 +498,16 @@ class LLVM_LIBRARY_VISIBILITY MinGWMipsTargetInfo
     : public WindowsMipsTargetInfo {
 public:
   MinGWMipsTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts);
+
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override;
+};
+
+// Windows CE on MIPS (MIPSII and later), with the MinGW ABI.
+class LLVM_LIBRARY_VISIBILITY WinCEMipsTargetInfo : public MinGWMipsTargetInfo {
+public:
+  WinCEMipsTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : MinGWMipsTargetInfo(Triple, Opts) {}
 
   void getTargetDefines(const LangOptions &Opts,
                         MacroBuilder &Builder) const override;

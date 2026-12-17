@@ -436,3 +436,18 @@ void MinGWMipsTargetInfo::getTargetDefines(const LangOptions &Opts,
   WindowsMipsTargetInfo::getTargetDefines(Opts, Builder);
   Builder.defineMacro("_MIPS_");
 }
+
+/// Defines the macros of the Windows CE compilers for MIPS: MIPS, _MIPS_,
+/// _M_MRX000 and the instruction set (MIPSII or MIPSIV), and _MIPS_FP_ when
+/// the code uses the FPU.
+void WinCEMipsTargetInfo::getTargetDefines(const LangOptions &Opts,
+                                           MacroBuilder &Builder) const {
+  MinGWMipsTargetInfo::getTargetDefines(Opts, Builder);
+  Builder.defineMacro("MIPS");
+  Builder.defineMacro("_M_MRX000", "4000");
+  StringRef CPU = getCPU();
+  bool IsMipsIV = CPU != "mips1" && CPU != "mips2" && CPU != "mips3";
+  Builder.defineMacro(IsMipsIV ? "MIPSIV" : "MIPSII");
+  if (!isSoftFloat())
+    Builder.defineMacro("_MIPS_FP_");
+}

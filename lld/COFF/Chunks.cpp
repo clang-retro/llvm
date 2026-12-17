@@ -461,7 +461,7 @@ void SectionChunk::applyRelARM64(uint8_t *off, uint16_t type, OutputSection *os,
 static void applyMipsBranch(uint8_t *off, int64_t v) {
   if (v & 3)
     error("misaligned jmp offset");
-  add32(off, (v >> 2) & 0x03FFFFFC);
+  add32(off, (v >> 2) & 0x03FFFFFF);
 }
 
 void SectionChunk::applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os,
