@@ -19,9 +19,7 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    adds r3 = 4, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.gtu p6, p0 = r32, r3
+; CHECK-NEXT:    cmp.ltu p6, p0 = 4, r32
 ; CHECK-NEXT:    (p6) br.cond.dpnt .LBB0_8
 ; CHECK-NEXT:  // %bb.1: // %entry
 ; CHECK-NEXT:    adds r3 = 3, r0

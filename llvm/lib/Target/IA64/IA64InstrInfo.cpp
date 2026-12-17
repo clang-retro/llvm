@@ -179,12 +179,13 @@ static bool isCondBranchOpcode(unsigned Opc) {
 /// so they are exact complements of the ordered relations.
 static unsigned invertedCompare(unsigned Opc) {
   static constexpr std::pair<unsigned, unsigned> Pairs[] = {
-      {IA64::CMPEQ, IA64::CMPNE},      {IA64::CMPGT, IA64::CMPLE},
-      {IA64::CMPGE, IA64::CMPLT},      {IA64::CMPGTU, IA64::CMPLEU},
-      {IA64::CMPGEU, IA64::CMPLTU},    {IA64::FCMPEQ, IA64::FCMPNE},
-      {IA64::FCMPGT, IA64::FCMPNGT},   {IA64::FCMPGE, IA64::FCMPNGE},
-      {IA64::FCMPLT, IA64::FCMPNLT},   {IA64::FCMPLE, IA64::FCMPNLE},
-      {IA64::FCMPORD, IA64::FCMPUNORD}};
+      {IA64::CMPEQ, IA64::CMPNE},       {IA64::CMPGT, IA64::CMPLE},
+      {IA64::CMPGE, IA64::CMPLT},       {IA64::CMPGTU, IA64::CMPLEU},
+      {IA64::CMPGEU, IA64::CMPLTU},     {IA64::FCMPEQ, IA64::FCMPNE},
+      {IA64::FCMPGT, IA64::FCMPNGT},    {IA64::FCMPGE, IA64::FCMPNGE},
+      {IA64::FCMPLT, IA64::FCMPNLT},    {IA64::FCMPLE, IA64::FCMPNLE},
+      {IA64::FCMPORD, IA64::FCMPUNORD}, {IA64::CMPEQI, IA64::CMPNEI},
+      {IA64::CMPLTI, IA64::CMPGEI},     {IA64::CMPLTUI, IA64::CMPGEUI}};
   for (auto [A, B] : Pairs) {
     if (Opc == A)
       return B;

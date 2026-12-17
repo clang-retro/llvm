@@ -58,10 +58,9 @@ define i64 @loop(i64 %n) {
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,2,0,0
 ; CHECK-NEXT:    .body
+; CHECK-NEXT:    cmp.lt p6, p0 = 1, r32
 ; CHECK-NEXT:    adds r8 = 1, r0
 ; CHECK-NEXT:    mov r3 = ar.lc
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.gt p6, p0 = r32, r8
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    (p6) mov r8 = r32
 ; CHECK-NEXT:    ;;

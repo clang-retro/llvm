@@ -77,6 +77,10 @@ def u6imm : Operand<i8>;
 def s8imm : Operand<i8> {
   let PrintMethod = "printS8ImmOperand";
 }
+// A signed 8-bit immediate of a 64-bit operation (the A8 compares).
+def s8imm64 : Operand<i64> {
+  let PrintMethod = "printS8ImmOperand";
+}
 def s14imm  : Operand<i64> {
   let PrintMethod = "printS14ImmOperand";
 }
@@ -302,6 +306,38 @@ def CMPLEU: AForm_DAG<0x03, 0x0b, (outs PR:$dst), (ins GR:$src1, GR:$src2),
 def CMPGEU: AForm_DAG<0x03, 0x0b, (outs PR:$dst), (ins GR:$src1, GR:$src2),
           "cmp.geu $dst, p0 = $src1, $src2",
           [(set PR:$dst, (setcc GR:$src1, GR:$src2, SETUGE))]>, isA;
+
+// Compares with an 8-bit immediate (A8): "cmp.rel p = imm8, r3" compares
+// imm8 (sign-extended) with r3. A8 has eq, lt and ltu; ne, ge and geu are
+// the same instructions with the two predicate targets swapped.
+foreach Rel = ["EQ", "NE", "LT", "GE", "LTU", "GEU"] in
+def CMP#Rel#I : AForm<0x03, 0x0b, (outs PR:$dst), (ins s8imm64:$imm, GR:$src),
+  "cmp."#!tolower(Rel)#" $dst, p0 = $imm, $src">, isA;
+
+// An immediate in -128..127, or one whose value minus 1 is in -128..127 (for
+// a < c as !(c - 1 < a)), and the value minus 1.
+def immS8 : ImmLeaf<i64, [{ return isInt<8>(Imm); }]>;
+def immS8Dec : ImmLeaf<i64, [{ return isInt<8>(Imm - 1); }]>;
+def immS8DecNZ : ImmLeaf<i64, [{ return Imm != 0 && isInt<8>(Imm - 1); }]>;
+def DecImm : SDNodeXForm<imm, [{
+  return CurDAG->getSignedTargetConstant(N->getSExtValue() - 1, SDLoc(N),
+                                         MVT::i64);
+}]>;
+
+// a rel c with a small constant c: the constant is the first operand of the
+// A8 form, so the relation turns around.
+def : Pat<(setcc GR:$a, immS8:$c, SETEQ), (CMPEQI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETNE), (CMPNEI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETGT), (CMPLTI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETLE), (CMPGEI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8Dec:$c, SETLT), (CMPGEI (DecImm imm:$c), GR:$a)>;
+def : Pat<(setcc GR:$a, immS8Dec:$c, SETGE), (CMPLTI (DecImm imm:$c), GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETUGT), (CMPLTUI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8:$c, SETULE), (CMPGEUI imm:$c, GR:$a)>;
+def : Pat<(setcc GR:$a, immS8DecNZ:$c, SETULT),
+          (CMPGEUI (DecImm imm:$c), GR:$a)>;
+def : Pat<(setcc GR:$a, immS8DecNZ:$c, SETUGE),
+          (CMPLTUI (DecImm imm:$c), GR:$a)>;
 
 // FP compares. Each sets a predicate from an IA-64 fcmp relation. The ordered
 // relations (eq/lt/le/gt/ge) are false when an operand is NaN; the negated

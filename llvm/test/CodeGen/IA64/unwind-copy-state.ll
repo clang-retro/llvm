@@ -24,9 +24,8 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    .label_state 1
 ; CHECK-NEXT:    zxt4 r3 = r32
-; CHECK-NEXT:    adds r8 = 0, r0
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.eq p6, p0 = r3, r8
+; CHECK-NEXT:    cmp.eq p6, p0 = 0, r3
 ; CHECK-NEXT:    (p6) br.cond.dpnt .LBB0_1
 ; CHECK-NEXT:  // %bb.2: // %b
 ; CHECK-NEXT:    adds out0 = 22, r0
