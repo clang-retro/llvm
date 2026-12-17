@@ -9987,11 +9987,13 @@ SDValue PPCTargetLowering::LowerGET_ROUNDING(SDValue Op,
     SDValue StackSlot = DAG.getFrameIndex(SSFI, PtrVT);
     Chain = DAG.getStore(Chain, dl, MFFS, StackSlot, MachinePointerInfo());
 
-    // Load FP Control Word from low 32 bits of stack slot.
-    assert(hasBigEndianPartOrdering(MVT::i64, MF.getDataLayout()) &&
-           "Stack slot adjustment is valid only on big endian subtargets!");
-    SDValue Four = DAG.getConstant(4, dl, PtrVT);
-    SDValue Addr = DAG.getNode(ISD::ADD, dl, PtrVT, StackSlot, Four);
+    // Load FP Control Word from low 32 bits of stack slot. The low word is
+    // at offset 4 on big-endian subtargets and at offset 0 on little-endian
+    // subtargets (32-bit Windows NT and powerpcle).
+    SDValue Addr = StackSlot;
+    if (!Subtarget.isLittleEndian())
+      Addr = DAG.getNode(ISD::ADD, dl, PtrVT, StackSlot,
+                         DAG.getConstant(4, dl, PtrVT));
     CWD = DAG.getLoad(MVT::i32, dl, Chain, Addr, MachinePointerInfo());
     Chain = CWD.getValue(1);
   }
