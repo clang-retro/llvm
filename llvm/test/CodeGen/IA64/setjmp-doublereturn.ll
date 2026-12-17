@@ -16,14 +16,13 @@ declare void @use(i32)
 
 define i32 @doublereturn(ptr %env) {
 ; CHECK-LABEL: doublereturn#:
-; Prologue spills the callee-saved scratch registers to the frame.
-; CHECK-DAG: st8 {{\[}}{{r[0-9]+}}] = r4
-; CHECK-DAG: st8 {{\[}}{{r[0-9]+}}] = r6
-; CHECK-DAG: st8 {{\[}}{{r[0-9]+}}] = r7
-;
+; Each callee-saved register is spilled to the frame before it is written.
 ; Park gp/sp/rp in callee-saved r4/r6/r7 (not stacked regs) around the call.
+; CHECK: st8 {{\[}}{{r[0-9]+}}] = r4
 ; CHECK: mov r4 = r1
+; CHECK: st8 {{\[}}{{r[0-9]+}}] = r6
 ; CHECK: mov r6 = r12
+; CHECK: st8 {{\[}}{{r[0-9]+}}] = r7
 ; CHECK: mov r7 = rp
 ; CHECK: br.call.sptk rp = setjmp#
 ; CHECK: mov r1 = r4

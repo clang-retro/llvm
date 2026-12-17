@@ -62,24 +62,22 @@ define i1 @not_i1(i1 %a) {
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,2,0,0
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    extr.u r3 = r32, 0, 1
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.ne p6, p0 = r3, r0
-; CHECK-NEXT:    cmp.eq p7, p0 = r0, r0
-; CHECK-NEXT:    cmp.ne p8, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p8) cmp.eq.unc p9, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p7) cmp.eq p9, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p6) cmp.ne p9, p0 = r0, r0
-; CHECK-NEXT:    (p6) cmp.eq p8, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p7) cmp.ne p8, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p9) cmp.eq p8, p0 = r0, r0
+; CHECK-NEXT:    cmp.ne p6, p0 = r0, r0
+; CHECK-NEXT:    cmp.eq p8, p0 = r0, r0
 ; CHECK-NEXT:    adds r8 = 0, r0
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p8) adds r8 = 1, r8
+; CHECK-NEXT:    cmp.ne p7, p0 = r3, r0
+; CHECK-NEXT:    (p6) cmp.eq.unc p9, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p8) cmp.eq p9, p0 = r0, r0
+; CHECK-NEXT:    (p7) cmp.eq p6, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p7) cmp.ne p9, p0 = r0, r0
+; CHECK-NEXT:    (p8) cmp.ne p6, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p9) cmp.eq p6, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p6) adds r8 = 1, r8
 ; CHECK-NEXT:    mov ar.pfs = r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
@@ -96,26 +94,24 @@ define i1 @cmp_i1_eq(i1 %a, i1 %b) {
 ; CHECK-NEXT:    alloc r34 = ar.pfs,0,3,0,0
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    xor r3 = r32, r33
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    extr.u r3 = r3, 0, 1
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.ne p6, p0 = r3, r0
+; CHECK-NEXT:    cmp.ne p6, p0 = r0, r0
 ; CHECK-NEXT:    cmp.eq p7, p0 = r0, r0
-; CHECK-NEXT:    cmp.ne p8, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p8) cmp.eq.unc p9, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p7) cmp.eq p9, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p6) cmp.ne p9, p0 = r0, r0
-; CHECK-NEXT:    (p6) cmp.eq p8, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p7) cmp.ne p8, p0 = r0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p9) cmp.eq p8, p0 = r0, r0
 ; CHECK-NEXT:    adds r8 = 0, r0
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p8) adds r8 = 1, r8
+; CHECK-NEXT:    extr.u r3 = r3, 0, 1
+; CHECK-NEXT:    (p6) cmp.eq.unc p8, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    cmp.ne p9, p0 = r3, r0
+; CHECK-NEXT:    (p7) cmp.eq p8, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p9) cmp.eq p6, p0 = r0, r0
+; CHECK-NEXT:    (p9) cmp.ne p8, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p7) cmp.ne p6, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p8) cmp.eq p6, p0 = r0, r0
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p6) adds r8 = 1, r8
 ; CHECK-NEXT:    mov ar.pfs = r34
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
@@ -131,25 +127,21 @@ define i1 @select_i1(i1 %c, i1 %a, i1 %b) {
 ; CHECK-NEXT:    .save ar.pfs, r35
 ; CHECK-NEXT:    alloc r35 = ar.pfs,0,4,0,0
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    extr.u r3 = r33, 0, 1
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.ne p6, p0 = r3, r0
+; CHECK-NEXT:    extr.u r3 = r34, 0, 1
+; CHECK-NEXT:    extr.u r9 = r33, 0, 1
 ; CHECK-NEXT:    adds r8 = 0, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    mov r3 = r8
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p6) adds r3 = 1, r3
-; CHECK-NEXT:    extr.u r9 = r34, 0, 1
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.ne p6, p0 = r9, r0
-; CHECK-NEXT:    mov r9 = r8
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p6) adds r9 = 1, r9
 ; CHECK-NEXT:    extr.u r10 = r32, 0, 1
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.ne p6, p0 = r10, r0
+; CHECK-NEXT:    cmp.ne p6, p0 = r3, r0
+; CHECK-NEXT:    cmp.ne p7, p0 = r9, r0
+; CHECK-NEXT:    mov r3 = r8
+; CHECK-NEXT:    mov r9 = r8
+; CHECK-NEXT:    cmp.ne p8, p0 = r10, r0
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p6) mov r9 = r3
+; CHECK-NEXT:    (p7) adds r3 = 1, r3
+; CHECK-NEXT:    (p6) adds r9 = 1, r9
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p8) mov r9 = r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    cmp.ne p6, p0 = r9, r0
 ; CHECK-NEXT:    ;;

@@ -22,6 +22,7 @@ class TargetMachine;
 
 FunctionPass *createIA64ISelDag(TargetMachine &TM);
 FunctionPass *createIA64BundlingPass();
+FunctionPass *createIA64SaveLoopCountPass();
 void initializeIA64DAGToDAGISelLegacyPass(PassRegistry &);
 
 } // end namespace llvm

@@ -159,15 +159,24 @@ static bool isUncondBranchOpcode(unsigned Opc) {
   return Opc == IA64::BR_NOTCALL || Opc == IA64::BRL_NOTCALL;
 }
 
-/// True if \p Opc is a conditional direct branch: '($qp) br.cond TBB' or
-/// '($qp) brl.cond TBB'. Operand 0 is the predicate, operand 1 the target.
+/// True if \p Opc is a conditional direct branch: '($qp) br.cond TBB',
+/// '($qp) brl.cond TBB' or 'br.cloop TBB'.
 static bool isCondBranchOpcode(unsigned Opc) {
-  return Opc == IA64::BRCOND_NOTCALL || Opc == IA64::BRLCOND_NOTCALL;
+  return Opc == IA64::BRCOND_NOTCALL || Opc == IA64::BRLCOND_NOTCALL ||
+         Opc == IA64::BR_CLOOP;
 }
 
-// The branch condition for IA-64 is the single qualifying predicate register.
+/// Get the target and the condition of a conditional branch. The condition
+/// of br.cond is its qualifying predicate register (operand 0; the target is
+/// operand 1). The condition of br.cloop is the immediate IA64::BR_CLOOP,
+/// because it branches on ar.lc (the target is operand 0).
 static void parseCondBranch(MachineInstr *LastInst, MachineBasicBlock *&TBB,
                             SmallVectorImpl<MachineOperand> &Cond) {
+  if (LastInst->getOpcode() == IA64::BR_CLOOP) {
+    Cond.push_back(MachineOperand::CreateImm(IA64::BR_CLOOP));
+    TBB = LastInst->getOperand(0).getMBB();
+    return;
+  }
   Cond.push_back(LastInst->getOperand(0)); // the predicate
   TBB = LastInst->getOperand(1).getMBB();
 }
@@ -274,8 +283,13 @@ unsigned IA64InstrInfo::insertBranch(
     return 1;
   }
 
-  // Conditional branch '($qp) br.cond TBB'.
-  BuildMI(&MBB, DL, get(IA64::BRCOND_NOTCALL)).add(Cond[0]).addMBB(TBB);
+  // Conditional branch: 'br.cloop TBB' or '($qp) br.cond TBB'.
+  if (Cond[0].isImm()) {
+    assert(Cond[0].getImm() == IA64::BR_CLOOP && "unknown branch condition");
+    BuildMI(&MBB, DL, get(IA64::BR_CLOOP)).addMBB(TBB);
+  } else {
+    BuildMI(&MBB, DL, get(IA64::BRCOND_NOTCALL)).add(Cond[0]).addMBB(TBB);
+  }
   if (!FBB)
     return 1;
 
@@ -293,4 +307,14 @@ bool IA64InstrInfo::reverseBranchCondition(
   // (e.g. they still remove a redundant fall-through branch, which needs no
   // reversal).
   return true;
+}
+
+/// The prologue and epilogue instructions are scheduling boundaries.
+bool IA64InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
+                                         const MachineBasicBlock *MBB,
+                                         const MachineFunction &MF) const {
+  if (MI.getFlag(MachineInstr::FrameSetup) ||
+      MI.getFlag(MachineInstr::FrameDestroy))
+    return true;
+  return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
 }

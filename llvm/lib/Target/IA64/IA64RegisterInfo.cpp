@@ -101,6 +101,10 @@ BitVector IA64RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   // of their register class (AR/BR).
   Reserved.set(IA64::AR_PFS);
   Reserved.set(IA64::B6);
+  // ar.ccv and ar.lc are not allocatable. The instructions that use them name
+  // them as implicit operands, and a reserved register needs no def first.
+  Reserved.set(IA64::AR_CCV);
+  Reserved.set(IA64::AR_LC);
 
   // Reserve the last 8 + 2 registers for out0-out7 + the saved return pointer +
   // the saved ar.pfs.

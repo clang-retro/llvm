@@ -84,8 +84,8 @@ complementary predicates do not prevent a violation on its targets.
   only if the predicate is 0. Thus the instructions on that predicate
   before the branch do not cause a violation, if no instruction wrote the
   predicate after them.
-- The object streamer puts a stop at each label. Thus the group ends at a
-  label.
+- A label does not end the group. A dependency across a label is a
+  violation, as in GNU `as`.
 
 ## Differences from GNU as
 
@@ -104,8 +104,6 @@ them against GNU `as` 2.45 with `-xexplicit`:
 - The assembler does not check the serialization rules (`srlz.i`,
   `srlz.d`) for system registers, and it does not check each bit of
   `psr` and `ar.fpsr`.
-- GNU `as` continues a group after a label. The assembler ends the group
-  at the label (see Branches).
 
 ## Tests
 

@@ -31,6 +31,10 @@ class AForm<bits<4> opcode, bits<6> qpReg, dag OOL, dag IOL, string asmstr> :
   InstIA64<opcode, OOL, IOL, asmstr> {
 
   let Inst{5-0} = qpReg;
+  // An AForm instruction has no pattern, so TableGen cannot infer its
+  // properties. It has no side effects; a load or a store sets mayLoad or
+  // mayStore, and the few instructions with side effects set them again.
+  let hasSideEffects = 0;
 }
 
 class AForm_DAG<bits<4> opcode, bits<6> qpReg, dag OOL, dag IOL, string asmstr,
@@ -39,6 +43,8 @@ class AForm_DAG<bits<4> opcode, bits<6> qpReg, dag OOL, dag IOL, string asmstr,
 
   let Pattern = pattern;
   let Inst{5-0} = qpReg;
+  // No side effects, as for AForm. TableGen checks this against the pattern.
+  let hasSideEffects = 0;
 }
 
 class RawForm<bits<4> opcode, bits<26> rest, dag OOL, dag IOL, string asmstr> :

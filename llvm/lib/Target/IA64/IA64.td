@@ -30,6 +30,7 @@ defm : RemapAllTargetPseudoPointerOperands<GR>;
 //===----------------------------------------------------------------------===//
 
 include "IA64InstrInfo.td"
+include "IA64Schedule.td"
 
 def IA64InstrInfo : InstrInfo;
 
@@ -43,7 +44,8 @@ include "IA64CallingConv.td"
 // IA-64 processors
 //===----------------------------------------------------------------------===//
 
-def : ProcessorModel<"generic", NoSchedModel, []>;
+def : ProcessorModel<"generic", Itanium2Model, []>;
+def : ProcessorModel<"itanium2", Itanium2Model, []>;
 
 def IA64 : Target {
   let InstructionSet = IA64InstrInfo;

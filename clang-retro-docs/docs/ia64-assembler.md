@@ -36,8 +36,13 @@ tests of unix-sdk build and pass with no GNU `as` on `PATH`.
   128-bit bundles. For each bundle, it tries all templates and keeps the
   template that holds the most instructions. It puts each `;;` stop on a
   template stop. A call ends its bundle, because the call returns to the
-  next bundle. A label, data, an alignment or a section change starts a
-  new bundle.
+  next bundle. A loop branch (`br.cloop`, `br.ctop`, `br.cexit`,
+  `br.wtop`, `br.wexit`) goes only in slot 2. A label, data, an alignment
+  or a section change starts a new bundle.
+- Data, an alignment and a section change also end the instruction group.
+  A label does not end the group, as in GNU `as`. The streamer keeps the
+  last bundle before a label until the next instruction or directive. A
+  `;;` right after the label sets the stop at the end of that bundle.
 - `{` and `}` with a template directive (`.mii`, `.mlx` and the others)
   make an explicit bundle. A `;;` in the bundle selects the template with
   a stop at that place.

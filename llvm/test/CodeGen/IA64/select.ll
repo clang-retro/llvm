@@ -13,8 +13,8 @@ define i64 @select_i64(i1 %c, i64 %a, i64 %b) {
 ; CHECK-NEXT:    .save ar.pfs, r35
 ; CHECK-NEXT:    alloc r35 = ar.pfs,0,4,0,0
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    mov r8 = r34
 ; CHECK-NEXT:    extr.u r3 = r32, 0, 1
+; CHECK-NEXT:    mov r8 = r34
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    cmp.ne p6, p0 = r3, r0
 ; CHECK-NEXT:    ;;

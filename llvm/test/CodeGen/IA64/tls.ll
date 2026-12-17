@@ -41,12 +41,11 @@ define ptr @addr_ext() {
 ; PIC-NEXT:    add r12 = -32, r12
 ; PIC-NEXT:    .body
 ; PIC-NEXT:    addl r3 = @ltoff(@dtpmod(ext_tls#)), r1
+; PIC-NEXT:    addl r8 = @ltoff(@dtprel(ext_tls#)), r1
+; PIC-NEXT:    mov r32 = r1
 ; PIC-NEXT:    ;;
 ; PIC-NEXT:    ld8 out0 = [r3]
-; PIC-NEXT:    addl r3 = @ltoff(@dtprel(ext_tls#)), r1
-; PIC-NEXT:    ;;
-; PIC-NEXT:    ld8 out1 = [r3]
-; PIC-NEXT:    mov r32 = r1
+; PIC-NEXT:    ld8 out1 = [r8]
 ; PIC-NEXT:    ;;
 ; PIC-NEXT:    br.call.sptk rp = __tls_get_addr#
 ; PIC-NEXT:    ;;
@@ -87,12 +86,11 @@ define ptr @addr_loc() {
 ; PIC-NEXT:    add r12 = -32, r12
 ; PIC-NEXT:    .body
 ; PIC-NEXT:    addl r3 = @ltoff(@dtpmod(loc_tls#)), r1
+; PIC-NEXT:    addl r8 = @ltoff(@dtprel(loc_tls#)), r1
+; PIC-NEXT:    mov r32 = r1
 ; PIC-NEXT:    ;;
 ; PIC-NEXT:    ld8 out0 = [r3]
-; PIC-NEXT:    addl r3 = @ltoff(@dtprel(loc_tls#)), r1
-; PIC-NEXT:    ;;
-; PIC-NEXT:    ld8 out1 = [r3]
-; PIC-NEXT:    mov r32 = r1
+; PIC-NEXT:    ld8 out1 = [r8]
 ; PIC-NEXT:    ;;
 ; PIC-NEXT:    br.call.sptk rp = __tls_get_addr#
 ; PIC-NEXT:    ;;

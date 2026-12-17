@@ -381,6 +381,12 @@ def AR_PFS : GR<64, "ar.pfs">, DwarfRegNum<[331]>;
 // to force the required stop between them.
 def AR_CCV : GR<32, "ar.ccv">, DwarfRegNum<[332]>;
 
+// "loop count" application register (ar.lc, AR[65]). br.cloop branches while
+// it is not zero and decrements it. It is preserved across calls. Not in an
+// allocatable class: MOV_TO_AR_LC, MOV_FROM_AR_LC and BR_CLOOP name it as an
+// implicit def or use.
+def AR_LC : GR<65, "ar.lc">, DwarfRegNum<[-1]>;
+
 // Return Pointer
 // Note: This is an assembler alias of b0 (branch registr 0).
 def rp : GR<0, "rp">, DwarfRegNum<[-1]>;

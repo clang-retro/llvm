@@ -414,6 +414,7 @@ def MOV : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src), "mov $dst = $src">, i
 // Restore ar.pfs from a general register: 'mov ar.pfs = rN'. ar.pfs lives in
 // its own (AR) register class, so this is a distinct instruction from the
 // GR->GR MOV above; copyPhysReg emits it for copies into AR_PFS.
+let hasSideEffects = 1 in
 def MOV_TO_AR_PFS : AForm<0x03, 0x0b, (outs AR:$dst), (ins GR:$src),
   "mov $dst = $src">, isA;
 // Move a general register into a branch register: 'mov b6 = rN'. Like ar.pfs
@@ -425,10 +426,14 @@ def FMOV : AForm<0x03, 0x0b, (outs FP:$dst), (ins FP:$src),
 def PMOV : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src, PR:$qp),
   "($qp) mov $dst = $src">, isA;
 
+// 'mov rN = pr' and 'mov pr = rN' read and write all the predicates, which
+// the operands do not show.
+let hasSideEffects = 1 in {
 def SPILL_ALL_PREDICATES_TO_GR : AForm<0x03, 0x0b, (outs GR:$dst), (ins),
   "mov $dst = pr">, isI;
 def FILL_ALL_PREDICATES_FROM_GR : AForm<0x03, 0x0b, (outs), (ins GR:$src),
   "mov pr = $src">, isI;
+}
 
 let Constraints = "$src2 = $dst" in {
   def CMOV : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src2, GR:$src, PR:$qp),
@@ -478,6 +483,7 @@ def ADJUSTCALLSTACKUP : PseudoInstIA64_DAG<(outs),
                         [(callseq_end timm:$amt1, timm:$amt2)]>;
 }
 
+let hasSideEffects = 1 in
 def ALLOC : AForm<0x03, 0x0b,
   (outs GR:$dst), (ins i8imm:$inputs, i8imm:$locals, i8imm:$outputs, i8imm:$rotating),
     "alloc $dst = ar.pfs,$inputs,$locals,$outputs,$rotating">, isM;
@@ -600,7 +606,7 @@ let mayStore = 1 in {
     "stfe [$dstPtr] = $value">, isM;
 }
 
-let canFoldAsLoad = 1 in {
+let canFoldAsLoad = 1, mayLoad = 1 in {
   def LD1 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
     "ld1 $dst = [$srcPtr]">, isM;
   def LD2 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
@@ -643,9 +649,19 @@ def : Pat<(atomic_fence timm, timm), (MF)>;
 // ar.ccv physreg def/use makes the bundler insert the required stop between
 // them. The .acq completer gives the access acquire ordering; the
 // release/seq_cst side is an 'mf' the selector prepends.
-let Defs = [AR_CCV] in
+let Defs = [AR_CCV], hasSideEffects = 1 in
 def MOV_TO_AR_CCV : AForm<0x03, 0x0b, (outs), (ins GR:$src),
   "mov ar.ccv = $src">, isM;
+
+// Counted loops (HardwareLoops): ar.lc holds the iteration count minus one,
+// and br.cloop closes the loop. The selector makes them from the
+// llvm.set.loop.iterations and llvm.loop.decrement intrinsics.
+let Defs = [AR_LC], hasSideEffects = 1 in
+def MOV_TO_AR_LC : AForm<0x03, 0x0b, (outs), (ins GR:$src),
+  "mov ar.lc = $src">, isI;
+let Uses = [AR_LC], hasSideEffects = 1 in
+def MOV_FROM_AR_LC : AForm<0x03, 0x0b, (outs GR:$dst), (ins),
+  "mov $dst = ar.lc">, isI;
 
 let mayLoad = 1, mayStore = 1, hasSideEffects = 1, Uses = [AR_CCV] in {
   def CMPXCHG1 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$ptr, GR:$new),
@@ -884,6 +900,10 @@ let isTerminator = 1, isBranch = 1 in {
     "(p0) br.cond.sptk $dst">, isB;
   def BRCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, i64imm:$dst),
     "($qp) br.cond.sptk $dst">, isB;
+  // 'br.cloop TBB': branch while ar.lc is not zero, and decrement ar.lc.
+  let Uses = [AR_LC], Defs = [AR_LC] in
+  def BR_CLOOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
+    "br.cloop.sptk $dst">, isB;
   let isBarrier = 1 in
   def BRL_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "(p0) brl.cond.sptk $dst">, isB;

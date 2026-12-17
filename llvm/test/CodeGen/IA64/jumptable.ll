@@ -25,10 +25,9 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    (p6) br.cond.sptk .LBB0_8
 ; CHECK-NEXT:  // %bb.1: // %entry
 ; CHECK-NEXT:    adds r3 = 3, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    shl r3 = r32, r3
 ; CHECK-NEXT:    addl r8 = @ltoff(.LJTI0_0), r1
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    shl r3 = r32, r3
 ; CHECK-NEXT:    ld8 r8 = [r8]
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    add r3 = r8, r3
