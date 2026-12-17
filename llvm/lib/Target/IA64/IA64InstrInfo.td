@@ -943,9 +943,19 @@ let isTerminator = 1, isBranch = 1 in {
   let Uses = [AR_LC], Defs = [AR_LC] in {
   def BR_CLOOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.cloop.sptk $dst">, isB;
+  // br.cexit is taken only when the count is zero, so it has the hint
+  // "predicted not taken".
   def BR_CEXIT : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
-    "br.cexit.sptk $dst">, isB;
+    "br.cexit.spnt $dst">, isB;
   }
+  // BRCOND_NOTCALL with the other branch hints: static not taken, dynamic
+  // taken, dynamic not taken. IA64BranchHints puts them in place of
+  // BRCOND_NOTCALL (static taken) from the branch probabilities, after all
+  // other passes that examine branches.
+  let isCodeGenOnly = 1 in
+  foreach Hint = ["SPNT", "DPTK", "DPNT"] in
+  def BRCOND_NOTCALL_#Hint : RawForm<0x03, 0xb0, (outs),
+    (ins PR:$qp, i64imm:$dst), "($qp) br.cond."#!tolower(Hint)#" $dst">, isB;
   let isBarrier = 1 in
   def BRL_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "(p0) brl.cond.sptk $dst">, isB;

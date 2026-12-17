@@ -91,7 +91,9 @@ constexpr uint64_t A1Add = 0x10000000000, A4Adds = 0x10800000000,
                    I12DepZ = 0x0a600000000, I21MovToB = 0x00e00100000,
                    I22MovFromB = 0x00188000000, B3Call = 0x0a000000000,
                    B1Cond = 0x08000000000, X3Brl = 0x18000000000,
-                   X4BrlCall = 0x1a000000000, X2Movl = 0x0c000000000;
+                   X4BrlCall = 0x1a000000000, X2Movl = 0x0c000000000,
+                   WhSpnt = 1ULL << 33, WhDptk = 2ULL << 33,
+                   WhDpnt = 3ULL << 33;
 
 #define E(OPC, BASE, UNIT, ...)                                                \
   {                                                                            \
@@ -305,7 +307,12 @@ const EncInfo EncTable[] = {
     E(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
     E(BR_NOTCALL, B1Cond, B, Tgt21),
     E(BR_CLOOP, B1Cond | (5 << 6), B, Tgt21), // B2, btype 5.
-    E(BR_CEXIT, B1Cond | (6 << 6), B, Tgt21), // B2, btype 6.
+    // The branch hint is the wh field, bits 33-34: 0 .sptk, 1 .spnt,
+    // 2 .dptk, 3 .dpnt.
+    E(BR_CEXIT, B1Cond | (6 << 6) | WhSpnt, B, Tgt21), // B2, btype 6.
+    E(BRCOND_NOTCALL_SPNT, B1Cond | WhSpnt, B, QP, Tgt21),
+    E(BRCOND_NOTCALL_DPTK, B1Cond | WhDptk, B, QP, Tgt21),
+    E(BRCOND_NOTCALL_DPNT, B1Cond | WhDpnt, B, QP, Tgt21),
     E(BRL_NOTCALL, X3Brl, LX, Tgt60),
     E(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
     CALL(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),

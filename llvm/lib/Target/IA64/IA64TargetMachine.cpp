@@ -40,6 +40,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeIA64Target() {
   initializeIA64DAGToDAGISelLegacyPass(PR);
   initializeIA64DataSpeculationPass(PR);
   initializeIA64CheckLoadFixupPass(PR);
+  initializeIA64BranchHintsPass(PR);
 }
 
 static Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
@@ -225,8 +226,11 @@ void IA64PassConfig::addPreEmitPass() {
   // Insert stop bits so the assembler can bundle correctly.
   addPass(createIA64BundlingPass());
   // Order the instructions of each group for fewer bundles.
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createIA64BundleOrderPass());
+    // Give the conditional branches the hints of their probabilities.
+    addPass(createIA64BranchHintsPass());
+  }
 }
 
 void IA64PassConfig::addPreEmitPass2() {

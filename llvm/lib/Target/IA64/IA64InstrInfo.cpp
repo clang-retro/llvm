@@ -173,18 +173,81 @@ static bool isCondBranchOpcode(unsigned Opc) {
          isLoopBranchOpcode(Opc);
 }
 
+/// Return the compare that sets the complement of the predicate that
+/// compare \p Opc sets, or 0. Each relation has its complement: the FP
+/// "not" relations (nlt, nle, ...) are true when the operands are unordered,
+/// so they are exact complements of the ordered relations.
+static unsigned invertedCompare(unsigned Opc) {
+  static constexpr std::pair<unsigned, unsigned> Pairs[] = {
+      {IA64::CMPEQ, IA64::CMPNE},      {IA64::CMPGT, IA64::CMPLE},
+      {IA64::CMPGE, IA64::CMPLT},      {IA64::CMPGTU, IA64::CMPLEU},
+      {IA64::CMPGEU, IA64::CMPLTU},    {IA64::FCMPEQ, IA64::FCMPNE},
+      {IA64::FCMPGT, IA64::FCMPNGT},   {IA64::FCMPGE, IA64::FCMPNGE},
+      {IA64::FCMPLT, IA64::FCMPNLT},   {IA64::FCMPLE, IA64::FCMPNLE},
+      {IA64::FCMPORD, IA64::FCMPUNORD}};
+  for (auto [A, B] : Pairs) {
+    if (Opc == A)
+      return B;
+    if (Opc == B)
+      return A;
+  }
+  return 0;
+}
+
+/// Return the compare in \p MBB that sets predicate \p Pred for the branch
+/// \p Br, if the branch can use its complement in its place: the compare
+/// has a complement relation, and \p Br is the only reader of \p Pred.
+/// Else return null.
+static MachineInstr *findInvertibleCompare(MachineBasicBlock &MBB,
+                                           MachineInstr &Br, Register Pred) {
+  const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  const TargetRegisterInfo *TRI = MRI.getTargetRegisterInfo();
+  if (Pred.isVirtual()) {
+    MachineInstr *Def = MRI.getVRegDef(Pred);
+    if (!Def || Def->getParent() != &MBB ||
+        !invertedCompare(Def->getOpcode()) || !MRI.hasOneNonDBGUse(Pred))
+      return nullptr;
+    return Def;
+  }
+  if (Pred == IA64::p0 || !MRI.tracksLiveness())
+    return nullptr;
+  for (MachineBasicBlock *Succ : MBB.successors())
+    if (Succ->isLiveIn(Pred))
+      return nullptr;
+  for (MachineBasicBlock::reverse_iterator I = Br.getReverseIterator(),
+                                           E = MBB.rend();
+       ++I != E;) {
+    if (I->isDebugInstr())
+      continue;
+    if (I->readsRegister(Pred, TRI) || I->isCall())
+      return nullptr;
+    if (I->modifiesRegister(Pred, TRI))
+      return invertedCompare(I->getOpcode()) &&
+                     I->getOperand(0).getReg() == Pred
+                 ? &*I
+                 : nullptr;
+  }
+  return nullptr;
+}
+
 /// Get the target and the condition of a conditional branch. The condition
 /// of br.cond is its qualifying predicate register (operand 0; the target is
-/// operand 1). The condition of br.cloop and br.cexit is their opcode as an
+/// operand 1). If the compare that sets the predicate can be inverted (see
+/// findInvertibleCompare), an immediate follows: 0, or 1 when the condition
+/// is reversed. The condition of br.cloop and br.cexit is their opcode as an
 /// immediate, because they branch on ar.lc (the target is operand 0).
-static void parseCondBranch(MachineInstr *LastInst, MachineBasicBlock *&TBB,
+static void parseCondBranch(MachineBasicBlock &MBB, MachineInstr *LastInst,
+                            MachineBasicBlock *&TBB,
                             SmallVectorImpl<MachineOperand> &Cond) {
   if (isLoopBranchOpcode(LastInst->getOpcode())) {
     Cond.push_back(MachineOperand::CreateImm(LastInst->getOpcode()));
     TBB = LastInst->getOperand(0).getMBB();
     return;
   }
-  Cond.push_back(LastInst->getOperand(0)); // the predicate
+  const MachineOperand &Pred = LastInst->getOperand(0);
+  Cond.push_back(Pred);
+  if (findInvertibleCompare(MBB, *LastInst, Pred.getReg()))
+    Cond.push_back(MachineOperand::CreateImm(0));
   TBB = LastInst->getOperand(1).getMBB();
 }
 
@@ -210,7 +273,7 @@ bool IA64InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
       return false;
     }
     if (isCondBranchOpcode(LastOpc)) {
-      parseCondBranch(LastInst, TBB,
+      parseCondBranch(MBB, LastInst, TBB,
                       Cond); // ends with fall-through cond branch
       return false;
     }
@@ -242,7 +305,7 @@ bool IA64InstrInfo::analyzeBranch(MachineBasicBlock &MBB,
 
   // Conditional branch to TBB followed by an unconditional branch to FBB.
   if (isCondBranchOpcode(SecondLastOpc) && isUncondBranchOpcode(LastOpc)) {
-    parseCondBranch(SecondLastInst, TBB, Cond);
+    parseCondBranch(MBB, SecondLastInst, TBB, Cond);
     FBB = LastInst->getOperand(0).getMBB();
     return false;
   }
@@ -280,8 +343,7 @@ unsigned IA64InstrInfo::insertBranch(
     ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
   assert(!BytesAdded && "code size not handled");
   assert(TBB && "insertBranch must not be told to insert a fallthrough");
-  assert(Cond.size() <= 1 &&
-         "IA64 branch condition is a single qualifying predicate!");
+  assert(Cond.size() <= 2 && "IA64 branch condition has at most 2 parts!");
 
   if (Cond.empty()) {
     // Unconditional branch.
@@ -296,6 +358,43 @@ unsigned IA64InstrInfo::insertBranch(
     assert(isLoopBranchOpcode(Cond[0].getImm()) && "unknown branch condition");
     BuildMI(&MBB, DL, get(Cond[0].getImm())).addMBB(TBB);
   } else {
+    if (Cond.size() == 2 && Cond[1].getImm()) {
+      // A reversed condition: give the compare the complement relation.
+      // analyzeBranch found that the branch is its only reader. The old
+      // branches are removed, so the compare is the last write of the
+      // predicate in the block, with no reader after it.
+      Register Pred = Cond[0].getReg();
+      MachineInstr *Cmp = nullptr;
+      if (Pred.isVirtual()) {
+        Cmp = MBB.getParent()->getRegInfo().getVRegDef(Pred);
+      } else {
+        for (MachineInstr &I : llvm::reverse(MBB)) {
+          if (I.isDebugInstr())
+            continue;
+          if (I.modifiesRegister(Pred, &RI)) {
+            Cmp = &I;
+            break;
+          }
+          if (I.readsRegister(Pred, &RI))
+            break;
+        }
+      }
+      if (!Cmp || Cmp->getParent() != &MBB ||
+          !invertedCompare(Cmp->getOpcode()))
+        report_fatal_error("IA64: cannot reverse a branch condition here");
+      Cmp->setDesc(get(invertedCompare(Cmp->getOpcode())));
+      // A debug value of the predicate after the compare is now wrong.
+      if (Pred.isVirtual())
+        for (MachineInstr &DI : llvm::make_early_inc_range(
+                 MBB.getParent()->getRegInfo().use_instructions(Pred)))
+          if (DI.isDebugValue())
+            DI.setDebugValueUndef();
+      for (MachineBasicBlock::iterator I = std::next(Cmp->getIterator()),
+                                       E = MBB.end();
+           I != E; ++I)
+        if (I->isDebugValue() && I->readsRegister(Pred, &RI))
+          I->setDebugValueUndef();
+    }
     BuildMI(&MBB, DL, get(IA64::BRCOND_NOTCALL)).add(Cond[0]).addMBB(TBB);
   }
   if (!FBB)
@@ -308,13 +407,12 @@ unsigned IA64InstrInfo::insertBranch(
 
 bool IA64InstrInfo::reverseBranchCondition(
     SmallVectorImpl<MachineOperand> &Cond) const {
-  // The condition is a single qualifying predicate register. Its complement is
-  // not available - the CMP* instructions discard the complement predicate
-  // (they write 'p0' for it) - so the condition cannot be reversed in place.
-  // Returning true signals "cannot reverse"; callers fall back accordingly
-  // (e.g. they still remove a redundant fall-through branch, which needs no
-  // reversal).
-  return true;
+  // A predicate condition with a second part can be reversed: insertBranch
+  // gives the compare the complement relation. Others cannot (true).
+  if (Cond.size() != 2 || !Cond[1].isImm())
+    return true;
+  Cond[1].setImm(!Cond[1].getImm());
+  return false;
 }
 
 /// The prologue and epilogue instructions are scheduling boundaries.

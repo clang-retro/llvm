@@ -20,7 +20,7 @@ define void @cond_br(i64 %a, i64 %b) {
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    cmp.ge p6, p0 = r32, r33
-; CHECK-NEXT:    (p6) br.cond.sptk .LBB0_2
+; CHECK-NEXT:    (p6) br.cond.dptk .LBB0_2
 ; CHECK-NEXT:  // %bb.1: // %then
 ; CHECK-NEXT:    adds out0 = 1, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3

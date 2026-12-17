@@ -14,7 +14,7 @@
 ; CHECK:       mov ar.lc = [[N:r[0-9]+]]
 ; CHECK:       ld8 [[V:r[0-9]+]] = [r32]
 ; CHECK-NEXT:  ;;
-; CHECK-NEXT:  br.cexit.sptk [[EPI:.LBB0_[0-9]+]]
+; CHECK-NEXT:  br.cexit.spnt [[EPI:.LBB0_[0-9]+]]
 ; CHECK-NEXT:  [[KERNEL:.LBB0_[0-9]+]]:
 ; CHECK-NEXT:  // =>This Inner Loop Header
 ; CHECK-NEXT:  ;;
@@ -35,8 +35,8 @@
 ; OFF-NEXT:    br.cloop.sptk
 
 ; br.cexit (B2, btype 6) is a loop branch: it goes only in slot 2. The bundle
-; at 0x40 is MIB with a stop (0x11), and slot 2 has br.cexit.
-; OBJ: 000040 11 00 00 00 01 00 00 00 00 02 00 c0 30 00 00 40
+; at 0x40 is MIB with a stop (0x11), and slot 2 has br.cexit.spnt (wh = 1).
+; OBJ: 000040 11 00 00 00 01 00 00 00 00 02 00 c0 30 00 00 41
 define i64 @sum(ptr %a, i64 %n) {
 entry:
   %c = icmp sgt i64 %n, 0
