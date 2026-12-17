@@ -1183,3 +1183,48 @@ foreach I = ["LD1", "LD2", "LD4", "LD8", "LDF4", "LDF8", "LDFE"] in
   defm I : PredForm<I, 1>;
 foreach I = ["ST1", "ST2", "ST4", "ST8", "STF4", "STF8", "STFE"] in
   defm I : PredForm<I, 2>;
+
+// Compares with two targets: "cmp.lt p6, p7 = r8, r9" writes the relation
+// to p6 and its complement to p7. If-conversion (getComplementPred) makes
+// these forms for the "else" block. The two targets are mutually exclusive,
+// so the stop pass lets instructions that they predicate write the same
+// register in one instruction group. The table IA64PairForms connects each
+// form to its one-target compare. The code emitter puts the second target
+// in the predicate field that the one-target compare does not use.
+
+class IA64PairForm<Instruction base, Instruction pair> {
+  Instruction Base = base;
+  Instruction Pair = pair;
+}
+
+def IA64PairForms : GenericTable {
+  let FilterClass = "IA64PairForm";
+  let Fields = ["Base", "Pair"];
+  let PrimaryKey = ["Base"];
+  let PrimaryKeyName = "getPairFormByBase";
+}
+
+def getPairFormByPair : SearchIndex {
+  let Table = IA64PairForms;
+  let Key = ["Pair"];
+}
+
+/// Make NAME_PAIR from the one-target compare Name.
+multiclass PairForm<string Name> {
+  defvar B = !cast<Instruction>(Name);
+  def _PAIR : InstIA64<0, (outs PR:$dst, PR:$dst2), B.InOperandList,
+                       !subst(", p0 =", ", $dst2 =", B.AsmString)> {
+    let hasSideEffects = 0;
+    let Uses = B.Uses;
+    let isCodeGenOnly = 1;
+  }
+  def : IA64PairForm<B, !cast<Instruction>(NAME # "_PAIR")>;
+}
+
+foreach I = ["CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
+             "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
+             "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
+             "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
+             "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
+             "FCMPUNORD"] in
+  defm I : PairForm<I>;

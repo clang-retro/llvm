@@ -59,7 +59,14 @@ struct IA64PredForm {
   bool HasOld;
 };
 
+/// One compare with two targets (NAME_PAIR) and its one-target compare.
+struct IA64PairForm {
+  unsigned Base;
+  unsigned Pair;
+};
+
 #define GET_IA64PredForms_DECL
+#define GET_IA64PairForms_DECL
 #include "IA64GenSearchableTables.inc"
 } // namespace IA64
 } // namespace llvm

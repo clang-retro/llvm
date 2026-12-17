@@ -165,8 +165,16 @@ place of a branch around a small block.
   bits 0-5.
 - The early if-predicator (`-ia64-ifcvt`, on by default) runs on the SSA
   form. It predicates a triangle (if) or a diamond (if-else) and removes
-  the branch. The "else" block uses the complement predicate: a copy of
-  the compare with the complement relation.
+  the branch. The "else" block uses the complement predicate. The compare
+  gets a second target (`NAME_PAIR`, table `IA64PairForms`): `cmp.lt p6,
+  p7 = r8, r9` writes the relation to `p6` and its complement to `p7`.
+- The two targets of one compare are mutually exclusive: only one of the
+  instructions that they predicate executes. So the stop pass lets these
+  instructions write and read the same register in one instruction group.
+  GNU `as` finds the same relation from the compare.
+- The old value that a predicated form reads is not a read in the
+  hardware. The stop pass ignores it, and the schedulers give its
+  dependence the latency 0.
 - At the merge, a value that a predicated form makes writes the merge
   register directly, with the value of the other path as its old value.
   Otherwise a predicated `mov` selects the value.

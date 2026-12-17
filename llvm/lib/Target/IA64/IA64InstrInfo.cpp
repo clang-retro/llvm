@@ -456,38 +456,35 @@ bool IA64InstrInfo::isPredicable(const MachineInstr &MI) const {
   return true;
 }
 
+/// Return the predicate that is the complement of virtual predicate \p P,
+/// if the compare that sets \p P has two targets. Else return an invalid
+/// register.
+static Register findComplementPred(const MachineRegisterInfo &MRI,
+                                   Register P) {
+  MachineInstr *Cmp = MRI.getVRegDef(P);
+  if (!Cmp || !IA64::getPairFormByPair(Cmp->getOpcode()))
+    return Register();
+  return Cmp->getOperand(0).getReg() == P ? Cmp->getOperand(1).getReg()
+                                          : Cmp->getOperand(0).getReg();
+}
+
 /// Return the predicate that is the complement of virtual predicate \p P.
-/// The compare that sets \p P gets a copy with the complement relation
-/// directly after it, or an earlier copy is used again. Return an invalid
-/// register if the compare has no complement relation.
+/// The compare that sets \p P becomes a compare with two targets
+/// (IA64PairForms): the second target is the complement. Return an invalid
+/// register if the compare has no such form.
 static Register getComplementPred(const TargetInstrInfo &TII,
                                   MachineRegisterInfo &MRI, Register P) {
+  if (Register C = findComplementPred(MRI, P))
+    return C;
   MachineInstr *Cmp = MRI.getVRegDef(P);
-  unsigned Inv = Cmp ? invertedCompare(Cmp->getOpcode()) : 0;
-  if (!Inv)
+  const IA64::IA64PairForm *F =
+      Cmp ? IA64::getPairFormByBase(Cmp->getOpcode()) : nullptr;
+  if (!F)
     return Register();
-  MachineBasicBlock::iterator Next = std::next(Cmp->getIterator());
-  // A copy that an earlier call made.
-  if (Next != Cmp->getParent()->end() && Next->getOpcode() == Inv &&
-      Next->getNumOperands() == Cmp->getNumOperands() &&
-      std::equal(Cmp->operands_begin() + 1, Cmp->operands_end(),
-                 Next->operands_begin() + 1,
-                 [](const MachineOperand &A, const MachineOperand &B) {
-                   return A.isIdenticalTo(B) ||
-                          (A.isReg() && B.isReg() && A.getReg() == B.getReg());
-                 }))
-    return Next->getOperand(0).getReg();
   Register C = MRI.createVirtualRegister(&IA64::PRRegClass);
-  MachineInstr *Copy = Cmp->getMF()->CloneMachineInstr(Cmp);
-  Copy->setDesc(TII.get(Inv));
-  Copy->getOperand(0).setReg(C);
-  for (MachineOperand &MO : Copy->uses())
-    if (MO.isReg())
-      MO.setIsKill(false);
-  for (MachineOperand &MO : Cmp->uses())
-    if (MO.isReg())
-      MO.setIsKill(false);
-  Cmp->getParent()->insertAfter(Cmp->getIterator(), Copy);
+  Cmp->setDesc(TII.get(F->Pair));
+  Cmp->insert(Cmp->operands_begin() + 1,
+              MachineOperand::CreateReg(C, /*isDef=*/true));
   return C;
 }
 
@@ -667,19 +664,10 @@ void IA64InstrInfo::insertSelect(MachineBasicBlock &MBB,
   MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
   bool Reversed = Cond.size() == 2 && Cond[1].getImm();
   Register P = Cond[0].getReg();
-  // The predicate of each value, if it exists already. Do not make a
-  // complement compare only to look for a predicated form that uses it.
+  // The predicate of each value, if it exists already. Do not give the
+  // compare a second target only to look for a form that uses it.
   auto existing = [&](bool Invert) -> Register {
-    if (Reversed == Invert)
-      return P;
-    MachineInstr *Cmp = P.isVirtual() ? MRI.getVRegDef(P) : nullptr;
-    if (!Cmp)
-      return Register();
-    MachineBasicBlock::iterator Next = std::next(Cmp->getIterator());
-    if (Next == Cmp->getParent()->end() ||
-        Next->getOpcode() != invertedCompare(Cmp->getOpcode()))
-      return Register();
-    return Next->getOperand(0).getReg();
+    return Reversed == Invert ? P : findComplementPred(MRI, P);
   };
   if (P.isVirtual() &&
       (foldSelect(MRI, MBB, DstReg, TrueReg, FalseReg, existing(false)) ||

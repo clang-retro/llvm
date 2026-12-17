@@ -12,6 +12,7 @@
 
 #include "IA64Subtarget.h"
 #include "IA64.h"
+#include "MCTargetDesc/IA64MCTargetDesc.h"
 #include "llvm/CodeGen/MachineInstr.h"
 #include "llvm/CodeGen/ScheduleDAGInstrs.h"
 #include "llvm/CodeGen/ScheduleDAGMutation.h"
@@ -80,4 +81,15 @@ public:
 void IA64Subtarget::getSMSMutations(
     std::vector<std::unique_ptr<ScheduleDAGMutation>> &Mutations) const {
   Mutations.push_back(std::make_unique<IA64LoopCarriedLatency>());
+}
+
+void IA64Subtarget::adjustSchedDependency(
+    SUnit *Def, int DefOpIdx, SUnit *Use, int UseOpIdx, SDep &Dep,
+    const TargetSchedModel *SchedModel) const {
+  if (Dep.getKind() != SDep::Data || UseOpIdx != 1 || !Use->isInstr())
+    return;
+  unsigned Opc = Use->getInstr()->getOpcode();
+  const IA64::IA64PredForm *F = IA64::getPredFormByPred(Opc);
+  if ((F && F->HasOld) || Opc == IA64::CMOV || Opc == IA64::CFMOV)
+    Dep.setLatency(0);
 }

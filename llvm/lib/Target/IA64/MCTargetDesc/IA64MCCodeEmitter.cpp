@@ -377,8 +377,11 @@ bool isFPReg(MCRegister Reg) { return Reg >= IA64::F0 && Reg <= IA64::F127; }
 bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
                              SlotNeed &Out) {
   Out = SlotNeed();
-  // A predicated form uses the unit of its base instruction.
+  // A predicated form or a compare with two targets uses the unit of its
+  // base instruction.
   if (const IA64PredForm *P = getPredFormByPred(Opc))
+    Opc = P->Base;
+  else if (const IA64PairForm *P = getPairFormByPair(Opc))
     Opc = P->Base;
   if (Opc == IA64::ALLOC) {
     Out.Unit = UnitM;
@@ -439,6 +442,21 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
         Base.addOperand(MI.getOperand(I));
     IA64EncodedInst Enc = encodeSlot(Base);
     Enc.Slot |= field(regNum(MI.getOperand(NumOps - 1).getReg()), 0, 6);
+    return Enc;
+  }
+
+  // A compare with two targets (IA64PairForms): encode the one-target
+  // compare without the second target (operand 1). Then put the second
+  // target in the predicate field that the one-target compare does not use.
+  if (const IA64::IA64PairForm *P = IA64::getPairFormByPair(Opc)) {
+    MCInst Base;
+    Base.setOpcode(P->Base);
+    for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I)
+      if (I != 1)
+        Base.addOperand(MI.getOperand(I));
+    IA64EncodedInst Enc = encodeSlot(Base);
+    bool FirstInP1 = lookup(P->Base)->Ops[0] == P1;
+    Enc.Slot |= field(regNum(MI.getOperand(1).getReg()), FirstInP1 ? 27 : 6, 6);
     return Enc;
   }
 

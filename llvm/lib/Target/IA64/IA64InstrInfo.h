@@ -76,8 +76,8 @@ public:
   bool isPredicable(const MachineInstr &MI) const override;
 
   /// Change \p MI into its predicated form with the predicate of the branch
-  /// condition \p Pred. A reversed condition uses the complement compare
-  /// (getComplementPred). The old value of the result is a new
+  /// condition \p Pred. A reversed condition uses the complement: the
+  /// second target of the compare (getComplementPred). The old value of the result is a new
   /// IMPLICIT_DEF register: insertSelect can replace it. SSA form only.
   bool PredicateInstruction(MachineInstr &MI,
                             ArrayRef<MachineOperand> Pred) const override;

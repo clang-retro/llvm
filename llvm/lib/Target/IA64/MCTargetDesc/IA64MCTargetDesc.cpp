@@ -58,6 +58,7 @@ using namespace llvm;
 namespace llvm {
 namespace IA64 {
 #define GET_IA64PredForms_IMPL
+#define GET_IA64PairForms_IMPL
 #include "IA64GenSearchableTables.inc"
 } // namespace IA64
 } // namespace llvm

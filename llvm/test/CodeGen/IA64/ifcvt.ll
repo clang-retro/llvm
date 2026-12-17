@@ -4,7 +4,9 @@
 
 ; If-conversion: the early if-predicator gives the instructions of a small
 ; "if" block the predicate of the branch, and the branch goes away. The
-; "else" block uses the complement predicate from a second compare. A value
+; "else" block uses the complement predicate: the compare gets a second
+; target. The stop pass lets the two halves write one register in one
+; instruction group, because only one of them executes. A value
 ; that a predicated instruction makes for a PHI writes the PHI register
 ; directly: when the predicate is false, the register keeps the value of
 ; the other path.
@@ -12,7 +14,7 @@
 ; NOCVT-LABEL: tri_store#:
 ; NOCVT: br.cond
 ; CHECK-LABEL: tri_store#:
-; CHECK: cmp.lt [[P:p[0-9]+]], p0 = 5, r33
+; CHECK: cmp.ge p{{[0-9]+}}, [[P:p[0-9]+]] = 5, r33
 ; CHECK: ([[P]]) st8 [r32] = r33
 ; CHECK-NOT: br.cond
 ; CHECK: br.ret
@@ -28,8 +30,7 @@ exit:
 }
 
 ; CHECK-LABEL: diamond_store#:
-; CHECK-DAG: cmp.ge [[F:p[0-9]+]], p0 = r34, r35
-; CHECK-DAG: cmp.lt [[T:p[0-9]+]], p0 = r34, r35
+; CHECK: cmp.ge [[F:p[0-9]+]], [[T:p[0-9]+]] = r34, r35
 ; CHECK-DAG: ([[F]]) st8 [r33] = r35
 ; CHECK-DAG: ([[T]]) st8 [r32] = r34
 ; CHECK-NOT: br.cond
@@ -49,7 +50,7 @@ exit:
 }
 
 ; CHECK-LABEL: tri_fold#:
-; CHECK: cmp.eq [[P:p[0-9]+]], p0 = 0, r33
+; CHECK: cmp.ne p{{[0-9]+}}, [[P:p[0-9]+]] = 0, r33
 ; CHECK: mov r8 = r34
 ; CHECK: ([[P]]) ld8 [[V:r[0-9]+]] = [r32]
 ; CHECK: ([[P]]) add r8 = [[V]], r8
@@ -69,12 +70,14 @@ exit:
 }
 
 ; CHECK-LABEL: diamond_fold#:
-; CHECK-DAG: fcmp.nlt [[F:p[0-9]+]], p0 = f8, f9
-; CHECK-DAG: fcmp.lt [[T:p[0-9]+]], p0 = f8, f9
+; CHECK: fcmp.nlt [[F:p[0-9]+]], [[T:p[0-9]+]] = f8, f9
+; CHECK-NEXT: ;;
 ; CHECK-DAG: ([[F]]) ldfd [[B:f[0-9]+]] = [r33]
 ; CHECK-DAG: ([[T]]) ldfd [[A:f[0-9]+]] = [r32]
-; CHECK: ([[F]]) fadd.d [[R:f[0-9]+]] = [[B]], f9
-; CHECK: ([[T]]) fmpy.d [[R]] = [[A]], f8
+; CHECK: ;;
+; CHECK-NEXT: ([[F]]) fadd.d [[R:f[0-9]+]] = [[B]], f9
+; CHECK-NEXT: ([[T]]) fmpy.d [[R]] = [[A]], f8
+; CHECK-NEXT: ;;
 ; CHECK-NOT: br.cond
 ; CHECK: mov f8 = [[R]]
 define double @diamond_fold(ptr %p, ptr %q, double %x, double %y) {
