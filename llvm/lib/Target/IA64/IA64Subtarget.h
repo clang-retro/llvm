@@ -66,6 +66,19 @@ public:
   /// final order puts independent instructions in one group.
   bool enablePostRAMachineScheduler() const override { return true; }
 
+  /// Let the schedulers use alias analysis (type-based and scoped too), so
+  /// that a load can move above a store to other memory. An in-order
+  /// processor cannot do this at run time.
+  bool useAA() const override { return true; }
+
+  /// The old value that a predicated form or a predicated mov reads (its
+  /// tied operand) is not a read in the hardware: the instruction only
+  /// writes after the instruction that wrote the old value. Give that
+  /// dependence the latency 0.
+  void adjustSchedDependency(SUnit *Def, int DefOpIdx, SUnit *Use,
+                             int UseOpIdx, SDep &Dep,
+                             const TargetSchedModel *SchedModel) const override;
+
   /// The software pipeliner uses the scheduling model, not a DFA: the
   /// IA-64 model has no itineraries.
   bool useDFAforSMS() const override { return false; }

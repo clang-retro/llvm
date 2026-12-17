@@ -20,7 +20,7 @@ define void @cond_br(i64 %a, i64 %b) {
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    cmp.ge p6, p0 = r32, r33
-; CHECK-NEXT:    (p6) br.cond.sptk .LBB0_2
+; CHECK-NEXT:    (p6) br.cond.dptk .LBB0_2
 ; CHECK-NEXT:  // %bb.1: // %then
 ; CHECK-NEXT:    adds out0 = 1, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
@@ -58,10 +58,9 @@ define i64 @loop(i64 %n) {
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,2,0,0
 ; CHECK-NEXT:    .body
+; CHECK-NEXT:    cmp.lt p6, p0 = 1, r32
 ; CHECK-NEXT:    adds r8 = 1, r0
 ; CHECK-NEXT:    mov r3 = ar.lc
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.gt p6, p0 = r32, r8
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    (p6) mov r8 = r32
 ; CHECK-NEXT:    ;;

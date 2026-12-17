@@ -28,6 +28,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Transforms/Scalar.h"
 #include <optional>
 
 using namespace llvm;
@@ -38,6 +39,9 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeIA64Target() {
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeIA64DAGToDAGISelLegacyPass(PR);
+  initializeIA64DataSpeculationPass(PR);
+  initializeIA64CheckLoadFixupPass(PR);
+  initializeIA64BranchHintsPass(PR);
 }
 
 static Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
@@ -164,6 +168,7 @@ public:
   }
 
   void addIRPasses() override;
+  bool addILPOpts() override;
   bool addInstSelector() override;
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
@@ -180,11 +185,20 @@ TargetPassConfig *IA64TargetMachine::createPassConfig(PassManagerBase &PM) {
   return new IA64PassConfig(*this, PM);
 }
 
+static cl::opt<bool> EnableIA64LoopPrefetch(
+    "ia64-loop-prefetch", cl::Hidden, cl::init(false),
+    cl::desc("Add lfetch instructions for strided loads and stores in loops"));
+
 void IA64PassConfig::addIRPasses() {
   // Expand atomics the backend cannot select directly: turn every atomicrmw
   // into a cmpxchg loop (shouldExpandAtomicRMWInIR) and bracket stronger-than-
   // monotonic atomics with fences (shouldInsertFencesForAtomic).
   addPass(createAtomicExpandLegacyPass());
+
+  // Prefetch the strided data of loops with lfetch (off by default: the
+  // simulator does not model the caches, so the gain is not measured yet).
+  if (EnableIA64LoopPrefetch && getOptLevel() != CodeGenOptLevel::None)
+    addPass(createLoopDataPrefetchPass());
 
   TargetPassConfig::addIRPasses();
 
@@ -193,6 +207,20 @@ void IA64PassConfig::addIRPasses() {
   // reduction has run, so it sees the plain loops.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createHardwareLoopsLegacyPass());
+}
+
+static cl::opt<bool>
+    EnableIA64IfConversion("ia64-ifcvt", cl::Hidden, cl::init(true),
+                           cl::desc("Predicate small if-then and if-then-else "
+                                    "blocks in place of the branches"));
+
+bool IA64PassConfig::addILPOpts() {
+  // Predicate the small blocks of an if (IA64InstrInfo::PredicateInstruction
+  // and isProfitableToIfCvt). A loop body that becomes one block can then
+  // be software pipelined.
+  if (EnableIA64IfConversion)
+    addPass(&EarlyIfPredicatorID);
+  return true;
 }
 
 bool IA64PassConfig::addInstSelector() {
@@ -210,16 +238,24 @@ void IA64PassConfig::addPreRegAlloc() {
   // Software pipelining of the counted loops (br.cloop).
   if (EnableIA64Pipeliner)
     addPass(&MachinePipelinerID);
+  // Move loads above the stores that can alias them (ld.a and ld.c).
+  addPass(createIA64DataSpeculationPass());
   // Give the caller its ar.lc back in a function with counted loops.
   addPass(createIA64SaveLoopCountPass());
 }
 
 void IA64PassConfig::addPreEmitPass() {
+  // Check that each check load has its advanced load in the same register.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createIA64CheckLoadFixupPass());
   // Insert stop bits so the assembler can bundle correctly.
   addPass(createIA64BundlingPass());
   // Order the instructions of each group for fewer bundles.
-  if (getOptLevel() != CodeGenOptLevel::None)
+  if (getOptLevel() != CodeGenOptLevel::None) {
     addPass(createIA64BundleOrderPass());
+    // Give the conditional branches the hints of their probabilities.
+    addPass(createIA64BranchHintsPass());
+  }
 }
 
 void IA64PassConfig::addPreEmitPass2() {

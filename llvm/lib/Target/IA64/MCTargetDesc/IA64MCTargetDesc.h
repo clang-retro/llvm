@@ -49,4 +49,27 @@ std::unique_ptr<MCObjectTargetWriter> createIA64ELFObjectWriter(uint8_t OSABI);
 #define GET_INSTRINFO_MC_HELPER_DECLS
 #include "IA64GenInstrInfo.inc"
 
+namespace llvm {
+namespace IA64 {
+/// One predicated form (NAME_P) and its base instruction. OldIdx is the
+/// index of the operand that holds the old value of the first result, or 0
+/// if the form has none.
+struct IA64PredForm {
+  unsigned Base;
+  unsigned Pred;
+  uint8_t OldIdx;
+};
+
+/// One compare with two targets (NAME_PAIR) and its one-target compare.
+struct IA64PairForm {
+  unsigned Base;
+  unsigned Pair;
+};
+
+#define GET_IA64PredForms_DECL
+#define GET_IA64PairForms_DECL
+#include "IA64GenSearchableTables.inc"
+} // namespace IA64
+} // namespace llvm
+
 #endif // LLVM_LIB_TARGET_IA64_MCTARGETDESC_IA64MCTARGETDESC_H

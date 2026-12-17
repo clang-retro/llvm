@@ -25,8 +25,8 @@ define void @call_fp(ptr %fp) {
 ; CHECK-NEXT:    adds r3 = 8, r32
 ; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    mov b6 = r8
 ; CHECK-NEXT:    ld8 r3 = [r3]
+; CHECK-NEXT:    mov b6 = r8
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r3
 ; CHECK-NEXT:    ;;

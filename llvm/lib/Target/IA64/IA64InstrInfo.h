@@ -67,6 +67,51 @@ public:
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
 
+  /// Return true if \p MI is a predicated form (IA64PredForms).
+  bool isPredicated(const MachineInstr &MI) const override;
+
+  /// Return true if \p MI has a predicated form, or is a copy between two
+  /// virtual general or FP registers (it becomes a predicated mov). An
+  /// instruction that writes a physical register is not predicable.
+  bool isPredicable(const MachineInstr &MI) const override;
+
+  /// Change \p MI into its predicated form with the predicate of the branch
+  /// condition \p Pred. A reversed condition uses the complement: the
+  /// second target of the compare (getComplementPred). The old value of the result is a new
+  /// IMPLICIT_DEF register: insertSelect can replace it. SSA form only.
+  bool PredicateInstruction(MachineInstr &MI,
+                            ArrayRef<MachineOperand> Pred) const override;
+
+  /// Decide if predication of \p MBB (a triangle) is better than the
+  /// branch. The cost is the issue cycles of the block on the path that
+  /// did not execute it. The gain is the branch and the expected
+  /// misprediction penalty.
+  bool isProfitableToIfCvt(MachineBasicBlock &MBB, unsigned NumCycles,
+                           unsigned ExtraPredCycles,
+                           BranchProbability Probability) const override;
+
+  /// Decide if predication of a diamond (\p TMBB and \p FMBB) is better
+  /// than the branch, as for a triangle.
+  bool isProfitableToIfCvt(MachineBasicBlock &TMBB, unsigned NumTCycles,
+                           unsigned ExtraTCycles, MachineBasicBlock &FMBB,
+                           unsigned NumFCycles, unsigned ExtraFCycles,
+                           BranchProbability Probability) const override;
+
+  /// A select of two general or FP registers is one predicated mov.
+  bool canInsertSelect(const MachineBasicBlock &MBB,
+                       ArrayRef<MachineOperand> Cond, Register DstReg,
+                       Register TrueReg, Register FalseReg,
+                       SelectExpansion &Exp) const override;
+
+  /// Insert a select. If one value comes from a predicated form with the
+  /// same predicate and an IMPLICIT_DEF old value, that form writes
+  /// \p DstReg and uses the other value as its old value: no mov is
+  /// necessary.
+  void insertSelect(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+                    const DebugLoc &DL, Register DstReg,
+                    ArrayRef<MachineOperand> Cond, Register TrueReg,
+                    Register FalseReg) const override;
+
   /// Return true if the schedulers must not move instructions across \p MI.
   /// The prologue and epilogue instructions are boundaries, so that their
   /// unwind directives (.save, .fframe, .body, .restore) stay correct.

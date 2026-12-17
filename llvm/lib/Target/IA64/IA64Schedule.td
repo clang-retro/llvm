@@ -68,6 +68,7 @@ def WriteIA64MM : SchedWrite;      // Multimedia: shr/shl by register, mix,
 def WriteIA64MovL : SchedWrite;    // movl (L+X, I port).
 def WriteIA64Load : SchedWrite;    // Integer load (M0, M1).
 def WriteIA64FLoad : SchedWrite;   // FP load (M0, M1, from the L2).
+def WriteIA64LdC : SchedWrite;     // Check load (ld.c) that hits the ALAT.
 def WriteIA64Store : SchedWrite;   // Integer or FP store (M2, M3).
 def WriteIA64Atomic : SchedWrite;  // cmpxchg.
 def WriteIA64GetF : SchedWrite;    // getf (FR to GR).
@@ -90,6 +91,9 @@ def : WriteRes<WriteIA64MovL, [IA64PortInt]> { let Latency = 1; }
 def : WriteRes<WriteIA64Load, [IA64PortLoad]> { let Latency = 1; }
 // M + 1 with M = 5 (L2 hit).
 def : WriteRes<WriteIA64FLoad, [IA64PortLoad]> { let Latency = 6; }
+// A check load that hits the ALAT gives its value with no latency (Itanium 2
+// manual, table 4-1); the consumer is in the next instruction group.
+def : WriteRes<WriteIA64LdC, [IA64PortLoad]> { let Latency = 1; }
 def : WriteRes<WriteIA64Store, [IA64PortStore]> { let Latency = 1; }
 // cmpxchg reads and writes the L1D. Use the L2 latency, because the manual
 // gives no lower value.
@@ -105,25 +109,31 @@ def : WriteRes<WriteIA64Branch, [IA64PortB]> { let Latency = 0; }
 
 // A-type instructions: arithmetic, logical operations, compares, moves.
 def : InstRW<[WriteIA64ALU], (instregex
-  "^(ADD|ADD1|ADDIMM14|ADDIMM22|ADDL|ADDL_EA|ADDL_GA|ADDS|SUB|SUB1|SUBIMM8)$",
-  "^(AND|ANDCM|OR|XOR|pOR|SHLADD|MOV|MOVSIMM14|MOVSIMM22|CMOV|PMOV)$",
+  "^(ADD|ADD1|ADDIMM14|ADDIMM22|ADDL|ADDL_EA|ADDL_GA|ADDS|SUB|SUB1|SUBIMM8)(_P)?$",
+  "^(AND|ANDCM|OR|XOR|pOR|SHLADD|MOV|MOVSIMM14|MOVSIMM22|CMOV|PMOV)(_P)?$",
   "^(CADDIMM22|TPCADDIMM22|TPCADDS)$", "^T?P?B?CMP(EQ|NE|GE|GT|LE|LT|IMM8)")>;
 // The fixed shifts are extr and dep: one cycle, like the ALU.
 def : InstRW<[WriteIA64Shift], (instregex
-  "^(SHLI|SHRUI|SHRSI|DEPZ|EXTRU|SXT[124]|ZXT[124])$")>;
+  "^(SHLI|SHRUI|SHRSI|DEPZ|EXTRU|SXT[124]|ZXT[124])(_P)?$")>;
 def : InstRW<[WriteIA64MM], (instregex
-  "^(SHL|SHRU|SHRS|POPCNT|MIX[124][LR])$")>;
+  "^(SHL|SHRU|SHRS|POPCNT|MIX[124][LR])(_P)?$")>;
 def : InstRW<[WriteIA64MovL], (instregex "^MOVL")>;
-def : InstRW<[WriteIA64Load], (instregex "^LD[1248]$")>;
-def : InstRW<[WriteIA64FLoad], (instregex "^LDF")>;
-def : InstRW<[WriteIA64Store], (instregex "^ST[1248]$", "^STF")>;
+def : InstRW<[WriteIA64Load], (instregex "^LD[1248](_A|_P)?$")>;
+def : InstRW<[WriteIA64FLoad], (instregex "^LDF(4|8|E|_FILL)(_A|_P)?$")>;
+def : InstRW<[WriteIA64LdC], (instregex "^LDF?[1248]_C$")>;
+def : InstRW<[WriteIA64Store], (instregex "^ST[1248](_P)?$", "^STF(4|8|E|_SPILL)(_P)?$")>;
+// Post-increment forms: the new address is ready after one cycle.
+def : InstRW<[WriteIA64Load, WriteIA64ALU], (instregex "^LD[1248]_POST(_P)?$")>;
+def : InstRW<[WriteIA64FLoad, WriteIA64ALU], (instregex "^LDF[48]_POST(_P)?$")>;
+def : InstRW<[WriteIA64Store], (instregex "^STF?[1248]_POST(_P)?$")>;
 def : InstRW<[WriteIA64Atomic], (instregex "^CMPXCHG")>;
+def : InstRW<[WriteIA64Store], (instregex "^LFETCH")>;
 def : InstRW<[WriteIA64GetF], (instregex "^GETF")>;
 def : InstRW<[WriteIA64SetF], (instregex "^SETF")>;
 def : InstRW<[WriteIA64FMA], (instregex
   "^T?C?F(N?MA|N?MS|ADD|SUB|MPY|NORM|CVT|RCPA)", "^XMA")>;
 def : InstRW<[WriteIA64FMisc], (instregex
-  "^[PC]?FMOV$", "^FABS$", "^FNEG", "^FCMP")>;
+  "^[PC]?FMOV(_P)?$", "^FABS(_P)?$", "^FNEG", "^FCMP")>;
 def : InstRW<[WriteIA64AR], (instregex
   "^MOV_TO_(AR|BR)", "^MOV_FROM_AR", "^ALLOC$", "^MF$")>;
 def : InstRW<[WriteIA64PR], (instregex
