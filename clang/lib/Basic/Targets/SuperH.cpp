@@ -247,6 +247,8 @@ WinCESuperHTargetInfo::WinCESuperHTargetInfo(const llvm::Triple &Triple,
   DoubleAlign = 64;
   LongDoubleAlign = 64;
   SuitableAlign = 64;
+  // Windows CE uses emulated TLS (__emutls_get_address).
+  TLSSupported = true;
   TheCXXABI.set(TargetCXXABI::GenericItanium);
 }
 

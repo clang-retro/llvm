@@ -153,6 +153,15 @@ static CPUType mapArchToCVCPUType(const Triple &TT) {
     return CPUType::ARM64;
   case Triple::ArchType::mipsel:
     return CPUType::MIPS;
+  case Triple::ArchType::shel:
+    // Windows CE on SuperH: SH-4 for an SH-4 triple, else SH-3.
+    switch (TT.getSubArch()) {
+    case Triple::SuperHSubArch_4:
+    case Triple::SuperHSubArch_4a:
+      return CPUType::SH4;
+    default:
+      return CPUType::SH3;
+    }
   case Triple::ArchType::ppcle:
     return CPUType::PPC601;
   case Triple::ArchType::UnknownArch:

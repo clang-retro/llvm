@@ -317,6 +317,27 @@ defm : SHTruncStores<truncstorei8, MOVB_STD, MOVB_STX, MOVB_ST, addrDispB,
 defm : SHTruncStores<truncstorei16, MOVW_STD, MOVW_STX, MOVW_ST, addrDispW,
                      disp4x2>;
 
+// The atomic loads and stores of 32 bits and less. An aligned mov is
+// atomic, so these are the usual loads and stores. Only targets that set
+// the maximum atomic size to 32 bits (Windows CE) make these nodes.
+def : Pat<(i32 (atomic_load_asext_8 (addrReg GPR:$b))), (MOVB_LD GPR:$b)>;
+def : Pat<(i32 (atomic_load_zext_8 (addrReg GPR:$b))),
+          (EXTUB (MOVB_LD GPR:$b))>;
+def : Pat<(i32 (atomic_load_asext_16 (addrReg GPR:$b))), (MOVW_LD GPR:$b)>;
+def : Pat<(i32 (atomic_load_zext_16 (addrReg GPR:$b))),
+          (EXTUW (MOVW_LD GPR:$b))>;
+def : Pat<(i32 (atomic_load_nonext_32 (addrReg GPR:$b))), (MOVL_LD GPR:$b)>;
+def : Pat<(atomic_store_8 GPR:$v, (addrReg GPR:$b)), (MOVB_ST GPR:$v, GPR:$b)>;
+def : Pat<(atomic_store_16 GPR:$v, (addrReg GPR:$b)),
+          (MOVW_ST GPR:$v, GPR:$b)>;
+def : Pat<(atomic_store_32 GPR:$v, (addrReg GPR:$b)),
+          (MOVL_ST GPR:$v, GPR:$b)>;
+
+// A fence only stops the compiler from moving memory operations. The
+// SH-2, SH-3 and SH-4 have one processor and do memory operations in
+// program order.
+def : Pat<(atomic_fence (timm), (timm)), (MEMBARRIER)>;
+
 //===----------------------------------------------------------------------===//
 // Floating point
 //===----------------------------------------------------------------------===//

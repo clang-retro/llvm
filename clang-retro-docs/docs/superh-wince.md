@@ -47,6 +47,11 @@ The ABI is the Microsoft SuperH ABI. It is not the GCC SuperH ABI.
 - On the SH-4, `FPSCR.PR` is 0 (single precision) at calls. clang adds
   the feature `+fpu-single`.
 - Exceptions use SjLj. There is no `.pdata` function table.
+- Thread-local variables use emulated TLS (`__emutls_get_address`).
+- Windows CE runs on one processor. Atomic loads and stores of 32 bits and
+  less are usual `mov` instructions, and a fence makes no code. The
+  read-modify-write operations call the `__sync_*` routines. The CE
+  runtime makes these routines with `InterlockedCompareExchange`.
 
 ## Objects and linking
 

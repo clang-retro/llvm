@@ -44,6 +44,7 @@ on:
       - 'lld/COFF/InputFiles.cpp'
       - 'lld/MinGW/Driver.cpp'
       - 'lld/Common/DriverDispatcher.cpp'
+      - 'llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp'
       - 'lld/test/COFF/superh-*'
       - 'llvm/include/llvm/BinaryFormat/COFF.h'
       - 'llvm/include/llvm/Object/WindowsMachineFlag.h'

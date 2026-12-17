@@ -71,7 +71,8 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
   setOperationAction(ISD::JumpTable, MVT::i32, Custom);
   setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
-  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Expand);
+  // Emulated TLS (Windows CE) calls __emutls_get_address.
+  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Custom);
 
   // Branches and compares. A compare sets T; branches and selects read T.
   setOperationAction(ISD::BR_CC, MVT::i32, Expand);
@@ -170,15 +171,38 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
   setOperationAction(ISD::VAARG, MVT::Other, Expand);
+  // A va_list that is a pointer is copied like a pointer.
   setOperationAction(ISD::VACOPY, MVT::Other,
-                     STI.hasFPRegs() ? Custom : Expand);
+                     STI.usesPointerVAList() ? Expand : Custom);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
   setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
   setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
 
   // The atomic operations call the library (the SH-4 has no atomic
   // read-modify-write instruction).
-  setMaxAtomicSizeInBitsSupported(0);
+  if (STI.isTargetWinCE()) {
+    // Windows CE runs on one processor. An aligned load or store of 32 bits
+    // or less is atomic. The read-modify-write operations call the
+    // __sync_* routines, which the CE runtime makes with
+    // InterlockedCompareExchange of coredll.dll.
+    setMaxAtomicSizeInBitsSupported(32);
+    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32}) {
+      setOperationAction(ISD::ATOMIC_LOAD, VT, Legal);
+      setOperationAction(ISD::ATOMIC_STORE, VT, Legal);
+      for (unsigned Op :
+           {ISD::ATOMIC_SWAP, ISD::ATOMIC_CMP_SWAP, ISD::ATOMIC_LOAD_ADD,
+            ISD::ATOMIC_LOAD_SUB, ISD::ATOMIC_LOAD_AND, ISD::ATOMIC_LOAD_OR,
+            ISD::ATOMIC_LOAD_XOR, ISD::ATOMIC_LOAD_NAND, ISD::ATOMIC_LOAD_MIN,
+            ISD::ATOMIC_LOAD_MAX, ISD::ATOMIC_LOAD_UMIN,
+            ISD::ATOMIC_LOAD_UMAX})
+        setOperationAction(Op, VT, LibCall);
+    }
+    // The 8-bit and 16-bit atomic loads extend like the usual loads.
+    setAtomicLoadExtAction({ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD},
+                           MVT::i32, {MVT::i8, MVT::i16}, Legal);
+  } else {
+    setMaxAtomicSizeInBitsSupported(0);
+  }
 
   setMinFunctionAlignment(Align(2));
   setPrefFunctionAlignment(Align(4));
@@ -197,12 +221,25 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
 // Operation lowering
 //===----------------------------------------------------------------------===//
 
+/// Lower the address of a thread-local variable. Only the emulated model
+/// (__emutls_get_address) is supported.
+SDValue SuperHTargetLowering::lowerGlobalTLSAddress(SDValue Op,
+                                                    SelectionDAG &DAG) const {
+  if (DAG.getTarget().useEmulatedTLS())
+    return LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(Op), DAG);
+  DAG.getContext()->emitError(
+      "thread-local variables need emulated TLS on SuperH");
+  return DAG.getUNDEF(Op.getValueType());
+}
+
 /// Lower the operations that have the Custom action.
 SDValue SuperHTargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
   case ISD::GlobalAddress:
     return lowerGlobalAddress(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    return lowerGlobalTLSAddress(Op, DAG);
   case ISD::ExternalSymbol:
     return lowerExternalSymbol(Op, DAG);
   case ISD::BlockAddress:
