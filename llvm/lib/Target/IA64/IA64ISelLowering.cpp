@@ -374,6 +374,7 @@ IA64TargetLowering::IA64TargetLowering(const TargetMachine &TM,
   // IA-64 uses SELECT, not SELECT_CC, and has no native BR_CC / jump tables.
   setOperationAction(ISD::BRIND, MVT::Other, Legal);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
+  setOperationAction(ISD::PREFETCH, MVT::Other, Legal);
 
   // BR_CC / SELECT_CC must be keyed by the *compare operand* value type, not
   // MVT::Other. The DAGCombiner folds brcond(setcc) -> br_cc whenever BR_CC is

@@ -62,9 +62,30 @@ private:
   /// Select a POST_INC load as "ld r1 = [r3], inc" (and sxt for a
   /// sign-extending load).
   void selectPostIncLoad(LoadSDNode *LD);
+  void selectPrefetch(SDNode *N);
   /// Select a POST_INC store as "st [r3] = r2, inc".
   void selectPostIncStore(StoreSDNode *ST);
 };
+
+/// Select ISD::PREFETCH as one of the eight lfetch forms. Operands: (chain,
+/// address, rw, locality, cache type). A write (rw 1) uses .excl. The
+/// locality 3, 2, 1, 0 maps to no hint, .nt1, .nt2 and .nta. An instruction
+/// prefetch (cache type 0) has no IA-64 instruction, so the node is removed.
+void IA64DAGToDAGISel::selectPrefetch(SDNode *N) {
+  SDValue Chain = N->getOperand(0);
+  if (N->getConstantOperandVal(4) == 0) {
+    ReplaceUses(SDValue(N, 0), Chain);
+    CurDAG->RemoveDeadNode(N);
+    return;
+  }
+  static const unsigned Opc[2][4] = {
+      {IA64::LFETCH_NTA, IA64::LFETCH_NT2, IA64::LFETCH_NT1, IA64::LFETCH},
+      {IA64::LFETCH_EXCL_NTA, IA64::LFETCH_EXCL_NT2, IA64::LFETCH_EXCL_NT1,
+       IA64::LFETCH_EXCL}};
+  unsigned RW = N->getConstantOperandVal(2) ? 1 : 0;
+  unsigned Loc = std::min<uint64_t>(N->getConstantOperandVal(3), 3);
+  CurDAG->SelectNodeTo(N, Opc[RW][Loc], MVT::Other, N->getOperand(1), Chain);
+}
 
 /// Select a POST_INC load. Its results are the value, the new address and
 /// the chain; the machine node has the same results.
@@ -293,6 +314,10 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
     CurDAG->SelectNodeTo(N, IA64::BR_NOTCALL, MVT::Other, Target, Chain);
     return;
   }
+
+  case ISD::PREFETCH:
+    selectPrefetch(N);
+    return;
 
   case ISD::INTRINSIC_VOID:
     if (N->getConstantOperandVal(1) == Intrinsic::set_loop_iterations) {

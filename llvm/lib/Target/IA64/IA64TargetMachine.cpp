@@ -28,6 +28,7 @@
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Transforms/Scalar.h"
 #include <optional>
 
 using namespace llvm;
@@ -183,11 +184,20 @@ TargetPassConfig *IA64TargetMachine::createPassConfig(PassManagerBase &PM) {
   return new IA64PassConfig(*this, PM);
 }
 
+static cl::opt<bool> EnableIA64LoopPrefetch(
+    "ia64-loop-prefetch", cl::Hidden, cl::init(false),
+    cl::desc("Add lfetch instructions for strided loads and stores in loops"));
+
 void IA64PassConfig::addIRPasses() {
   // Expand atomics the backend cannot select directly: turn every atomicrmw
   // into a cmpxchg loop (shouldExpandAtomicRMWInIR) and bracket stronger-than-
   // monotonic atomics with fences (shouldInsertFencesForAtomic).
   addPass(createAtomicExpandLegacyPass());
+
+  // Prefetch the strided data of loops with lfetch (off by default: the
+  // simulator does not model the caches, so the gain is not measured yet).
+  if (EnableIA64LoopPrefetch && getOptLevel() != CodeGenOptLevel::None)
+    addPass(createLoopDataPrefetchPass());
 
   TargetPassConfig::addIRPasses();
 

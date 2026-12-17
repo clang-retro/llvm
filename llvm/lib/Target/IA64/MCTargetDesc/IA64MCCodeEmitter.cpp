@@ -230,6 +230,15 @@ const EncInfo EncTable[] = {
     E(ST8, 0x08cc0000000, M, R3, R2),
     E(STF4, 0x0cc80000000, M, R3, Fr2),
     E(STF8, 0x0ccc0000000, M, R3, Fr2),
+    // lfetch (M13): the hint in bits 28-29, .excl in x6 bit 30.
+    E(LFETCH, 0x0cb00000000, M, R3),
+    E(LFETCH_NT1, 0x0cb10000000, M, R3),
+    E(LFETCH_NT2, 0x0cb20000000, M, R3),
+    E(LFETCH_NTA, 0x0cb30000000, M, R3),
+    E(LFETCH_EXCL, 0x0cb40000000, M, R3),
+    E(LFETCH_EXCL_NT1, 0x0cb50000000, M, R3),
+    E(LFETCH_EXCL_NT2, 0x0cb60000000, M, R3),
+    E(LFETCH_EXCL_NTA, 0x0cb70000000, M, R3),
     // Post-increment forms: opcode 5 (integer) or 7 (FP), the same x6. The
     // first result (the new address) is tied to the address input.
     E(LD1_POST, 0x0a000000000, M, R1, Skip, R3, Imm9b),

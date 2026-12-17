@@ -127,6 +127,7 @@ def : InstRW<[WriteIA64Load, WriteIA64ALU], (instregex "^LD[1248]_POST$")>;
 def : InstRW<[WriteIA64FLoad, WriteIA64ALU], (instregex "^LDF[48]_POST$")>;
 def : InstRW<[WriteIA64Store], (instregex "^STF?[1248]_POST$")>;
 def : InstRW<[WriteIA64Atomic], (instregex "^CMPXCHG")>;
+def : InstRW<[WriteIA64Store], (instregex "^LFETCH")>;
 def : InstRW<[WriteIA64GetF], (instregex "^GETF")>;
 def : InstRW<[WriteIA64SetF], (instregex "^SETF")>;
 def : InstRW<[WriteIA64FMA], (instregex

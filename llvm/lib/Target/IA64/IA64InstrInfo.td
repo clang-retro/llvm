@@ -688,6 +688,18 @@ let mayStore = 1, Constraints = "$base = $base_wb" in {
     (ins GR:$base, FP:$value, s9imm:$inc), "stfd [$base] = $value, $inc">, isM;
 }
 
+// Data prefetch: "lfetch[.excl][.hint] [r3]". lfetch does not fault, and it
+// writes no register. The hint is the cache level that the line goes to:
+// none (all levels), .nt1 (not L1), .nt2 (not L1 or L2), .nta (not
+// temporal in any level). .excl gets the line for a write. The selector
+// makes them from llvm.prefetch (IA64DAGToDAGISel::selectPrefetch): the
+// locality 3, 2, 1, 0 is no hint, .nt1, .nt2, .nta.
+let hasSideEffects = 1, mayLoad = 1 in
+foreach Excl = ["", "_EXCL"] in
+foreach Hint = ["", "_NT1", "_NT2", "_NTA"] in
+def LFETCH#Excl#Hint : AForm<0x03, 0x0b, (outs), (ins GR:$addr),
+  "lfetch"#!tolower(!subst("_", ".", Excl#Hint))#" [$addr]">, isM;
+
 // Data speculation (advanced loads). IA64Speculate moves a load above the
 // stores that can change its memory: "ld.a" loads early and writes an ALAT
 // entry for its target register; a store to the same address removes the
