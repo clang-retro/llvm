@@ -321,9 +321,7 @@ define i16 @extract16(<4 x i16> %a) {
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,2,0,0
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    adds r3 = 32, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    shr.u r3 = r32, r3
+; CHECK-NEXT:    shr.u r3 = r32, 32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    zxt2 r8 = r3
 ; CHECK-NEXT:    mov ar.pfs = r33

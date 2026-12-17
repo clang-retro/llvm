@@ -646,6 +646,16 @@ def SHRUI : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src1, u6imm:$imm),
 def SHRSI : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src1, u6imm:$imm),
   "shr $dst = $src1, $imm">, isI;
 
+// Shifts by a constant count use the immediate forms (dep.z and extr). They
+// need no register for the count.
+def immU6 : ImmLeaf<i64, [{ return Imm >= 0 && Imm < 64; }]>;
+def u6_xform : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(N->getZExtValue(), SDLoc(N), MVT::i8);
+}]>;
+def : Pat<(shl GR:$a, (i64 immU6:$c)), (SHLI GR:$a, (u6_xform $c))>;
+def : Pat<(srl GR:$a, (i64 immU6:$c)), (SHRUI GR:$a, (u6_xform $c))>;
+def : Pat<(sra GR:$a, (i64 immU6:$c)), (SHRSI GR:$a, (u6_xform $c))>;
+
 def EXTRU : AForm<0x03, 0x0b,
   (outs GR:$dst), (ins GR:$src1, u6imm:$imm1, u6imm:$imm2),
   "extr.u $dst = $src1, $imm1, $imm2">, isI;
