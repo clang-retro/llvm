@@ -90,6 +90,17 @@ public:
     return SrcVT == MVT::i32 && DstVT == MVT::i64;
   }
 
+  /// Return the kind of an inline asm constraint: r and f are register
+  /// classes.
+  ConstraintType getConstraintType(StringRef Constraint) const override;
+
+  /// Return the register or the register class of an inline asm
+  /// constraint: r (integer register), f (floating-point register), or a
+  /// GCC register name in braces ({$N} or {$fN}).
+  std::pair<unsigned, const TargetRegisterClass *>
+  getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                               StringRef Constraint, MVT VT) const override;
+
   /// Put fences (MB) around the atomic operations that need them.
   bool shouldInsertFencesForAtomic(const Instruction *I) const override {
     return true;

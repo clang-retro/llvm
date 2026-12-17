@@ -810,3 +810,36 @@ AlphaTargetLowering::shouldExpandAtomicStoreInIR(const StoreInst *SI) const {
              ? AtomicExpansionKind::Expand
              : AtomicExpansionKind::None;
 }
+
+TargetLowering::ConstraintType
+AlphaTargetLowering::getConstraintType(StringRef Constraint) const {
+  if (Constraint.size() == 1 && (Constraint[0] == 'r' || Constraint[0] == 'f'))
+    return C_RegisterClass;
+  return TargetLowering::getConstraintType(Constraint);
+}
+
+std::pair<unsigned, const TargetRegisterClass *>
+AlphaTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                                                  StringRef Constraint,
+                                                  MVT VT) const {
+  if (Constraint.size() == 1) {
+    if (Constraint[0] == 'r')
+      return {0U, &Alpha::GPRCRegClass};
+    if (Constraint[0] == 'f')
+      return {0U, &Alpha::F8RCRegClass};
+  }
+  // The GCC register names: {$N} for an integer register and {$fN} for a
+  // floating-point register. Clang gives the software names (v0, sp) as
+  // these names.
+  if (Constraint.consume_front("{$") && Constraint.consume_back("}")) {
+    bool IsFP = Constraint.consume_front("f");
+    unsigned N;
+    const TargetRegisterClass *RC =
+        IsFP ? &Alpha::F8RCRegClass : &Alpha::GPRCRegClass;
+    if (!Constraint.getAsInteger(10, N))
+      for (MCPhysReg Reg : *RC)
+        if (TRI->getEncodingValue(Reg) == N)
+          return {Reg, RC};
+  }
+  return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
+}

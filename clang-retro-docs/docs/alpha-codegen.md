@@ -226,6 +226,18 @@ works on the longword that holds it: a load reads the longword and shifts
 it, and a store is a compare-and-swap of the longword. With BWX, `ldbu`,
 `ldwu`, `stb` and `stw` do byte and word loads and stores.
 
+## Inline assembly
+
+| Constraint | Meaning |
+| --- | --- |
+| `r` | An integer register |
+| `f` | A floating-point register |
+| `{$N}`, `{$fN}` | The integer or floating-point register N |
+
+Clang changes the software names (`v0`, `a0`, `sp`) to `$N`. Thus a
+variable such as `register void *p __asm__("v0")` works. A clobber list
+can name the registers in the same way.
+
 ## Limits
 
 These items are not complete:

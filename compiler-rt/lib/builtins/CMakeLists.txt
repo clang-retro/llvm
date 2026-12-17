@@ -1053,6 +1053,8 @@ set(powerpcspe_SOURCES ${GENERIC_SOURCES})
 
 # Little-endian 32-bit PowerPC (Windows NT on PowerPC).
 set(powerpcle_SOURCES ${GENERIC_SOURCES})
+# DEC Alpha (Windows NT): the generic C sources.
+set(alpha_SOURCES ${GENERIC_SOURCES})
 
 set(powerpc64_SOURCES
   ppc/divtc3.c
