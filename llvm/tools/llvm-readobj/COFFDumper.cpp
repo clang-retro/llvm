@@ -1683,12 +1683,26 @@ void COFFDumper::printRelocation(const SectionRef &Section,
     SymbolIndex = Obj->getSymbolIndex(Obj->getCOFFSymbol(*Symbol));
   }
 
+  // A MIPS PAIR relocation has a displacement, not a symbol.
+  std::optional<int16_t> Displacement;
+  if (Obj->getMachine() == COFF::IMAGE_FILE_MACHINE_R4000 &&
+      RelocType == COFF::IMAGE_REL_MIPS_PAIR)
+    Displacement =
+        static_cast<int16_t>(Obj->getCOFFRelocation(Reloc)->SymbolTableIndex);
+
   if (opts::ExpandRelocs) {
     DictScope Group(W, "Relocation");
     W.printHex("Offset", Offset);
     W.printNumber("Type", RelocName, RelocType);
+    if (Displacement) {
+      W.printNumber("Displacement", *Displacement);
+      return;
+    }
     W.printString("Symbol", SymbolName.empty() ? "-" : SymbolName);
     W.printNumber("SymbolIndex", SymbolIndex);
+  } else if (Displacement) {
+    W.startLine() << W.hex(Offset) << " " << RelocName << " " << *Displacement
+                  << "\n";
   } else {
     raw_ostream &OS = W.startLine();
     OS << W.hex(Offset) << " " << RelocName << " "
@@ -2003,7 +2017,13 @@ void COFFDumper::printCOFFDirectives() {
   }
 }
 
-static std::string getBaseRelocTypeName(uint8_t Type) {
+static std::string getBaseRelocTypeName(uint8_t Type, uint16_t Machine) {
+  if (Machine == COFF::IMAGE_FILE_MACHINE_R4000) {
+    if (Type == COFF::IMAGE_REL_BASED_MIPS_JMPADDR)
+      return "MIPS_JMPADDR";
+    if (Type == COFF::IMAGE_REL_BASED_MIPS_JMPADDR16)
+      return "MIPS_JMPADDR16";
+  }
   switch (Type) {
   case COFF::IMAGE_REL_BASED_ABSOLUTE:
     return "ABSOLUTE";
@@ -2034,7 +2054,7 @@ void COFFDumper::printCOFFBaseReloc() {
     if (Error E = I.getType(Type))
       reportError(std::move(E), Obj->getFileName());
     DictScope Import(W, "Entry");
-    W.printString("Type", getBaseRelocTypeName(Type));
+    W.printString("Type", getBaseRelocTypeName(Type, Obj->getMachine()));
     W.printHex("Address", RVA);
   }
 }
