@@ -29,10 +29,8 @@ AlphaTargetInfo::AlphaTargetInfo(const llvm::Triple &Triple,
   PtrDiffType = SignedLong;
   IntPtrType = SignedLong;
   SuitableAlign = 128;
-  // The back end has no atomic instructions yet, so atomic operations are
-  // library calls.
-  MaxAtomicPromoteWidth = 64;
-  MaxAtomicInlineWidth = 0;
+  // LDL_L/STL_C and LDQ_L/STQ_C give lock-free operations up to 64 bits.
+  MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 64;
   resetDataLayout();
 }
 

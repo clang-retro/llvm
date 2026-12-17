@@ -31,6 +31,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeAlphaDAGToDAGISelLegacyPass(PR);
+  initializeAlphaExpandAtomicPseudoPass(PR);
   initializeAlphaAsmPrinterPass(PR);
 }
 
@@ -106,6 +107,11 @@ public:
   bool addInstSelector() override {
     addPass(createAlphaISelDag(getTM<AlphaTargetMachine>(), getOptLevel()));
     return false;
+  }
+
+  /// Expand the compare-and-swap pseudos after register allocation.
+  void addPreEmitPass() override {
+    addPass(createAlphaExpandAtomicPseudoPass());
   }
 };
 

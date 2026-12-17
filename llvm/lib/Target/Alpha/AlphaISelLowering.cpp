@@ -22,6 +22,8 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -46,9 +48,16 @@ AlphaTargetLowering::AlphaTargetLowering(const TargetMachine &TM,
   setBooleanContents(ZeroOrOneBooleanContent);
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(16));
-  // There are no atomic instruction sequences yet (LDx_L and STx_C), so
-  // AtomicExpand turns all atomic operations into __atomic library calls.
-  setMaxAtomicSizeInBitsSupported(0);
+  // LDx_L and STx_C work on longwords and quadwords. AtomicExpand turns
+  // byte and word operations into longword compare-and-swap loops.
+  setMaxAtomicSizeInBitsSupported(64);
+  setMinCmpXchgSizeInBits(32);
+  for (MVT VT : {MVT::i32, MVT::i64})
+    setOperationAction(ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS, VT, Expand);
+  // With BWX, LDBU and LDWU load an atomic byte or word.
+  if (STI.hasBWX())
+    setAtomicLoadExtAction({ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD},
+                           MVT::i32, {MVT::i8, MVT::i16}, Legal);
 
   MVT PtrVT = MVT::getIntegerVT(TM.getPointerSizeInBits(0));
   setOperationAction({ISD::GlobalAddress, ISD::ExternalSymbol,
@@ -756,4 +765,48 @@ AlphaTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   if (Glue)
     Ops.push_back(Glue);
   return DAG.getNode(AlphaISD::RET, DL, MVT::Other, Ops);
+}
+
+/// Returns true if the atomic access \p I of \p Ty needs the longword
+/// form: the type is smaller than 32 bits and the CPU has no BWX.
+static bool needsLongwordAtomic(const AlphaSubtarget &STI,
+                                const Instruction *I, Type *Ty) {
+  return !STI.hasBWX() &&
+         I->getDataLayout().getTypeStoreSizeInBits(Ty) < 32;
+}
+
+TargetLowering::AtomicExpansionKind
+AlphaTargetLowering::shouldExpandAtomicLoadInIR(const LoadInst *LI) const {
+  return needsLongwordAtomic(Subtarget, LI, LI->getType())
+             ? AtomicExpansionKind::CustomExpand
+             : AtomicExpansionKind::None;
+}
+
+void AlphaTargetLowering::emitExpandAtomicLoad(LoadInst *LI) const {
+  IRBuilder<> B(LI);
+  const DataLayout &DL = LI->getDataLayout();
+  Type *IntPtrTy = DL.getIntPtrType(LI->getPointerOperandType());
+  Value *Ptr = LI->getPointerOperand();
+  Value *Aligned = B.CreateIntrinsic(
+      Intrinsic::ptrmask, {Ptr->getType(), IntPtrTy},
+      {Ptr, ConstantInt::getSigned(IntPtrTy, -4)}, nullptr, "aligned");
+  Value *Shift = B.CreateShl(
+      B.CreateAnd(B.CreatePtrToInt(Ptr, IntPtrTy), 3), 3, "shift");
+  LoadInst *Word = B.CreateAlignedLoad(B.getInt32Ty(), Aligned, Align(4),
+                                       LI->isVolatile(), "word");
+  Word->setAtomic(LI->getOrdering(), LI->getSyncScopeID());
+  Value *Part = B.CreateLShr(Word, B.CreateZExtOrTrunc(Shift, B.getInt32Ty()));
+  Value *Result = B.CreateTrunc(Part, B.getIntNTy(DL.getTypeStoreSizeInBits(
+                                          LI->getType())));
+  Result = B.CreateBitOrPointerCast(Result, LI->getType());
+  LI->replaceAllUsesWith(Result);
+  LI->eraseFromParent();
+}
+
+TargetLowering::AtomicExpansionKind
+AlphaTargetLowering::shouldExpandAtomicStoreInIR(const StoreInst *SI) const {
+  return needsLongwordAtomic(Subtarget, SI,
+                             SI->getValueOperand()->getType())
+             ? AtomicExpansionKind::Expand
+             : AtomicExpansionKind::None;
 }

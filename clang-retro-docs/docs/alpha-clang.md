@@ -90,9 +90,10 @@ Then `va_arg` adds the size of the slots of the value to `__offset`.
 
 ## Atomic operations
 
-The back end has no atomic instruction sequences yet. Clang reports a
-lock-free size of 0 bytes, and each atomic operation is a call to an
-`__atomic` function of the runtime.
+Atomic operations of 1, 2, 4 and 8 bytes are lock-free. The back end
+makes `LDx_L` and `STx_C` loops (see
+[DEC Alpha code generator](alpha-codegen.md)). Thus the `Interlocked`
+intrinsics of the Windows headers need no library.
 
 ## Tests
 

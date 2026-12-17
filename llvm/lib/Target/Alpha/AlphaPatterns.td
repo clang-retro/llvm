@@ -474,3 +474,46 @@ class FPStorePat<ValueType vt, Instruction inst>
           (inst F8RC:$v, s16imm:$disp, GPRC:$rb)>;
 def : FPStorePat<f64, STT>;
 def : FPStorePat<f32, STS>;
+
+//===----------------------------------------------------------------------===//
+// Atomic operations
+//===----------------------------------------------------------------------===//
+
+// AtomicExpand puts a fence before and after each atomic operation that
+// needs one, and turns each read-modify-write operation into a
+// compare-and-swap loop. Thus the atomic loads and stores are ordinary
+// loads and stores, and a fence is MB.
+def : Pat<(atomic_fence timm, timm), (MB)>;
+
+def : LoadPat<atomic_load_nonext_32, i32, LDL>;
+def : LoadPat<atomic_load_nonext_64, i64, LDQ>;
+def : StorePat<atomic_store_32, i32, STL>;
+def : StorePat<atomic_store_64, i64, STQ>;
+
+let Predicates = [HasBWX] in {
+  def : LoadPat<atomic_load_zext_8, i32, LDBU>;
+  def : LoadPat<atomic_load_aext_8, i32, LDBU>;
+  def : LoadPat<atomic_load_zext_16, i32, LDWU>;
+  def : LoadPat<atomic_load_aext_16, i32, LDWU>;
+  def : Pat<(i32 (atomic_load_sext_8 (AddrRI (iPTR GPRC:$rb),
+                                              (i64 s16imm:$disp)))),
+            (SEXTBr (i64 (LDBU s16imm:$disp, GPRC:$rb)))>;
+  def : Pat<(i32 (atomic_load_sext_16 (AddrRI (iPTR GPRC:$rb),
+                                               (i64 s16imm:$disp)))),
+            (SEXTWr (i64 (LDWU s16imm:$disp, GPRC:$rb)))>;
+  def : StorePat<atomic_store_8, i32, STB>;
+  def : StorePat<atomic_store_16, i32, STW>;
+}
+
+/// A compare-and-swap of a longword or a quadword. AlphaExpandAtomicPseudo
+/// turns it into a LDx_L and STx_C loop after register allocation, so no
+/// spill code goes between the two. The loop uses at as a scratch
+/// register.
+let hasSideEffects = 1, mayLoad = 1, mayStore = 1, Defs = [R28],
+    Constraints = "@earlyclobber $dst" in
+class CmpSwapPseudo<ValueType vt, PatFrag op>
+    : Pseudo<(outs GPRC:$dst), (ins GPRC:$ptr, GPRC:$cmp, GPRC:$new), "",
+             [(set vt:$dst, (op iPTR:$ptr, vt:$cmp, vt:$new))]>;
+
+def CMPXCHG32 : CmpSwapPseudo<i32, atomic_cmp_swap_i32>;
+def CMPXCHG64 : CmpSwapPseudo<i64, atomic_cmp_swap_i64>;

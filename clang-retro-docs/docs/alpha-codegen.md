@@ -198,13 +198,38 @@ floating-point argument with an offset below 48 is at
 A call to a function with variable arguments uses the usual calling
 convention.
 
+## Atomic operations
+
+An atomic load or store is an ordinary load or store. `MB` goes before
+and after each atomic operation that needs ordering, and a fence is `MB`.
+
+A compare-and-swap of a longword or a quadword is a loop:
+
+```asm
+loop:   ldl_l   v0, 0(a0)       # ldq_l for a quadword
+        cmpeq   v0, a1, at
+        beq     at, done
+        bis     a2, a2, at
+        stl_c   at, 0(a0)       # stq_c for a quadword
+        beq     at, loop
+done:
+```
+
+The pass `AlphaExpandAtomicPseudo` makes the loop after register
+allocation. Thus no spill or reload goes between `ldl_l` and `stl_c`. A
+store there can clear the lock flag. The loop uses `at` as a scratch
+register.
+
+The other read-modify-write operations (`atomicrmw`) are compare-and-swap
+loops that AtomicExpand makes. Without BWX, a byte or word operation
+works on the longword that holds it: a load reads the longword and shifts
+it, and a store is a compare-and-swap of the longword. With BWX, `ldbu`,
+`ldwu`, `stb` and `stw` do byte and word loads and stores.
+
 ## Limits
 
 These items are not complete:
 
 - Branch relaxation for conditional branches farther than 4 MB.
-- Atomic operations. The back end has no `LDx_L` and `STx_C` sequences
-  yet, so each atomic operation is an `__atomic` library call. Clang
-  reports a lock-free size of 0 bytes.
 - CodeView debug information. A COFF object gets the compiler information
   with the CPU type Alpha (0x30), but no line or type records.

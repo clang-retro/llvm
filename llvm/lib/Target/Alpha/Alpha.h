@@ -38,7 +38,12 @@ enum TOF : unsigned {
 FunctionPass *createAlphaISelDag(AlphaTargetMachine &TM,
                                  CodeGenOptLevel OptLevel);
 
+/// Make the pass that expands the compare-and-swap pseudos into LDx_L and
+/// STx_C loops after register allocation.
+FunctionPass *createAlphaExpandAtomicPseudoPass();
+
 void initializeAlphaDAGToDAGISelLegacyPass(PassRegistry &);
+void initializeAlphaExpandAtomicPseudoPass(PassRegistry &);
 void initializeAlphaAsmPrinterPass(PassRegistry &);
 } // namespace llvm
 

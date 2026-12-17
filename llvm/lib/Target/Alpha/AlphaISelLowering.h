@@ -90,6 +90,31 @@ public:
     return SrcVT == MVT::i32 && DstVT == MVT::i64;
   }
 
+  /// Put fences (MB) around the atomic operations that need them.
+  bool shouldInsertFencesForAtomic(const Instruction *I) const override {
+    return true;
+  }
+
+  /// Turn each read-modify-write operation into a compare-and-swap loop.
+  AtomicExpansionKind
+  shouldExpandAtomicRMWInIR(const AtomicRMWInst *RMW) const override {
+    return AtomicExpansionKind::CmpXChg;
+  }
+
+  /// Without BWX, a byte or word atomic load is a load of its longword
+  /// (see emitExpandAtomicLoad).
+  AtomicExpansionKind
+  shouldExpandAtomicLoadInIR(const LoadInst *LI) const override;
+
+  /// Replace a byte or word atomic load with an atomic load of the aligned
+  /// longword that holds it, then a shift and a truncation.
+  void emitExpandAtomicLoad(LoadInst *LI) const override;
+
+  /// Without BWX, a byte or word atomic store is an exchange of its
+  /// longword.
+  AtomicExpansionKind
+  shouldExpandAtomicStoreInIR(const StoreInst *SI) const override;
+
   /// The memory instructions need natural alignment.
   bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace,
                                       Align Alignment,
