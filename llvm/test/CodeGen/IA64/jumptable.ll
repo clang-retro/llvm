@@ -19,13 +19,12 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    adds r3 = 3, r0
 ; CHECK-NEXT:    cmp.ltu p6, p0 = 4, r32
+; CHECK-NEXT:    shl r3 = r32, 3
 ; CHECK-NEXT:    adds r8 = 99, r0
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    shl r3 = r32, r3
 ; CHECK-NEXT:    (p6) br.cond.dpnt .LBB0_9
 ; CHECK-NEXT:  // %bb.1: // %entry
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    addl r8 = @ltoff(.LJTI0_0), r1
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    ld8 r8 = [r8]

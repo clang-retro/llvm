@@ -224,7 +224,7 @@ static bool CC_IA64_FP_Common(unsigned ValNo, MVT ValVT, MVT LocVT,
     // it just reserved, the way gcc's ia64_function_arg_1 fills the leftover of
     // an aggregate into GRs (DImode for an 8-byte value, SImode, i.e. the low
     // half, for a 4-byte one).
-    if (ValVT == MVT::f64) {
+    if (ValVT != MVT::f32) {
       State.addLoc(CCValAssign::getReg(ValNo, ValVT, SlotReg, MVT::i64,
                                        CCValAssign::BCvt));
       return true;
@@ -600,6 +600,115 @@ void IA64TargetLowering::setupVectorTypes() {
   setOperationAction(ISD::SMAX, MVT::v4i16, Legal);
   setOperationAction(ISD::MUL, MVT::v4i16, Legal);
   setBooleanVectorContents(ZeroOrNegativeOneBooleanContent);
+
+  // Paired singles in the FP registers (fpma and others).
+  addRegisterClass(MVT::v2f32, &IA64::FPVRegClass);
+  for (unsigned Op = 0; Op < ISD::BUILTIN_OP_END; ++Op)
+    setOperationAction(Op, MVT::v2f32, Expand);
+  for (MVT Other : MVT::fixedlen_vector_valuetypes()) {
+    setTruncStoreAction(MVT::v2f32, Other, Expand);
+    setTruncStoreAction(Other, MVT::v2f32, Expand);
+    for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD}) {
+      setLoadExtAction(Ext, MVT::v2f32, Other, Expand);
+      setLoadExtAction(Ext, Other, MVT::v2f32, Expand);
+    }
+  }
+  for (unsigned Op :
+       {ISD::FADD, ISD::FSUB, ISD::FMUL, ISD::FMA, ISD::FNEG, ISD::FABS,
+        ISD::FCOPYSIGN, ISD::LOAD, ISD::STORE, ISD::BITCAST, ISD::SETCC,
+        ISD::STRICT_FADD, ISD::STRICT_FSUB, ISD::STRICT_FMUL, ISD::STRICT_FMA})
+    setOperationAction(Op, MVT::v2f32, Legal);
+  setOperationAction(ISD::FP_TO_SINT, MVT::v2i32, Legal);
+  setOperationAction(ISD::FP_TO_UINT, MVT::v2i32, Legal);
+  for (unsigned Op : {ISD::BUILD_VECTOR, ISD::EXTRACT_VECTOR_ELT,
+                      ISD::INSERT_VECTOR_ELT, ISD::SPLAT_VECTOR, ISD::VSELECT})
+    setOperationAction(Op, MVT::v2f32, Custom);
+  // fpcmp has no "one" and no "ueq": they are made from two compares.
+  for (auto CC : {ISD::SETONE, ISD::SETUEQ})
+    setCondCodeAction(CC, MVT::v2f32, Expand);
+}
+
+/// Lower BUILD_VECTOR, SPLAT_VECTOR, EXTRACT_VECTOR_ELT, INSERT_VECTOR_ELT
+/// and VSELECT of v2f32. A constant is one 64-bit constant (setf.sig). Other
+/// vectors use fpack. An element access uses the 64-bit word in a general
+/// register (getf.sig) and setf.s or getf.s for the element. A select of
+/// the smaller or the larger value uses fpmin or fpmax.
+static SDValue lowerPairedSingle(SDValue Op, SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  auto Word = [&](SDValue V) { return DAG.getBitcast(MVT::i64, V); };
+  // The bit position of element Idx: Idx * 32.
+  auto Pos = [&](SDValue Idx) {
+    if (auto *C = dyn_cast<ConstantSDNode>(Idx))
+      return DAG.getShiftAmountConstant(C->getZExtValue() * 32, MVT::i64, DL);
+    return DAG.getNode(ISD::SHL, DL, MVT::i64,
+                       DAG.getZExtOrTrunc(Idx, DL, MVT::i64),
+                       DAG.getShiftAmountConstant(5, MVT::i64, DL));
+  };
+  switch (Op.getOpcode()) {
+  case ISD::EXTRACT_VECTOR_ELT:
+    // setf.s uses bits 31-0 only.
+    return DAG.getNode(IA64ISD::SETFS, DL, MVT::f32,
+                       DAG.getNode(ISD::SRL, DL, MVT::i64,
+                                   Word(Op.getOperand(0)),
+                                   Pos(Op.getOperand(1))));
+  case ISD::INSERT_VECTOR_ELT: {
+    SDValue P = Pos(Op.getOperand(2));
+    SDValue Elt = DAG.getNode(
+        ISD::SHL, DL, MVT::i64,
+        DAG.getNode(IA64ISD::GETFS, DL, MVT::i64, Op.getOperand(1)), P);
+    SDValue Hole =
+        DAG.getNOT(DL,
+                   DAG.getNode(ISD::SHL, DL, MVT::i64,
+                               DAG.getConstant(0xffffffffULL, DL, MVT::i64), P),
+                   MVT::i64);
+    return DAG.getBitcast(MVT::v2f32,
+                          DAG.getNode(ISD::OR, DL, MVT::i64,
+                                      DAG.getNode(ISD::AND, DL, MVT::i64,
+                                                  Word(Op.getOperand(0)), Hole),
+                                      Elt));
+  }
+  case ISD::SPLAT_VECTOR:
+    return DAG.getNode(IA64ISD::FPACK, DL, MVT::v2f32, Op.getOperand(0),
+                       Op.getOperand(0));
+  case ISD::VSELECT: {
+    // a < b ? a : b is fpmin a, b; a > b ? a : b is fpmax a, b. The
+    // other order of the values swaps the operands.
+    SDValue Cond = Op.getOperand(0), T = Op.getOperand(1), F = Op.getOperand(2);
+    if (Cond.getOpcode() != ISD::SETCC)
+      return SDValue();
+    SDValue A = Cond.getOperand(0), B = Cond.getOperand(1);
+    ISD::CondCode CC = cast<CondCodeSDNode>(Cond.getOperand(2))->get();
+    bool Less = CC == ISD::SETOLT || CC == ISD::SETLT;
+    if (!Less && CC != ISD::SETOGT && CC != ISD::SETGT)
+      return SDValue();
+    if (T == A && F == B)
+      return DAG.getNode(Less ? IA64ISD::FPMIN : IA64ISD::FPMAX, DL, MVT::v2f32,
+                         A, B);
+    if (T == B && F == A)
+      return DAG.getNode(Less ? IA64ISD::FPMAX : IA64ISD::FPMIN, DL, MVT::v2f32,
+                         B, A);
+    return SDValue();
+  }
+  default:
+    break;
+  }
+  SDValue Lo = Op.getOperand(0), Hi = Op.getOperand(1);
+  auto ConstBits = [](SDValue V) -> std::optional<uint64_t> {
+    if (V.isUndef())
+      return 0;
+    if (auto *C = dyn_cast<ConstantFPSDNode>(V))
+      return C->getValueAPF().bitcastToAPInt().getZExtValue();
+    return std::nullopt;
+  };
+  auto LoBits = ConstBits(Lo), HiBits = ConstBits(Hi);
+  if (LoBits && HiBits)
+    return DAG.getBitcast(
+        MVT::v2f32, DAG.getConstant(*LoBits | (*HiBits << 32), DL, MVT::i64));
+  if (Lo.isUndef())
+    Lo = Hi;
+  if (Hi.isUndef())
+    Hi = Lo;
+  return DAG.getNode(IA64ISD::FPACK, DL, MVT::v2f32, Hi, Lo);
 }
 
 /// Lower a vector BUILD_VECTOR or SPLAT_VECTOR: a constant becomes one
@@ -967,6 +1076,8 @@ SDValue IA64TargetLowering::LowerFormalArguments(
         RC = &IA64::GRRegClass;
       else if (RegVT == MVT::f32 || RegVT == MVT::f64 || RegVT == MVT::f80)
         RC = &IA64::FPRegClass;
+      else if (RegVT == MVT::v2f32)
+        RC = &IA64::FPVRegClass;
       else
         report_fatal_error("IA64: unhandled formal-argument register type");
 
@@ -1468,10 +1579,18 @@ SDValue IA64TargetLowering::LowerOperation(SDValue Op,
     report_fatal_error("IA64: unimplemented custom operation lowering");
   case ISD::BUILD_VECTOR:
   case ISD::SPLAT_VECTOR:
-    return lowerBuildVector(Op, DAG);
   case ISD::EXTRACT_VECTOR_ELT:
   case ISD::INSERT_VECTOR_ELT:
+  case ISD::VSELECT: {
+    SDValue Vec =
+        Op.getOpcode() == ISD::EXTRACT_VECTOR_ELT ? Op.getOperand(0) : Op;
+    if (Vec.getValueType() == MVT::v2f32)
+      return lowerPairedSingle(Op, DAG);
+    if (Op.getOpcode() == ISD::BUILD_VECTOR ||
+        Op.getOpcode() == ISD::SPLAT_VECTOR)
+      return lowerBuildVector(Op, DAG);
     return lowerVectorElement(Op, DAG);
+  }
   case ISD::SHL:
   case ISD::SRL:
   case ISD::SRA:

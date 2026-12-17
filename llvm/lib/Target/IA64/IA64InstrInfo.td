@@ -38,6 +38,21 @@ def ia64_pcmpeq : SDNode<"IA64ISD::PCMPEQ", SDTIntBinOp>;
 def ia64_pcmpgt : SDNode<"IA64ISD::PCMPGT", SDTIntBinOp>;
 def ia64_splat : SDNode<"IA64ISD::SPLAT",
                         SDTypeProfile<1, 1, [SDTCisVec<0>, SDTCisVT<1, i64>]>>;
+// SETFS bits - the f32 whose single format is in bits 31-0 (setf.s).
+// GETFS f - the single format of f in bits 31-0, the other bits zero
+// (getf.s).
+def ia64_setfs : SDNode<"IA64ISD::SETFS",
+                        SDTypeProfile<1, 1, [SDTCisVT<0, f32>, SDTCisVT<1, i64>]>>;
+def ia64_getfs : SDNode<"IA64ISD::GETFS",
+                        SDTypeProfile<1, 1, [SDTCisVT<0, i64>, SDTCisVT<1, f32>]>>;
+// FPMIN, FPMAX a, b - in each element, a < b ? a : b and b < a ? a : b.
+def ia64_fpmin : SDNode<"IA64ISD::FPMIN", SDTFPBinOp>;
+def ia64_fpmax : SDNode<"IA64ISD::FPMAX", SDTFPBinOp>;
+// FPACK hi, lo - the pair of singles (lo, hi): lo is element 0.
+def ia64_fpack : SDNode<"IA64ISD::FPACK",
+                        SDTypeProfile<1, 2, [SDTCisVT<0, v2f32>,
+                                             SDTCisVT<1, f32>,
+                                             SDTCisVT<2, f32>]>>;
 
 // RET_FLAG - return with a flag (glue) operand. LowerReturn emits this after
 // copying the return values into place; it selects to the RET (br.ret)
@@ -645,6 +660,16 @@ def SHRUI : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src1, u6imm:$imm),
   "shr.u $dst = $src1, $imm">, isI;
 def SHRSI : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src1, u6imm:$imm),
   "shr $dst = $src1, $imm">, isI;
+
+// Shifts by a constant count use the immediate forms (dep.z and extr). They
+// need no register for the count.
+def immU6 : ImmLeaf<i64, [{ return Imm >= 0 && Imm < 64; }]>;
+def u6_xform : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(N->getZExtValue(), SDLoc(N), MVT::i8);
+}]>;
+def : Pat<(shl GR:$a, (i64 immU6:$c)), (SHLI GR:$a, (u6_xform $c))>;
+def : Pat<(srl GR:$a, (i64 immU6:$c)), (SHRUI GR:$a, (u6_xform $c))>;
+def : Pat<(sra GR:$a, (i64 immU6:$c)), (SHRSI GR:$a, (u6_xform $c))>;
 
 def EXTRU : AForm<0x03, 0x0b,
   (outs GR:$dst), (ins GR:$src1, u6imm:$imm1, u6imm:$imm2),
@@ -1470,3 +1495,122 @@ foreach VT = [v8i8, v4i16, v2i32] in {
     if !ne(VT, VT2) then
       def : Pat<(VT (bitconvert (VT2 GRV:$v))), (VT GRV:$v)>;
 }
+
+//===----------------------------------------------------------------------===//
+// Parallel FP (paired single) instructions. An FP register holds two singles
+// in its significand (class FPV, type v2f32): element 0 in bits 31-0 and
+// element 1 in bits 63-32. setf.sig and getf.sig move the 64 bits to and from
+// a general register, and ldf8 and stf8 load and store them.
+//===----------------------------------------------------------------------===//
+
+/// A paired-single instruction "Asm f1 = f2, f3" with the pattern of Op.
+class PSOp<string asm, SDPatternOperator op = null_frag>
+    : AForm_DAG<0x03, 0x0b, (outs FPV:$dst), (ins FPV:$src1, FPV:$src2),
+                asm # " $dst = $src1, $src2",
+                [(set FPV:$dst, (v2f32 (op FPV:$src1, FPV:$src2)))]>, isF;
+/// A paired-single instruction "Asm f1 = f2" with the pattern of Op.
+class PSUnary<string asm, SDPatternOperator op>
+    : AForm_DAG<0x03, 0x0b, (outs FPV:$dst), (ins FPV:$src),
+                asm # " $dst = $src",
+                [(set FPV:$dst, (v2f32 (op FPV:$src)))]>, isF;
+/// A paired-single multiply-add "Asm f1 = f3, f4, f2" with the pattern Pat.
+class PSFma<string asm, dag pat>
+    : AForm_DAG<0x03, 0x0b, (outs FPV:$dst),
+                (ins FPV:$src1, FPV:$src2, FPV:$src3),
+                asm # " $dst = $src1, $src2, $src3",
+                [(set FPV:$dst, pat)]>, isF;
+
+def FPMA : PSFma<"fpma", (v2f32 (any_fma FPV:$src1, FPV:$src2, FPV:$src3))>;
+def FPMS : PSFma<"fpms",
+    (v2f32 (any_fma FPV:$src1, FPV:$src2, (fneg FPV:$src3)))>;
+def FPNMA : PSFma<"fpnma",
+    (v2f32 (any_fma (fneg FPV:$src1), FPV:$src2, FPV:$src3))>;
+def FPMPY : AForm_DAG<0x03, 0x0b, (outs FPV:$dst), (ins FPV:$src1, FPV:$src2),
+    "fpmpy $dst = $src1, $src2",
+    [(set FPV:$dst, (v2f32 (any_fmul FPV:$src1, FPV:$src2)))]>, isF;
+def FPABS : PSUnary<"fpabs", fabs>;
+def FPNEG : PSUnary<"fpneg", fneg>;
+def FPNEGABS : PSUnary<"fpnegabs", null_frag>;
+def FPCVTFXTRUNC : PSUnary<"fpcvt.fx.trunc", null_frag>;
+def FPCVTFXUTRUNC : PSUnary<"fpcvt.fxu.trunc", null_frag>;
+def FPMAX : PSOp<"fpmax", ia64_fpmax>;
+def FPMIN : PSOp<"fpmin", ia64_fpmin>;
+def FPMERGES : PSOp<"fpmerge.s">;
+def FPMERGENS : PSOp<"fpmerge.ns">;
+// fpack converts two register-format values to singles: f2 goes to element
+// 1 and f3 to element 0.
+def FPACK : AForm_DAG<0x03, 0x0b, (outs FPV:$dst), (ins FP:$src1, FP:$src2),
+    "fpack $dst = $src1, $src2",
+    [(set FPV:$dst, (ia64_fpack (f32 FP:$src1), (f32 FP:$src2)))]>, isF;
+def FSWAP : PSOp<"fswap">;
+foreach C = ["eq", "lt", "le", "unord", "neq", "nlt", "nle", "ord"] in
+  def FPCMP#!toupper(C) : PSOp<"fpcmp." # C>;
+
+// Move a single between a general register (bits 31-0) and an FP register.
+def GETFS : AForm_DAG<0x03, 0x0b, (outs GR:$dst), (ins FP:$src),
+    "getf.s $dst = $src", [(set GR:$dst, (ia64_getfs (f32 FP:$src)))]>, isM;
+def SETFS : AForm_DAG<0x03, 0x0b, (outs FP:$dst), (ins GR:$src),
+    "setf.s $dst = $src", [(set FP:$dst, (ia64_setfs GR:$src))]>, isM;
+
+let mayLoad = 1 in
+def LDF8I : AForm<0x03, 0x0b, (outs FPV:$dst), (ins GR:$srcPtr),
+    "ldf8 $dst = [$srcPtr]">, isM;
+let mayStore = 1 in
+def STF8I : AForm<0x03, 0x0b, (outs), (ins GR:$dstPtr, FPV:$value),
+    "stf8 [$dstPtr] = $value">, isM;
+
+/// The pair (1.0, 1.0), the multiplier of a paired add or subtract.
+def ps_one : OutPatFrag<(ops),
+    (COPY_TO_REGCLASS (SETFSIGD (MOVL (i64 0x3f8000003f800000))), FPV)>;
+def : Pat<(v2f32 (any_fadd FPV:$a, FPV:$b)), (FPMA FPV:$a, ps_one, FPV:$b)>;
+def : Pat<(v2f32 (any_fsub FPV:$a, FPV:$b)), (FPMS FPV:$a, ps_one, FPV:$b)>;
+def : Pat<(v2f32 (fcopysign FPV:$a, FPV:$b)), (FPMERGES FPV:$b, FPV:$a)>;
+def : Pat<(v2f32 (fneg (fabs FPV:$a))), (FPNEGABS FPV:$a)>;
+
+// Bit casts go through a general register.
+def : Pat<(v2f32 (bitconvert (i64 GR:$v))),
+          (COPY_TO_REGCLASS (SETFSIGD GR:$v), FPV)>;
+def : Pat<(i64 (bitconvert (v2f32 FPV:$v))),
+          (GETFSIGD (COPY_TO_REGCLASS FPV:$v, FP))>;
+foreach VT = [v8i8, v4i16, v2i32] in {
+  def : Pat<(v2f32 (bitconvert (VT GRV:$v))),
+            (COPY_TO_REGCLASS (SETFSIGD (COPY_TO_REGCLASS GRV:$v, GR)), FPV)>;
+  def : Pat<(VT (bitconvert (v2f32 FPV:$v))),
+            (COPY_TO_REGCLASS (GETFSIGD (COPY_TO_REGCLASS FPV:$v, FP)), GRV)>;
+}
+
+/// The mask in a general register of fpcmp.Cmp of A and B.
+class PSMask<Instruction cmp, dag a, dag b>
+    : OutPatFrag<(ops),
+      (COPY_TO_REGCLASS (GETFSIGD (COPY_TO_REGCLASS (cmp a, b), FP)), GRV)>;
+multiclass PSCmp<CondCode cc, Instruction cmp, bit swap> {
+  def : Pat<(v2i32 (setcc (v2f32 FPV:$a), (v2f32 FPV:$b), cc)),
+            !if(swap, (PSMask<cmp, (v2f32 FPV:$b), (v2f32 FPV:$a)>),
+                (PSMask<cmp, (v2f32 FPV:$a), (v2f32 FPV:$b)>))>;
+}
+defm : PSCmp<SETOEQ, FPCMPEQ, 0>;
+defm : PSCmp<SETOLT, FPCMPLT, 0>;
+defm : PSCmp<SETOLE, FPCMPLE, 0>;
+defm : PSCmp<SETOGT, FPCMPLT, 1>;
+defm : PSCmp<SETOGE, FPCMPLE, 1>;
+defm : PSCmp<SETUO, FPCMPUNORD, 0>;
+defm : PSCmp<SETO, FPCMPORD, 0>;
+defm : PSCmp<SETUNE, FPCMPNEQ, 0>;
+defm : PSCmp<SETUGE, FPCMPNLT, 0>;
+defm : PSCmp<SETUGT, FPCMPNLE, 0>;
+defm : PSCmp<SETULE, FPCMPNLT, 1>;
+defm : PSCmp<SETULT, FPCMPNLE, 1>;
+defm : PSCmp<SETEQ, FPCMPEQ, 0>;
+defm : PSCmp<SETNE, FPCMPNEQ, 0>;
+defm : PSCmp<SETLT, FPCMPLT, 0>;
+defm : PSCmp<SETLE, FPCMPLE, 0>;
+defm : PSCmp<SETGT, FPCMPLT, 1>;
+defm : PSCmp<SETGE, FPCMPLE, 1>;
+
+// Conversion to integers truncates.
+def : Pat<(v2i32 (fp_to_sint (v2f32 FPV:$a))),
+          (COPY_TO_REGCLASS
+             (GETFSIGD (COPY_TO_REGCLASS (FPCVTFXTRUNC FPV:$a), FP)), GRV)>;
+def : Pat<(v2i32 (fp_to_uint (v2f32 FPV:$a))),
+          (COPY_TO_REGCLASS
+             (GETFSIGD (COPY_TO_REGCLASS (FPCVTFXUTRUNC FPV:$a), FP)), GRV)>;

@@ -203,11 +203,9 @@ define i1 @z(i64 %a) {
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,2,0,0
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    adds r3 = 63, r0
+; CHECK-NEXT:    shr.u r8 = r32, 63
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    shr.u r8 = r32, r3
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp z#
   %c = icmp slt i64 %a, 0

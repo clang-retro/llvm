@@ -524,6 +524,9 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
     case MVT::f64:
       Opc = IA64::LDF8;
       break;
+    case MVT::v2f32: // Paired singles: ldf8 loads the significand.
+      Opc = IA64::LDF8I;
+      break;
     case MVT::f80:
       Opc = IA64::LDFE;
       break;
@@ -611,6 +614,9 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
         break;
       case MVT::f64:
         Opc = IA64::STF8;
+        break;
+      case MVT::v2f32: // Paired singles: stf8 stores the significand.
+        Opc = IA64::STF8I;
         break;
       case MVT::f32:
         Opc = IA64::STF4;
