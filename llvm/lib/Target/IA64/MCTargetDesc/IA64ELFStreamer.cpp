@@ -12,7 +12,7 @@
 // next slot whose unit it can use; the slots that it skips get nops. A stop
 // after an instruction must be on a template stop before the next
 // instruction (an extra template stop is allowed: it only ends a group
-// earlier). A branch ends its bundle, because a call returns to the next
+// earlier). A call ends its bundle, because it returns to the next
 // bundle.
 //
 //===----------------------------------------------------------------------===//
@@ -36,16 +36,7 @@ using namespace llvm::IA64;
 
 namespace {
 
-/// A bundle template: the unit of each slot and the stops. Bit K of Stops is
-/// a stop after slot K. In an MLX bundle, slot 1 is UnitLX and holds the L and
-/// X parts of one instruction.
-struct Template {
-  uint8_t Code;
-  UnitKind Slots[3];
-  uint8_t Stops;
-};
-
-const Template Templates[] = {
+const BundleTemplate Templates[] = {
     {0x00, {UnitM, UnitI, UnitI}, 0},   {0x01, {UnitM, UnitI, UnitI}, 4},
     {0x02, {UnitM, UnitI, UnitI}, 2},   {0x03, {UnitM, UnitI, UnitI}, 6},
     {0x04, {UnitM, UnitLX, UnitLX}, 0}, {0x05, {UnitM, UnitLX, UnitLX}, 4},
@@ -62,9 +53,16 @@ const Template Templates[] = {
 
 /// True if an instruction of unit \p Inst can go in a slot of unit \p Slot.
 bool fits(UnitKind Inst, UnitKind Slot) {
-  if (Inst == UnitA)
+  switch (Inst) {
+  case UnitA:
     return Slot == UnitM || Slot == UnitI;
-  return Inst == Slot;
+  case UnitAny:
+    return Slot != UnitLX;
+  case UnitMIF:
+    return Slot == UnitM || Slot == UnitI || Slot == UnitF;
+  default:
+    return Inst == Slot;
+  }
 }
 
 /// The result of filling one bundle with one template.
@@ -92,7 +90,8 @@ IA64MCCodeEmitter &IA64ELFStreamer::getIA64Emitter() {
 /// Fill one bundle that starts with queue entry \p First by template \p T.
 /// Count is 0 if the template cannot keep the stops of the instructions.
 template <typename QueueT>
-static Fill fillBundle(const QueueT &Queue, size_t First, const Template &T) {
+static Fill fillBundle(const QueueT &Queue, size_t First,
+                       const BundleTemplate &T) {
   Fill F;
   size_t Pos = First;
   // A stop is due before the next instruction.
@@ -129,7 +128,43 @@ static Fill fillBundle(const QueueT &Queue, size_t First, const Template &T) {
   return F;
 }
 
+void IA64ELFStreamer::emitBundle(const BundleTemplate &T, const int Assign[3],
+                                 ArrayRef<Pending> Work,
+                                 const MCSubtargetInfo &STI) {
+  MCInst Bundle;
+  Bundle.setOpcode(IA64::BUNDLE128);
+  Bundle.addOperand(MCOperand::createImm(T.Code));
+  uint64_t Slots[3];
+  for (unsigned S = 0; S != 3; ++S) {
+    int Idx = Assign[S];
+    if (Idx >= 0) {
+      Slots[S] = Work[Idx].Enc.Unit == UnitLX ? Work[Idx].Enc.LSlot
+                                              : Work[Idx].Enc.Slot;
+    } else if (S == 2 && T.Slots[1] == UnitLX) {
+      Slots[S] = Work[Assign[1]].Enc.Slot;
+    } else {
+      Slots[S] = T.Slots[S] == UnitB ? NopB : NopMIF;
+    }
+  }
+  for (unsigned S = 0; S != 3; ++S)
+    Bundle.addOperand(MCOperand::createImm(int64_t(Slots[S])));
+  for (unsigned S = 0; S != 3; ++S) {
+    int Idx = Assign[S];
+    if (Idx < 0)
+      continue;
+    for (auto &[Expr, Kind] : Work[Idx].Enc.Fixups) {
+      Bundle.addOperand(MCOperand::createImm(int64_t(Kind) | (S << 16)));
+      Bundle.addOperand(MCOperand::createExpr(Expr));
+    }
+  }
+  MCELFStreamer::emitInstruction(Bundle, STI);
+}
+
 void IA64ELFStreamer::flushBundles() {
+  // The instructions of an open explicit bundle wait for its '}'.
+  if (Explicit)
+    return;
+  emitClosedBundle();
   if (Queue.empty())
     return;
   // Each written sequence ends a group: see the comment in the header.
@@ -141,9 +176,9 @@ void IA64ELFStreamer::flushBundles() {
 
   size_t Pos = 0;
   while (Pos != Work.size()) {
-    const Template *Best = nullptr;
+    const BundleTemplate *Best = nullptr;
     Fill BestFill;
-    for (const Template &T : Templates) {
+    for (const BundleTemplate &T : Templates) {
       Fill F = fillBundle(Work, Pos, T);
       if (F.Count == 0)
         continue;
@@ -158,33 +193,7 @@ void IA64ELFStreamer::flushBundles() {
     if (!Best)
       report_fatal_error("IA-64: no bundle template fits the instructions");
 
-    MCInst Bundle;
-    Bundle.setOpcode(IA64::BUNDLE128);
-    Bundle.addOperand(MCOperand::createImm(Best->Code));
-    uint64_t Slots[3];
-    for (unsigned S = 0; S != 3; ++S) {
-      int Idx = BestFill.Assign[S];
-      if (Idx >= 0) {
-        Slots[S] = Work[Idx].Enc.Unit == UnitLX ? Work[Idx].Enc.LSlot
-                                                : Work[Idx].Enc.Slot;
-      } else if (S == 2 && Best->Slots[1] == UnitLX) {
-        Slots[S] = Work[BestFill.Assign[1]].Enc.Slot;
-      } else {
-        Slots[S] = Best->Slots[S] == UnitB ? NopB : NopMIF;
-      }
-    }
-    for (unsigned S = 0; S != 3; ++S)
-      Bundle.addOperand(MCOperand::createImm(int64_t(Slots[S])));
-    for (unsigned S = 0; S != 3; ++S) {
-      int Idx = BestFill.Assign[S];
-      if (Idx < 0)
-        continue;
-      for (auto &[Expr, Kind] : Work[Idx].Enc.Fixups) {
-        Bundle.addOperand(MCOperand::createImm(int64_t(Kind) | (S << 16)));
-        Bundle.addOperand(MCOperand::createExpr(Expr));
-      }
-    }
-    MCELFStreamer::emitInstruction(Bundle, STI);
+    emitBundle(*Best, BestFill.Assign, Work, STI);
     Pos += BestFill.Count;
   }
 }
@@ -192,12 +201,17 @@ void IA64ELFStreamer::flushBundles() {
 void IA64ELFStreamer::emitInstruction(const MCInst &Inst,
                                       const MCSubtargetInfo &STI) {
   if (Inst.getOpcode() == IA64::STOP) {
-    // A stop with no kept instruction follows a written sequence, which
-    // already ends with a stop.
-    if (!Queue.empty())
+    // A stop right after '}' ends the explicit bundle. Otherwise a stop with
+    // no kept instruction follows a written sequence, which already ends
+    // with a stop.
+    if (Queue.empty() && Closed)
+      Closed->EndStop = true;
+    else if (!Queue.empty())
       Queue.back().StopAfter = true;
     return;
   }
+  if (!Explicit)
+    emitClosedBundle();
   // Data must not come between the instructions of a bundle.
   if (QueueSTI && QueueSTI != &STI)
     flushBundles();
@@ -211,6 +225,7 @@ void IA64ELFStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {
 }
 
 void IA64ELFStreamer::changeSection(MCSection *Section, uint32_t Subsection) {
+  endGroup();
   flushBundles();
   MCELFStreamer::changeSection(Section, Subsection);
 }
@@ -254,6 +269,80 @@ void IA64ELFStreamer::emitCodeAlignment(Align Alignment,
                                    MaxBytesToEmit);
 }
 
+void IA64ELFStreamer::endGroup() {
+  if (Closed)
+    Closed->EndStop = true;
+}
+
+void IA64ELFStreamer::beginExplicitBundle() {
+  flushBundles();
+  Explicit = true;
+  ExplicitTemplate = -1;
+}
+
+void IA64ELFStreamer::endExplicitBundle() {
+  Explicit = false;
+  Closed = ClosedBundle{ExplicitTemplate, std::move(Queue), false};
+  Queue.clear();
+}
+
+void IA64ELFStreamer::emitClosedBundle() {
+  if (!Closed)
+    return;
+  ClosedBundle CB = std::move(*Closed);
+  Closed.reset();
+  MCContext &Ctx = getContext();
+  if (CB.Items.empty()) {
+    Ctx.reportError(SMLoc(), "a bundle needs at least one instruction");
+    return;
+  }
+  if (CB.Template < 0) {
+    Ctx.reportError(SMLoc(), "a bundle needs a template, such as .mii");
+    return;
+  }
+  const BundleTemplate *Layout = nullptr;
+  for (const BundleTemplate &T : Templates)
+    if (T.Code == unsigned(CB.Template))
+      Layout = &T;
+  assert(Layout && "the parser gives only known templates");
+
+  // Put the instructions in the slots in their order. A stop after an
+  // instruction selects a template with a stop there.
+  int Assign[3] = {-1, -1, -1};
+  unsigned Stops = CB.EndStop ? 4 : 0;
+  size_t Pos = 0;
+  for (unsigned Slot = 0; Slot != 3 && Pos != CB.Items.size(); ++Slot) {
+    const Pending &P = CB.Items[Pos];
+    if (!fits(P.Enc.Unit, Layout->Slots[Slot])) {
+      Ctx.reportError(SMLoc(), "an instruction does not fit its slot in the "
+                               "bundle template");
+      return;
+    }
+    Assign[Slot] = int(Pos++);
+    if (Layout->Slots[Slot] == UnitLX) {
+      if (P.StopAfter)
+        Stops |= 4;
+      break;
+    }
+    if (P.StopAfter)
+      Stops |= Slot == 2 ? 4 : 1u << Slot;
+  }
+  if (Pos != CB.Items.size()) {
+    Ctx.reportError(SMLoc(), "too many instructions in a bundle");
+    return;
+  }
+  if (Layout->Slots[1] == UnitLX && Assign[1] < 0) {
+    Ctx.reportError(SMLoc(), "an .mlx bundle needs movl or brl");
+    return;
+  }
+  for (const BundleTemplate &T : Templates)
+    if (std::equal(T.Slots, T.Slots + 3, Layout->Slots) && T.Stops == Stops) {
+      emitBundle(T, Assign, CB.Items, *QueueSTI);
+      return;
+    }
+  Ctx.reportError(SMLoc(), "the bundle template has no stop at that place");
+}
+
 IA64TargetELFStreamer::IA64TargetELFStreamer(MCStreamer &S,
                                              const MCSubtargetInfo &STI)
     : IA64TargetStreamer(S) {
@@ -262,8 +351,22 @@ IA64TargetELFStreamer::IA64TargetELFStreamer(MCStreamer &S,
   W.setELFHeaderEFlags(ELF::EF_IA_64_ABI64);
 }
 
+void IA64TargetELFStreamer::emitBundleBegin() {
+  static_cast<IA64ELFStreamer &>(getStreamer()).beginExplicitBundle();
+}
+
+void IA64TargetELFStreamer::emitBundleTemplate(unsigned Code) {
+  static_cast<IA64ELFStreamer &>(getStreamer()).setExplicitTemplate(Code);
+}
+
+void IA64TargetELFStreamer::emitBundleEnd() {
+  static_cast<IA64ELFStreamer &>(getStreamer()).endExplicitBundle();
+}
+
 void IA64TargetELFStreamer::finish() {
-  static_cast<IA64ELFStreamer &>(getStreamer()).flushBundles();
+  auto &S = static_cast<IA64ELFStreamer &>(getStreamer());
+  S.endGroup();
+  S.flushBundles();
 }
 
 MCELFStreamer *

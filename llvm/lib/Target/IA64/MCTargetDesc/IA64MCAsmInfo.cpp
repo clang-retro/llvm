@@ -70,6 +70,9 @@ IA64MCAsmInfo::IA64MCAsmInfo(const Triple &TheTriple,
   // with a trailing '#', which `as` strips.
   UseSymbolHashSuffix = true;
 
+  // ";;" ends an instruction group: the assembly parser makes it a STOP.
+  HasGroupStopToken = true;
+
   // GNU 'as' for IA-64 spells the data directives "dataN"; the ".ua" suffix
   // requests unaligned storage.
   Data8bitsDirective = "\tdata1\t";

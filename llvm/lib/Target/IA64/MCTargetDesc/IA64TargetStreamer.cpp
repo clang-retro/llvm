@@ -62,3 +62,42 @@ void IA64TargetAsmStreamer::emitCopyState(unsigned N) {
 }
 
 void IA64TargetAsmStreamer::emitRestoreSP() { OS << "\t.restore\tsp\n"; }
+
+void IA64TargetAsmStreamer::emitBundleBegin() { OS << "\t{"; }
+
+void IA64TargetAsmStreamer::emitBundleTemplate(unsigned Code) {
+  switch (Code) {
+  case 0x00:
+    OS << " .mii";
+    break;
+  case 0x04:
+    OS << " .mlx";
+    break;
+  case 0x08:
+    OS << " .mmi";
+    break;
+  case 0x0c:
+    OS << " .mfi";
+    break;
+  case 0x0e:
+    OS << " .mmf";
+    break;
+  case 0x10:
+    OS << " .mib";
+    break;
+  case 0x12:
+    OS << " .mbb";
+    break;
+  case 0x16:
+    OS << " .bbb";
+    break;
+  case 0x18:
+    OS << " .mmb";
+    break;
+  case 0x1c:
+    OS << " .mfb";
+    break;
+  }
+}
+
+void IA64TargetAsmStreamer::emitBundleEnd() { OS << "\n\t}\n"; }

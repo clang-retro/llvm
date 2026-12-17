@@ -97,7 +97,9 @@ constexpr uint64_t A1Add = 0x10000000000, A4Adds = 0x10800000000,
   {                                                                            \
     IA64::OPC, BASE, Unit##UNIT, false, { __VA_ARGS__ }                        \
   }
-#define BR(OPC, BASE, UNIT, ...)                                               \
+// A call: the streamer ends its bundle, because the call returns to the
+// next bundle.
+#define CALL(OPC, BASE, UNIT, ...)                                             \
   {                                                                            \
     IA64::OPC, BASE, Unit##UNIT, true, { __VA_ARGS__ }                         \
   }
@@ -278,21 +280,21 @@ const EncInfo EncTable[] = {
     E(FCMPORD, F4Unord, F, P2, Fr2, Fr3),
 
     // Branches. The hints are .sptk and .few, except br.ret (.many).
-    BR(RET, 0x00108001100, B, End),
-    BR(BRINDIRECT, 0x00100000000, B, B2),
-    BR(BRCALL_INDIRECT, 0x02100000000, B, B2),
-    BR(BRCALL, B3Call, B, Tgt21),
-    BR(BRCALL_IPREL_GA, B3Call, B, Tgt21),
-    BR(BRCALL_IPREL_ES, B3Call, B, Tgt21),
-    BR(BRCOND_CALL, B3Call, B, QP, Tgt21),
-    BR(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
-    BR(BRL_NOTCALL, X3Brl, LX, Tgt60),
-    BR(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
-    BR(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),
+    E(RET, 0x00108001100, B, End),
+    E(BRINDIRECT, 0x00100000000, B, B2),
+    CALL(BRCALL_INDIRECT, 0x02100000000, B, B2),
+    CALL(BRCALL, B3Call, B, Tgt21),
+    CALL(BRCALL_IPREL_GA, B3Call, B, Tgt21),
+    CALL(BRCALL_IPREL_ES, B3Call, B, Tgt21),
+    CALL(BRCOND_CALL, B3Call, B, QP, Tgt21),
+    E(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
+    E(BRL_NOTCALL, X3Brl, LX, Tgt60),
+    E(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
+    CALL(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),
 };
 
 #undef E
-#undef BR
+#undef CALL
 
 /// Find the table entry of \p Opcode, or null.
 const EncInfo *lookup(unsigned Opcode) {
@@ -331,6 +333,18 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
     Out.Unit = UnitM;
     Out.Slot = 0x02c00000000ULL | field(Dst, 6, 7) | field(I + L + O, 13, 7) |
                field(I + L, 20, 7) | field(R >> 3, 27, 4);
+    return Out;
+  }
+
+  // An instruction from the assembly parser: it is encoded already.
+  if (Opc == IA64::RAWSLOT) {
+    Out.Unit = UnitKind(MI.getOperand(0).getImm());
+    Out.Slot = uint64_t(MI.getOperand(1).getImm()) & SlotMask;
+    Out.LSlot = uint64_t(MI.getOperand(2).getImm()) & SlotMask;
+    Out.IsBranch = MI.getOperand(3).getImm() != 0;
+    for (unsigned I = 4, E = MI.getNumOperands(); I + 1 < E; I += 2)
+      Out.Fixups.push_back({MI.getOperand(I + 1).getExpr(),
+                            MCFixupKind(MI.getOperand(I).getImm())});
     return Out;
   }
 
@@ -526,7 +540,7 @@ void IA64MCCodeEmitter::encodeInstruction(const MCInst &MI,
   }
 }
 
-MCCodeEmitter *llvm::createIA64MCCodeEmitter(const MCInstrInfo &MCII,
+MCCodeEmitter *llvm::createIA64MCCodeEmitter(const MCInstrInfo & /*MCII*/,
                                              MCContext &Ctx) {
-  return new IA64MCCodeEmitter(MCII, *Ctx.getRegisterInfo(), Ctx);
+  return new IA64MCCodeEmitter(*Ctx.getRegisterInfo(), Ctx);
 }

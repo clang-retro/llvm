@@ -256,6 +256,14 @@ AsmToken AsmLexer::LexIdentifier() {
   if (CurPtr == TokStart+1 && TokStart[0] == '.')
     return AsmToken(AsmToken::Dot, StringRef(TokStart, 1));
 
+  // IA-64: a '#' after a symbol name marks it as a symbol, not a register
+  // name. It is not part of the name.
+  if (MAI.useSymbolHashSuffix() && *CurPtr == '#') {
+    StringRef Name(TokStart, CurPtr - TokStart);
+    ++CurPtr;
+    return AsmToken(AsmToken::Identifier, Name);
+  }
+
   return AsmToken(AsmToken::Identifier, StringRef(TokStart, CurPtr - TokStart));
 }
 
@@ -851,6 +859,19 @@ AsmToken AsmLexer::LexToken() {
       CurPtr += CommentString.size() - 1;
     }
     return LexLineComment();
+  }
+
+  // IA-64: ";;" ends an instruction group. At the start of a statement it is
+  // a statement of its own; after an instruction it also ends the statement.
+  if (MAI.hasGroupStopToken() && CurChar == ';' && *CurPtr == ';') {
+    ++CurPtr;
+    if (IsAtStartOfStatement) {
+      IsAtStartOfStatement = false;
+      return AsmToken(AsmToken::Identifier, StringRef(TokStart, 2));
+    }
+    IsAtStartOfLine = true;
+    IsAtStartOfStatement = true;
+    return AsmToken(AsmToken::EndOfStatement, StringRef(TokStart, 2));
   }
 
   if (isAtStatementSeparator(TokStart)) {

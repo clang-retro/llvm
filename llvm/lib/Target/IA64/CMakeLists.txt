@@ -1,8 +1,8 @@
 add_llvm_component_group(IA64)
 
-# AsmParser, Disassembler and object emission (-gen-asm-matcher /
-# -gen-disassembler / MCCodeEmitter / AsmBackend) are not implement yet
-# (asm-output path only).
+# The assembly parser (AsmParser) is written by hand: it reads the table in
+# MCTargetDesc/IA64AsmTable.def, not a -gen-asm-matcher table. There is no
+# disassembler yet.
 
 set(LLVM_TARGET_DEFINITIONS IA64.td)
 
@@ -47,5 +47,6 @@ add_llvm_target(IA64CodeGen
   IA64
   )
 
+add_subdirectory(AsmParser)
 add_subdirectory(MCTargetDesc)
 add_subdirectory(TargetInfo)

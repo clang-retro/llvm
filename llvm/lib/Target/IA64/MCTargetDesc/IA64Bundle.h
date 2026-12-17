@@ -26,7 +26,28 @@ namespace IA64 {
 /// The execution unit that an instruction needs. An A-unit (integer ALU)
 /// instruction can go in an M or an I slot. An L+X instruction (movl, brl)
 /// fills slots 1 and 2 of an MLX bundle.
-enum UnitKind : uint8_t { UnitA, UnitI, UnitM, UnitF, UnitB, UnitLX };
+/// UnitAny (break) goes in any slot but L+X; UnitMIF (nop) goes in an M, I
+/// or F slot. The assembly parser makes these two for the forms of break and
+/// nop with no unit.
+enum UnitKind : uint8_t {
+  UnitA,
+  UnitI,
+  UnitM,
+  UnitF,
+  UnitB,
+  UnitLX,
+  UnitAny,
+  UnitMIF
+};
+
+/// A bundle template: the unit of each slot and the stops. Bit K of Stops is
+/// a stop after slot K. In an MLX bundle, slot 1 is UnitLX and holds the L
+/// and X parts of one instruction.
+struct BundleTemplate {
+  uint8_t Code;
+  UnitKind Slots[3];
+  uint8_t Stops;
+};
 
 constexpr uint64_t SlotMask = (uint64_t(1) << 41) - 1;
 

@@ -80,6 +80,20 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
     MachineInstr &MI = *I;
     ++I;
 
+    // Inline assembly can hold more than one instruction, and its operands
+    // do not show all the registers that it reads and writes. Put a stop
+    // before and after it, so that it is a group of its own.
+    if (MI.isInlineAsm()) {
+      if (!PendingRegWrites.empty() || RSEWrite)
+        BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(IA64::STOP));
+      BuildMI(MBB, I, MI.getDebugLoc(), TII->get(IA64::STOP));
+      PendingRegWrites.clear();
+      RSEWrite = false;
+      StopBitsAdded += 2;
+      Changed = true;
+      continue;
+    }
+
     std::set<unsigned> CurrentReads, CurrentWrites, OrigWrites;
     for (const MachineOperand &MO : MI.operands()) {
       if (!MO.isReg())
