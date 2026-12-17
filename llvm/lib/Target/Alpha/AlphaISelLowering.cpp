@@ -118,6 +118,8 @@ AlphaTargetLowering::AlphaTargetLowering(const TargetMachine &TM,
   setOperationAction({ISD::UINT_TO_FP, ISD::FP_TO_UINT}, MVT::i32, Promote);
   setOperationAction({ISD::UINT_TO_FP, ISD::FP_TO_UINT}, MVT::i64, Expand);
   setOperationAction({ISD::VASTART, ISD::VACOPY}, MVT::Other, Custom);
+  // Thread-local variables: emulated TLS (__emutls_get_address).
+  setOperationAction(ISD::GlobalTLSAddress, PtrVT, Custom);
 }
 
 /// Lower the operations with the Custom action.
@@ -152,9 +154,21 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return lowerVASTART(Op, DAG);
   case ISD::VACOPY:
     return lowerVACOPY(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    return lowerGlobalTLSAddress(Op, DAG);
   default:
     llvm_unreachable("unexpected operation");
   }
+}
+
+/// Lower the address of a thread-local variable to a call of
+/// __emutls_get_address. The Alpha has no native TLS model yet: the
+/// Windows NT 4.0 and earlier targets use emulated TLS by default.
+SDValue AlphaTargetLowering::lowerGlobalTLSAddress(SDValue Op,
+                                                   SelectionDAG &DAG) const {
+  if (!DAG.getTarget().useEmulatedTLS())
+    report_fatal_error("Alpha: thread-local variables need -femulated-tls");
+  return LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(Op), DAG);
 }
 
 /// Return the i64 target node of the symbol of Op, with the target flag

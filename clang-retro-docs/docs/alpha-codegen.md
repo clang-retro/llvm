@@ -152,6 +152,15 @@ compiler-rt helper with the standard calling convention: `__divsi3`,
 and `__umoddi3`. The Microsoft run-time library for Alpha has other helpers
 with a special calling convention. The code generator does not use them.
 
+## Thread-local variables
+
+Thread-local variables use emulated TLS. The address of a variable comes
+from `__emutls_get_address` (in the compiler-rt builtins), with the control
+variable `__emutls_v.NAME`. The Windows NT targets before 6.0 use emulated
+TLS by default. There is no native TLS model (`_tls_index` and the TLS
+directory) yet. Without `-femulated-tls`, a thread-local variable is a
+fatal error.
+
 ## Floating point
 
 The registers hold an `f32` value in the T format (64 bits). Thus the T
