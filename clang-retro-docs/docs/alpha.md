@@ -17,7 +17,7 @@ The work is in steps. Each step is a separate pull request.
 | A1 | Target registration, triple, data layout, COFF tools | Done |
 | A2 | MC layer: registers, instructions, assembler, disassembler, COFF writer | Done |
 | A3 | Code generation: integer code and the Windows NT calling convention | Done |
-| A3b | Code generation: floating-point compares and conversions, variable arguments | Not started |
+| A3b | Code generation: floating-point compares and conversions, variable arguments | Done |
 | A4 | Clang driver (`alpha-pc-windows`) and lld | Not started |
 | A5 | `.pdata` function tables, sysroot and packaging | Not started |
 

@@ -59,6 +59,47 @@ def Alphainswl : SDNode<"AlphaISD::INSWL", SDTIntBinOp>;
 def Alphamskbl : SDNode<"AlphaISD::MSKBL", SDTIntBinOp>;
 def Alphamskwl : SDNode<"AlphaISD::MSKWL", SDTIntBinOp>;
 
+/// The floating-point compares. The result is 2.0 for true and 0.0 for
+/// false, in a floating-point register. The operands are f32 or f64 values,
+/// because the registers hold f32 values in the T format.
+def SDT_AlphaFCmp : SDTypeProfile<1, 2, [SDTCisVT<0, f64>, SDTCisFP<1>,
+                                         SDTCisSameAs<1, 2>]>;
+def Alphafcmpeq : SDNode<"AlphaISD::FCMPEQ", SDT_AlphaFCmp>;
+def Alphafcmplt : SDNode<"AlphaISD::FCMPLT", SDT_AlphaFCmp>;
+def Alphafcmple : SDNode<"AlphaISD::FCMPLE", SDT_AlphaFCmp>;
+def Alphafcmpun : SDNode<"AlphaISD::FCMPUN", SDT_AlphaFCmp>;
+
+/// A floating-point select on a compare result: operand 1 if operand 0 is
+/// not zero (FSELNE) or zero (FSELEQ), else operand 2.
+def SDT_AlphaFSel : SDTypeProfile<1, 3, [SDTCisFP<0>, SDTCisVT<1, f64>,
+                                         SDTCisSameAs<0, 2>,
+                                         SDTCisSameAs<0, 3>]>;
+def Alphafselne : SDNode<"AlphaISD::FSELNE", SDT_AlphaFSel>;
+def Alphafseleq : SDNode<"AlphaISD::FSELEQ", SDT_AlphaFSel>;
+
+/// A branch on a compare result: if it is not zero (FBRNE) or zero (FBREQ).
+def SDT_AlphaFBr : SDTypeProfile<0, 2, [SDTCisVT<0, f64>,
+                                        SDTCisVT<1, OtherVT>]>;
+def Alphafbrne : SDNode<"AlphaISD::FBRNE", SDT_AlphaFBr, [SDNPHasChain]>;
+def Alphafbreq : SDNode<"AlphaISD::FBREQ", SDT_AlphaFBr, [SDNPHasChain]>;
+
+/// The moves between the register files, for CPUs with FIX. Without FIX,
+/// the lowering moves the bits through a stack slot.
+def Alphaitof : SDNode<"AlphaISD::ITOF",
+                       SDTypeProfile<1, 1, [SDTCisVT<0, f64>,
+                                            SDTCisVT<1, i64>]>>;
+def Alphaftoi : SDNode<"AlphaISD::FTOI",
+                       SDTypeProfile<1, 1, [SDTCisVT<0, i64>,
+                                            SDTCisVT<1, f64>]>>;
+
+/// The conversions: a quadword integer in a floating-point register to f32
+/// or f64 (CVTQ), and an f32 or f64 value to a quadword integer, rounded
+/// toward zero (CVTTQ).
+def Alphacvtq : SDNode<"AlphaISD::CVTQ",
+                       SDTypeProfile<1, 1, [SDTCisFP<0>, SDTCisVT<1, f64>]>>;
+def Alphacvttq : SDNode<"AlphaISD::CVTTQ",
+                        SDTypeProfile<1, 1, [SDTCisVT<0, f64>, SDTCisFP<1>]>>;
+
 //===----------------------------------------------------------------------===//
 // Operands and immediates
 //===----------------------------------------------------------------------===//
@@ -309,6 +350,12 @@ multiclass CmpPats<ValueType vt, ImmLeaf lit> {
             (CMOVNEr GPRC:$c, GPRC:$t, GPRC:$f)>;
 }
 
+// A compare with zero: "cmpult zero, a" is 1 if a is not zero.
+let AddedComplexity = 10 in {
+  def : Pat<(i64 (setne i64:$a, 0)), (CMPULTr (i64 R31), GPRC:$a)>;
+  def : Pat<(i64 (setne i32:$a, 0)), (CMPULTr (i64 R31), GPRC:$a)>;
+}
+
 defm : CmpPats<i64, immU8>;
 defm : CmpPats<i32, immU8_32>;
 
@@ -338,6 +385,36 @@ foreach vt = [f64, f32] in {
 // An f32 value is already in the T format.
 def : Pat<(f64 (fpextend f32:$a)), (COPY_TO_REGCLASS F8RC:$a, F8RC)>;
 def : Pat<(f32 (fpround f64:$a)), (CVTTS F8RC:$a)>;
+
+// Zero is f31.
+def fpimm0 : PatLeaf<(fpimm), [{ return N->isPosZero(); }]>;
+def : Pat<(f64 fpimm0), (COPY_TO_REGCLASS (f64 F31), F8RC)>;
+def : Pat<(f32 fpimm0), (COPY_TO_REGCLASS (f32 F31), F8RC)>;
+
+// The compares use the /SU forms, so that a compare with a NaN does not
+// trap without a software completion handler.
+foreach vt = [f64, f32] in {
+  def : Pat<(Alphafcmpeq vt:$a, vt:$b), (CMPTEQSU F8RC:$a, F8RC:$b)>;
+  def : Pat<(Alphafcmplt vt:$a, vt:$b), (CMPTLTSU F8RC:$a, F8RC:$b)>;
+  def : Pat<(Alphafcmple vt:$a, vt:$b), (CMPTLESU F8RC:$a, F8RC:$b)>;
+  def : Pat<(Alphafcmpun vt:$a, vt:$b), (CMPTUNSU F8RC:$a, F8RC:$b)>;
+  def : Pat<(vt (Alphafselne f64:$c, vt:$t, vt:$f)),
+            (FCMOVNE F8RC:$c, F8RC:$t, F8RC:$f)>;
+  def : Pat<(vt (Alphafseleq f64:$c, vt:$t, vt:$f)),
+            (FCMOVEQ F8RC:$c, F8RC:$t, F8RC:$f)>;
+  def : Pat<(f64 (Alphacvttq vt:$a)), (CVTTQC F8RC:$a)>;
+}
+def : Pat<(Alphafbrne f64:$c, bb:$d), (FBNE F8RC:$c, bb:$d)>;
+def : Pat<(Alphafbreq f64:$c, bb:$d), (FBEQ F8RC:$c, bb:$d)>;
+def : Pat<(f64 (Alphacvtq f64:$a)), (CVTQT F8RC:$a)>;
+def : Pat<(f32 (Alphacvtq f64:$a)), (CVTQS F8RC:$a)>;
+
+let Predicates = [HasFIX] in {
+  def : Pat<(Alphaitof i64:$a), (ITOFT GPRC:$a)>;
+  def : Pat<(Alphaftoi f64:$a), (FTOIT F8RC:$a)>;
+  def : Pat<(f64 (fsqrt f64:$a)), (SQRTTSU F8RC:$a)>;
+  def : Pat<(f32 (fsqrt f32:$a)), (SQRTSSU F8RC:$a)>;
+}
 
 //===----------------------------------------------------------------------===//
 // Loads and stores

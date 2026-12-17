@@ -24,6 +24,7 @@ add_llvm_target(AlphaCodeGen
   AlphaISelDAGToDAG.cpp
   AlphaISelLowering.cpp
   AlphaInstrInfo.cpp
+  AlphaMachineFunctionInfo.cpp
   AlphaRegisterInfo.cpp
   AlphaSelectionDAGInfo.cpp
   AlphaSubtarget.cpp

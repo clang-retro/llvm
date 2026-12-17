@@ -98,8 +98,26 @@ public:
     return false;
   }
 
+  /// Only +0.0 is a legal floating-point immediate: it is f31. The other
+  /// immediates come from the constant pool.
+  FPImmAction getFPImmAction(const APFloat &Imm, EVT VT,
+                             bool ForCodeSize) const override {
+    return Imm.isPosZero() ? FPImmAction::Legal : FPImmAction::ConstantPool;
+  }
+
 private:
   SDValue lowerSymbol(SDValue Op, SelectionDAG &DAG) const;
+  SDValue moveToFP(SDValue V, const SDLoc &DL, SelectionDAG &DAG) const;
+  SDValue moveToInt(SDValue V, const SDLoc &DL, SelectionDAG &DAG) const;
+  SDValue lowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSETCC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerBR_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSELECT(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerFP_TO_SINT(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerVASTART(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerVACOPY(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerLoad(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerStore(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerCallResult(SDValue Chain, SDValue InGlue,

@@ -13,6 +13,7 @@
 
 #include "AlphaTargetMachine.h"
 #include "Alpha.h"
+#include "AlphaMachineFunctionInfo.h"
 #include "TargetInfo/AlphaTargetInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -77,6 +78,13 @@ AlphaTargetMachine::getSubtargetImpl(const Function &F) const {
     I = std::make_unique<AlphaSubtarget>(getTargetTriple(), CPU, TuneCPU, FS,
                                          *this);
   return I.get();
+}
+
+/// Make the Alpha function information.
+MachineFunctionInfo *AlphaTargetMachine::createMachineFunctionInfo(
+    BumpPtrAllocator &Allocator, const Function &F,
+    const TargetSubtargetInfo *STI) const {
+  return AlphaFunctionInfo::create<AlphaFunctionInfo>(Allocator, F, STI);
 }
 
 namespace {

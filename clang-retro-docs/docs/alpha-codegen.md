@@ -124,14 +124,66 @@ compiler-rt helper with the standard calling convention: `__divsi3`,
 and `__umoddi3`. The Microsoft run-time library for Alpha has other helpers
 with a special calling convention. The code generator does not use them.
 
+## Floating point
+
+The registers hold an `f32` value in the T format (64 bits). Thus the T
+and the S instructions use the same registers, and `fpext` from `f32` to
+`f64` needs no instruction. `lds` and `sts` convert between the S format in
+memory and the T format.
+
+| Operation | Instructions |
+| --- | --- |
+| `fadd`, `fsub`, `fmul`, `fdiv` | `addt`, `subt`, `mult`, `divt` (`f64`) and the S forms (`f32`) |
+| `fneg`, `fabs`, `copysign` | `cpysn`, `cpys f31`, `cpys` |
+| `fptrunc` | `cvtts` |
+| `+0.0` | `f31` |
+| Other constants | A load from the constant pool |
+| `sqrt` | `sqrtt/su` or `sqrts/su` with FIX, else a call to `sqrt` |
+
+A compare (`cmpteq/su`, `cmptlt/su`, `cmptle/su`, `cmptun/su`) writes 2.0
+for true and 0.0 for false to a floating-point register. The `/su` forms do
+not trap on a NaN. Then:
+
+- A branch uses `fbne` or `fbeq` on the result.
+- A select of floating-point values uses `fcmovne` or `fcmoveq`.
+- An integer result moves the compare result to an integer register.
+
+The conversions:
+
+| Conversion | Instructions |
+| --- | --- |
+| Signed integer to `f64` or `f32` | Move the integer to a floating-point register, then `cvtqt` or `cvtqs` |
+| `f64` or `f32` to a signed integer | `cvttq/c` (round toward zero), then move the result to an integer register |
+| Unsigned `i32` | Zero-extend to `i64`, then use the signed conversion |
+| Unsigned `i64` | The generic sequences of LLVM |
+
+A move between the register files uses `itoft` and `ftoit` on CPUs with
+FIX (`-mcpu=ev6` or later). On the other CPUs, it stores the value to a
+stack slot and loads it into the other register file.
+
+## Variable arguments
+
+A function with variable arguments saves the argument registers of the
+unnamed arguments in its prologue:
+
+| Area | Address |
+| --- | --- |
+| Stack arguments | `base + 48` and up |
+| `a0` to `a5` | `base` to `base + 47` |
+| `f16` to `f21` | `base - 48` to `base - 1` |
+
+`va_list` is the structure `{ char *base; int offset; }`. `va_start` sets
+`base` to the save area of `a0` to `a5`, and `offset` to the size of the
+named arguments. An argument at `offset` is at `base + offset`. A
+floating-point argument with an offset below 48 is at
+`base + offset - 48`. `va_copy` copies the structure.
+
+A call to a function with variable arguments uses the usual calling
+convention.
+
 ## Limits
 
-These items are not complete. Step A3b adds them.
+These items are not complete:
 
-- Floating-point compares, selects and conversions between integers and
-  floating-point values.
-- Functions with variable arguments (`va_start`). A call to such a
-  function is correct.
-- Copies between the integer and the floating-point registers on CPUs
-  without FIX.
 - Branch relaxation for conditional branches farther than 4 MB.
+- The clang driver and the `va_arg` code of clang come in step A4.

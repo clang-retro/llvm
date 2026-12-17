@@ -44,6 +44,11 @@ public:
   /// Make the pass configuration of the code generator.
   TargetPassConfig *createPassConfig(PassManagerBase &PM) override;
 
+  /// Make the Alpha function information.
+  MachineFunctionInfo *
+  createMachineFunctionInfo(BumpPtrAllocator &Allocator, const Function &F,
+                            const TargetSubtargetInfo *STI) const override;
+
   /// Return the object file lowering.
   TargetLoweringObjectFile *getObjFileLowering() const override {
     return TLOF.get();

@@ -87,11 +87,12 @@ static SDValue getBase(SDValue N, SelectionDAG &DAG) {
 }
 
 /// Match a memory operand. The forms are: a frame index; a value plus a
-/// signed 16-bit constant; %lo(sym) plus the high part of an address; any
-/// other value, with a zero displacement.
+/// signed 16-bit constant (an ADD, or an OR of disjoint bits); %lo(sym) plus
+/// the high part of an address; any other value, with a zero displacement.
 bool AlphaDAGToDAGISel::selectAddrRI(SDValue N, SDValue &Base, SDValue &Disp) {
   SDLoc DL(N);
-  if (N.getOpcode() == ISD::ADD)
+  // An ADD, or an OR that the DAG made from an ADD of a disjoint value.
+  if (CurDAG->isBaseWithConstantOffset(N))
     if (auto *C = dyn_cast<ConstantSDNode>(N.getOperand(1)))
       if (isInt<16>(C->getSExtValue())) {
         Base = getBase(N.getOperand(0), *CurDAG);
@@ -194,8 +195,10 @@ void AlphaDAGToDAGISel::Select(SDNode *N) {
         N, makeMemInst(Alpha::LDA, getBase(SDValue(N, 0), *CurDAG), 0, VT, DL));
     return;
   case ISD::ADD:
+  case ISD::OR:
     // A frame index plus a constant is one LDA.
-    if (isa<FrameIndexSDNode>(N->getOperand(0)))
+    if (isa<FrameIndexSDNode>(N->getOperand(0)) &&
+        CurDAG->isBaseWithConstantOffset(SDValue(N, 0)))
       if (auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1)))
         if (isInt<16>(C->getSExtValue())) {
           ReplaceNode(N, makeMemInst(Alpha::LDA,
