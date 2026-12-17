@@ -298,6 +298,8 @@ public:
                      uint64_t s, uint64_t p, uint64_t imageBase) const;
   void applyRelARM64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                      uint64_t p, uint64_t imageBase) const;
+  void applyRelPPC(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
+                   uint64_t p, uint64_t imageBase) const;
   void applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                     uint64_t p, uint64_t imageBase) const;
 
@@ -692,6 +694,66 @@ public:
 
 private:
   MachineTypes machine;
+};
+
+// Windows NT on PowerPC: a TOC entry that holds the address of the IAT slot
+// of an import. The entry is in the ".toc" section, so that the import glue
+// can load it with one instruction relative to r2.
+class ImportTOCEntryChunkPPC : public NonSectionChunk {
+public:
+  ImportTOCEntryChunkPPC(COFFLinkerContext &ctx, Defined *s)
+      : impSymbol(s), ctx(ctx) {
+    setAlignment(4);
+  }
+  size_t getSize() const override { return 4; }
+  uint32_t getOutputCharacteristics() const override {
+    return llvm::COFF::IMAGE_SCN_CNT_INITIALIZED_DATA |
+           llvm::COFF::IMAGE_SCN_MEM_READ;
+  }
+  StringRef getSectionName() const override { return ".toc"; }
+  void getBaserels(std::vector<Baserel> *res) override;
+  void writeTo(uint8_t *buf) const override;
+
+private:
+  Defined *impSymbol;
+  COFFLinkerContext &ctx;
+};
+
+// Windows NT on PowerPC: the import glue "..name". It loads the function
+// descriptor of the DLL function from the IAT, saves the TOC of the caller at
+// 4(r1), loads the TOC of the DLL and jumps to the function. The caller
+// restores its TOC with the instruction after the call.
+class ImportThunkChunkPPC : public ImportThunkChunk {
+public:
+  ImportThunkChunkPPC(COFFLinkerContext &ctx, Defined *s);
+  size_t getSize() const override { return 28; }
+  void writeTo(uint8_t *buf) const override;
+  MachineTypes getMachine() const override {
+    return llvm::COFF::IMAGE_FILE_MACHINE_POWERPC;
+  }
+
+  // The TOC entry that holds the address of the IAT slot.
+  ImportTOCEntryChunkPPC *tocEntry;
+};
+
+// Windows NT on PowerPC: the function descriptor "name" of an import, for
+// the address of an imported function. It holds the address of the import
+// glue and the TOC of the image.
+class ImportDescriptorChunkPPC : public ImportThunkChunk {
+public:
+  ImportDescriptorChunkPPC(COFFLinkerContext &ctx, Defined *s,
+                           ImportThunkChunkPPC *glue)
+      : ImportThunkChunk(ctx, s), glue(glue) {
+    setAlignment(4);
+  }
+  size_t getSize() const override { return 8; }
+  void getBaserels(std::vector<Baserel> *res) override;
+  void writeTo(uint8_t *buf) const override;
+  MachineTypes getMachine() const override {
+    return llvm::COFF::IMAGE_FILE_MACHINE_POWERPC;
+  }
+
+  ImportThunkChunkPPC *glue;
 };
 
 // ARM64EC __impchk_* thunk implementation.

@@ -436,6 +436,46 @@ enum RelocationTypesMips : unsigned {
   IMAGE_REL_MIPS_PAIR = 0x0025,
 };
 
+/// Relocation types for Windows NT on PowerPC (little-endian). The low byte is
+/// the type. The flag bits above the low byte can be added to a type.
+enum RelocationTypesPPC : unsigned {
+  IMAGE_REL_PPC_ABSOLUTE = 0x0000,
+  IMAGE_REL_PPC_ADDR64 = 0x0001,
+  IMAGE_REL_PPC_ADDR32 = 0x0002,
+  IMAGE_REL_PPC_ADDR24 = 0x0003,
+  IMAGE_REL_PPC_ADDR16 = 0x0004,
+  IMAGE_REL_PPC_ADDR14 = 0x0005,
+  IMAGE_REL_PPC_REL24 = 0x0006,
+  IMAGE_REL_PPC_REL14 = 0x0007,
+  IMAGE_REL_PPC_TOCREL16 = 0x0008,
+  IMAGE_REL_PPC_TOCREL14 = 0x0009,
+  IMAGE_REL_PPC_ADDR32NB = 0x000A,
+  IMAGE_REL_PPC_SECREL = 0x000B,
+  IMAGE_REL_PPC_SECTION = 0x000C,
+  IMAGE_REL_PPC_IFGLUE = 0x000D,
+  IMAGE_REL_PPC_IMGLUE = 0x000E,
+  IMAGE_REL_PPC_SECREL16 = 0x000F,
+  IMAGE_REL_PPC_REFHI = 0x0010,
+  IMAGE_REL_PPC_REFLO = 0x0011,
+  IMAGE_REL_PPC_PAIR = 0x0012,
+  IMAGE_REL_PPC_SECRELLO = 0x0013,
+  IMAGE_REL_PPC_GPREL = 0x0015,
+  IMAGE_REL_PPC_TOKEN = 0x0016,
+
+  /// Mask for the type in the low byte.
+  IMAGE_REL_PPC_TYPEMASK = 0x00FF,
+  /// Flag: subtract the value of the symbol.
+  IMAGE_REL_PPC_NEG = 0x0100,
+  /// Flag: the branch is predicted taken.
+  IMAGE_REL_PPC_BRTAKEN = 0x0200,
+  /// Flag: the branch is predicted not taken.
+  IMAGE_REL_PPC_BRNTAKEN = 0x0400,
+  /// Flag: the symbol is a TOC entry. The value is the offset of the symbol
+  /// from the TOC base. Without the flag, the linker makes a TOC entry that
+  /// holds the address of the symbol.
+  IMAGE_REL_PPC_TOCDEFN = 0x0800,
+};
+
 enum DynamicRelocationType : unsigned {
   IMAGE_DYNAMIC_RELOCATION_GUARD_RF_PROLOGUE = 1,
   IMAGE_DYNAMIC_RELOCATION_GUARD_RF_EPILOGUE = 2,

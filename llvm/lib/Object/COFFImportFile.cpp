@@ -100,6 +100,12 @@ StringRef COFFImportFile::getExportName() const {
 }
 
 Error COFFImportFile::printSymbolName(raw_ostream &OS, DataRefImpl Symb) const {
+  // On PowerPC, a function import also gives "..name", the import glue that
+  // direct calls go to. "name" is a function descriptor.
+  if (Symb.p == ECAuxSymbol && isPPC()) {
+    OS << ".." << StringRef(Data.getBufferStart() + sizeof(coff_import_header));
+    return Error::success();
+  }
   switch (Symb.p) {
   case ImpSymbol:
     OS << "__imp_";
@@ -137,6 +143,9 @@ static uint16_t getImgRelRelocation(MachineTypes Machine) {
     return IMAGE_REL_I386_DIR32NB;
   case IMAGE_FILE_MACHINE_R4000:
     return IMAGE_REL_MIPS_REFWORDNB;
+  case IMAGE_FILE_MACHINE_POWERPC:
+  case IMAGE_FILE_MACHINE_POWERPCFP:
+    return IMAGE_REL_PPC_ADDR32NB;
   }
 }
 

@@ -106,12 +106,16 @@ namespace {
 /// AIXABIInfo - The AIX XCOFF ABI information.
 class AIXABIInfo : public ABIInfo {
   const bool Is64Bit;
+  /// True for Windows NT on PowerPC. NT uses the AIX TOC ABI, but an argument
+  /// of 8 bytes or more starts on an 8-byte boundary of the parameter area.
+  const bool IsWinNT;
   const unsigned PtrByteSize;
   CharUnits getParamTypeAlignment(QualType Ty) const;
 
 public:
-  AIXABIInfo(CodeGen::CodeGenTypes &CGT, bool Is64Bit)
-      : ABIInfo(CGT), Is64Bit(Is64Bit), PtrByteSize(Is64Bit ? 8 : 4) {}
+  AIXABIInfo(CodeGen::CodeGenTypes &CGT, bool Is64Bit, bool IsWinNT = false)
+      : ABIInfo(CGT), Is64Bit(Is64Bit), IsWinNT(IsWinNT),
+        PtrByteSize(Is64Bit ? 8 : 4) {}
 
   bool isPromotableTypeForABI(QualType Ty) const;
 
@@ -177,8 +181,9 @@ class AIXTargetCodeGenInfo : public TargetCodeGenInfo {
   const bool Is64Bit;
 
 public:
-  AIXTargetCodeGenInfo(CodeGen::CodeGenTypes &CGT, bool Is64Bit)
-      : TargetCodeGenInfo(std::make_unique<AIXABIInfo>(CGT, Is64Bit)),
+  AIXTargetCodeGenInfo(CodeGen::CodeGenTypes &CGT, bool Is64Bit,
+                       bool IsWinNT = false)
+      : TargetCodeGenInfo(std::make_unique<AIXABIInfo>(CGT, Is64Bit, IsWinNT)),
         Is64Bit(Is64Bit) {}
   int getDwarfEHStackPointer(CodeGen::CodeGenModule &M) const override {
     return 1; // r1 is the dedicated stack pointer
@@ -279,6 +284,11 @@ CharUnits AIXABIInfo::getParamTypeAlignment(QualType Ty) const {
   // If the structure contains a vector type, the alignment is 16.
   if (isRecordWithSIMDVectorType(getContext(), Ty))
     return CharUnits::fromQuantity(16);
+
+  // Windows NT: a value of 8 bytes or more starts on an 8-byte boundary. This
+  // agrees with va_arg in the NT C library headers.
+  if (IsWinNT && getContext().getTypeSizeInChars(Ty).getQuantity() >= 8)
+    return CharUnits::fromQuantity(8);
 
   return CharUnits::fromQuantity(PtrByteSize);
 }
@@ -1178,8 +1188,10 @@ PPC64TargetCodeGenInfo::initDwarfEHRegSizeTable(CodeGen::CodeGenFunction &CGF,
 }
 
 std::unique_ptr<TargetCodeGenInfo>
-CodeGen::createAIXTargetCodeGenInfo(CodeGenModule &CGM, bool Is64Bit) {
-  return std::make_unique<AIXTargetCodeGenInfo>(CGM.getTypes(), Is64Bit);
+CodeGen::createAIXTargetCodeGenInfo(CodeGenModule &CGM, bool Is64Bit,
+                                    bool IsWinNT) {
+  return std::make_unique<AIXTargetCodeGenInfo>(CGM.getTypes(), Is64Bit,
+                                                IsWinNT);
 }
 
 std::unique_ptr<TargetCodeGenInfo>

@@ -153,6 +153,8 @@ static CPUType mapArchToCVCPUType(const Triple &TT) {
     return CPUType::ARM64;
   case Triple::ArchType::mipsel:
     return CPUType::MIPS;
+  case Triple::ArchType::ppcle:
+    return CPUType::PPC601;
   case Triple::ArchType::UnknownArch:
     return CPUType::Unknown;
   default:

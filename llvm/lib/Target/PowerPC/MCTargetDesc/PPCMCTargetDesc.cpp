@@ -194,6 +194,8 @@ static MCAsmInfo *createPPCMCAsmInfo(const MCRegisterInfo &MRI,
     MAI = new PPCMCAsmInfoDarwin(isPPC64, TheTriple, Options);
   else if (TheTriple.isOSBinFormatXCOFF())
     MAI = new PPCXCOFFMCAsmInfo(isPPC64, TheTriple, Options);
+  else if (TheTriple.isOSBinFormatCOFF())
+    MAI = new PPCCOFFMCAsmInfo(TheTriple, Options);
   else
     MAI = new PPCELFMCAsmInfo(isPPC64, TheTriple, Options);
 
@@ -396,6 +398,31 @@ public:
   }
 };
 
+/// The target streamer for COFF objects (Windows NT on PowerPC). A TOC entry
+/// is a word that holds the address of a symbol.
+class PPCTargetCOFFStreamer : public PPCTargetStreamer {
+public:
+  PPCTargetCOFFStreamer(MCStreamer &S) : PPCTargetStreamer(S) {}
+
+  /// Emit a TOC entry: an aligned word with the address of the symbol.
+  void emitTCEntry(const MCSymbol &S, PPCMCExpr::Specifier Kind) override {
+    Streamer.emitValueToAlignment(Align(4));
+    Streamer.emitValue(MCSymbolRefExpr::create(&S, Kind, Streamer.getContext()),
+                       4);
+  }
+
+  /// COFF objects have no field for the processor model.
+  void emitMachine(StringRef CPU) override {}
+
+  void emitAbiVersion(int AbiVersion) override {
+    llvm_unreachable("ABI-version pseudo-ops are invalid for COFF.");
+  }
+
+  void emitLocalEntry(MCSymbolELF *S, const MCExpr *LocalOffset) override {
+    llvm_unreachable("Local-entry pseudo-ops are invalid for COFF.");
+  }
+};
+
 class PPCTargetXCOFFStreamer : public PPCTargetStreamer {
 public:
   PPCTargetXCOFFStreamer(MCStreamer &S) : PPCTargetStreamer(S) {}
@@ -441,6 +468,8 @@ createObjectTargetStreamer(MCStreamer &S, const MCSubtargetInfo &STI) {
     return new PPCTargetELFStreamer(S);
   if (TT.isOSBinFormatXCOFF())
     return new PPCTargetXCOFFStreamer(S);
+  if (TT.isOSBinFormatCOFF())
+    return new PPCTargetCOFFStreamer(S);
   return new PPCTargetMachOStreamer(S);
 }
 
@@ -508,6 +537,9 @@ LLVMInitializePowerPCTargetMC() {
 
     // Register the XCOFF streamer.
     TargetRegistry::RegisterXCOFFStreamer(*T, createPPCXCOFFStreamer);
+
+    // Register the COFF streamer.
+    TargetRegistry::RegisterCOFFStreamer(*T, createPPCWinCOFFStreamer);
 
     // Register the object target streamer.
     TargetRegistry::RegisterObjectTargetStreamer(*T,

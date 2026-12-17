@@ -1358,7 +1358,15 @@ void ImportFile::parse() {
   // address pointed by the __imp_ symbol. (This allows you to call
   // DLL functions just like regular non-DLL functions.)
   if (isCode) {
-    if (!symtab.isEC()) {
+    if (hdr->Machine == IMAGE_FILE_MACHINE_POWERPC ||
+        hdr->Machine == IMAGE_FILE_MACHINE_POWERPCFP) {
+      // Windows NT on PowerPC: direct calls go to the glue "..name". The
+      // symbol "name" is a function descriptor that points to the glue.
+      auto *glue = make<ImportThunkChunkPPC>(symtab.ctx, impSym);
+      thunkSym = symtab.addImportThunk(saver().save(".." + name), impSym, glue);
+      auxThunkSym = symtab.addImportThunk(
+          name, impSym, make<ImportDescriptorChunkPPC>(symtab.ctx, impSym, glue));
+    } else if (!symtab.isEC()) {
       thunkSym = symtab.addImportThunk(name, impSym, makeImportThunk());
     } else {
       thunkSym = symtab.addImportThunk(
@@ -1500,6 +1508,8 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
     return t.isOSWinCE() ? ARMCE : ARMNT;
   case Triple::aarch64:
     return t.isWindowsArm64EC() ? ARM64EC : ARM64;
+  case Triple::ppcle:
+    return IMAGE_FILE_MACHINE_POWERPC;
   default:
     return IMAGE_FILE_MACHINE_UNKNOWN;
   }

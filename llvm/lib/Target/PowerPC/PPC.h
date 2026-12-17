@@ -132,6 +132,7 @@ class ModulePass;
   void initializePPCLinuxAsmPrinterPass(PassRegistry &);
   void initializePPCAIXAsmPrinterPass(PassRegistry &);
   void initializePPCDarwinAsmPrinterPass(PassRegistry &);
+  void initializePPCWinNTAsmPrinterPass(PassRegistry &);
 
   extern char &PPCVSXFMAMutateID;
 
@@ -274,6 +275,10 @@ class ModulePass;
     /// Darwin only: a call that goes through a compiler-emitted
     /// "L<sym>$stub" lazy binding stub.
     MO_DARWIN_STUB_FLAG,
+
+    /// Windows NT only: the operand is the import address table slot
+    /// "__imp_<sym>" of a dllimport symbol, not the symbol itself.
+    MO_DLLIMPORT,
   };
   } // end namespace PPCII
 

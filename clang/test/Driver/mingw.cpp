@@ -129,6 +129,12 @@
 // RUN:   | FileCheck %s --check-prefix CHECK_MINGW_MIPSPE
 // CHECK_MINGW_MIPSPE: "-m" "mipspe"
 
+// RUN: %clang --target=powerpcle-w64-windows-gnu -### -o /dev/null %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix CHECK_MINGW_PPCPE
+// CHECK_MINGW_PPCPE: "-target-cpu" "601"
+// CHECK_MINGW_PPCPE-NOT: "-fno-signed-char"
+// CHECK_MINGW_PPCPE: "-m" "ppcpe"
+
 // RUN: %clang --target=i686-windows-gnu -fms-hotpatch -### -- %s 2>&1 \
 // RUN:    | FileCheck %s --check-prefix=FUNCTIONPADMIN
 // FUNCTIONPADMIN: "--functionpadmin"

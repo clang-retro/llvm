@@ -36,6 +36,7 @@
 #include "Targets/RISCV.h"
 #include "Targets/SPIR.h"
 #include "Targets/Sparc.h"
+#include "Targets/SuperH.h"
 #include "Targets/SystemZ.h"
 #include "Targets/TCE.h"
 #include "Targets/VE.h"
@@ -436,6 +437,14 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
 
   case llvm::Triple::ppcle:
     switch (os) {
+    case llvm::Triple::Win32:
+      switch (Triple.getEnvironment()) {
+      case llvm::Triple::GNU:
+        return std::make_unique<MinGWPPC32TargetInfo>(Triple, Opts);
+      case llvm::Triple::MSVC:
+      default: // Assume MSVC for unknown environments
+        return std::make_unique<MicrosoftPPC32TargetInfo>(Triple, Opts);
+      }
     case llvm::Triple::Linux:
       return std::make_unique<LinuxTargetInfo<PPC32TargetInfo>>(Triple, Opts);
     case llvm::Triple::FreeBSD:
@@ -605,6 +614,13 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
                                                                     Opts);
     default:
       return std::make_unique<SparcV9TargetInfo>(Triple, Opts);
+    }
+    
+  case llvm::Triple::sheb:
+  case llvm::Triple::shel:
+    switch (os) {
+    default:
+      return std::make_unique<SuperHTargetInfo>(Triple, Opts);
     }
 
   case llvm::Triple::systemz:

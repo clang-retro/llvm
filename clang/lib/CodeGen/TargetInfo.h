@@ -601,7 +601,8 @@ enum class PPC64_SVR4_ABIKind {
 };
 
 std::unique_ptr<TargetCodeGenInfo>
-createAIXTargetCodeGenInfo(CodeGenModule &CGM, bool Is64Bit);
+createAIXTargetCodeGenInfo(CodeGenModule &CGM, bool Is64Bit,
+                           bool IsWinNT = false);
 
 std::unique_ptr<TargetCodeGenInfo>
 createPPC32TargetCodeGenInfo(CodeGenModule &CGM, bool SoftFloatABI);
@@ -628,6 +629,9 @@ createSparcV8TargetCodeGenInfo(CodeGenModule &CGM);
 
 std::unique_ptr<TargetCodeGenInfo>
 createSparcV9TargetCodeGenInfo(CodeGenModule &CGM);
+
+std::unique_ptr<TargetCodeGenInfo>
+createSuperHTargetCodeGenInfo(CodeGenModule &CGM);
 
 std::unique_ptr<TargetCodeGenInfo>
 createSystemZTargetCodeGenInfo(CodeGenModule &CGM, bool HasVector,

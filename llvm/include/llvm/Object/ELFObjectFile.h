@@ -1340,6 +1340,8 @@ StringRef ELFObjectFile<ELFT>::getFileFormatName() const {
       return "elf32-xtensa";
     case ELF::EM_NANOMIPS:
       return "elf32-nanomips";
+    case ELF::EM_SH:
+      return (IsLittleEndian ? "elf32-sh-linux" : "elf32-shbig-linux");
     default:
       return "elf32-unknown";
     }
@@ -1392,6 +1394,8 @@ template <class ELFT> Triple::ArchType ELFObjectFile<ELFT>::getArch() const {
     return Triple::x86_64;
   case ELF::EM_IA_64:
     return Triple::ia64;
+  case ELF::EM_SH:
+    return IsLittleEndian ? Triple::shel : Triple::sheb;
   case ELF::EM_AARCH64:
     return IsLittleEndian ? Triple::aarch64 : Triple::aarch64_be;
   case ELF::EM_ARM:

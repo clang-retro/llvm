@@ -14,6 +14,15 @@
 
 using namespace llvm;
 
+/// Return the symbol of the first instruction of a function. Windows NT on
+/// PowerPC names it with the prefix ".." before the name of the descriptor.
+MCSymbol *
+PPCWinNTTargetObjectFile::getFunctionEntryPointSymbol(const GlobalValue *Func,
+                                                      const TargetMachine &TM) const {
+  MCSymbol *Desc = TM.getSymbol(Func);
+  return getContext().getOrCreateSymbol(Twine("..") + Desc->getName());
+}
+
 void PPC64LinuxTargetObjectFile::initialize(MCContext &Ctx,
                                             const TargetMachine &TM,
                                             const Module &M) {

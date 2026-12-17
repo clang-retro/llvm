@@ -3213,6 +3213,9 @@ SDValue PPCTargetLowering::LowerBlockAddress(SDValue Op,
 
 SDValue PPCTargetLowering::LowerGlobalTLSAddress(SDValue Op,
                                               SelectionDAG &DAG) const {
+  if (Subtarget.isWinNTABI())
+    report_fatal_error("thread-local variables are not supported yet for "
+                       "Windows NT on PowerPC");
   if (Subtarget.isAIXABI())
     return LowerGlobalTLSAddressAIX(Op, DAG);
 
@@ -3568,6 +3571,20 @@ SDValue PPCTargetLowering::LowerGlobalAddress(SDValue Op,
       }
     }
     setUsesTOCBasePtr(DAG);
+    // On Windows NT the address of a dllimport symbol is in its import
+    // address table slot. The TOC holds the address of the slot.
+    if (Subtarget.isWinNTABI() && GV->hasDLLImportStorageClass()) {
+      SDValue Slot = getTOCEntry(
+          DAG, DL,
+          DAG.getTargetGlobalAddress(GV, DL, PtrVT, 0, PPCII::MO_DLLIMPORT));
+      SDValue Addr =
+          DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Slot,
+                      MachinePointerInfo::getGOT(DAG.getMachineFunction()));
+      if (int64_t Offset = GSDN->getOffset())
+        Addr = DAG.getNode(ISD::ADD, DL, PtrVT, Addr,
+                           DAG.getConstant(Offset, DL, PtrVT));
+      return Addr;
+    }
     SDValue GA = DAG.getTargetGlobalAddress(GV, DL, PtrVT, GSDN->getOffset());
     return getTOCEntry(DAG, DL, GA);
   }
@@ -5824,8 +5841,7 @@ static SDValue transformCallee(const SDValue &Callee, SelectionDAG &DAG,
   const auto getAIXFuncEntryPointSymbolSDNode = [&](const GlobalValue *GV) {
     const TargetMachine &TM = Subtarget.getTargetMachine();
     const TargetLoweringObjectFile *TLOF = TM.getObjFileLowering();
-    auto *S =
-        static_cast<MCSymbolXCOFF *>(TLOF->getFunctionEntryPointSymbol(GV, TM));
+    MCSymbol *S = TLOF->getFunctionEntryPointSymbol(GV, TM);
 
     MVT PtrVT = DAG.getTargetLoweringInfo().getPointerTy(DAG.getDataLayout());
     return DAG.getMCSymbol(S, PtrVT);
@@ -5859,9 +5875,13 @@ static SDValue transformCallee(const SDValue &Callee, SelectionDAG &DAG,
       // On AIX, direct function calls reference the symbol for the function's
       // entry point, which is named by prepending a "." before the function's
       // C-linkage name. A Qualname is returned here because an external
-      // function entry point is a csect with XTY_ER property.
-      const auto getExternalFunctionEntryPointSymbol = [&](StringRef SymName) {
+      // function entry point is a csect with XTY_ER property. On Windows NT
+      // the prefix is "..".
+      const auto getExternalFunctionEntryPointSymbol =
+          [&](StringRef SymName) -> MCSymbol * {
         auto &Context = DAG.getMachineFunction().getContext();
+        if (Subtarget.isWinNTABI())
+          return Context.getOrCreateSymbol(Twine("..") + SymName);
         MCSectionXCOFF *Sec = Context.getXCOFFSection(
             (Twine(".") + Twine(SymName)).str(), SectionKind::getMetadata(),
             XCOFF::CsectProperties(XCOFF::XMC_PR, XCOFF::XTY_ER));
@@ -5973,12 +5993,17 @@ static void prepareDescriptorIndirectCall(SelectionDAG &DAG, SDValue &Callee,
       DAG.getLoad(RegVT, dl, LDChain, AddTOC,
                   MPI.getWithOffset(TOCAnchorOffset), Alignment, MMOFlags);
 
-  // One for loading the environment pointer.
-  SDValue PtrOff = DAG.getIntPtrConstant(EnvPtrOffset, dl);
-  SDValue AddPtr = DAG.getNode(ISD::ADD, dl, RegVT, Callee, PtrOff);
-  SDValue LoadEnvPtr =
-      DAG.getLoad(RegVT, dl, LDChain, AddPtr,
-                  MPI.getWithOffset(EnvPtrOffset), Alignment, MMOFlags);
+  // One for loading the environment pointer. A Windows NT descriptor has no
+  // environment pointer: it is only two words.
+  const bool HasEnvPtr = !Subtarget.isWinNTABI();
+  SDValue LoadEnvPtr;
+  if (HasEnvPtr) {
+    SDValue PtrOff = DAG.getIntPtrConstant(EnvPtrOffset, dl);
+    SDValue AddPtr = DAG.getNode(ISD::ADD, dl, RegVT, Callee, PtrOff);
+    LoadEnvPtr = DAG.getLoad(RegVT, dl, LDChain, AddPtr,
+                             MPI.getWithOffset(EnvPtrOffset), Alignment,
+                             MMOFlags);
+  }
 
 
   // Then copy the newly loaded TOC anchor to the TOC pointer.
@@ -5990,7 +6015,7 @@ static void prepareDescriptorIndirectCall(SelectionDAG &DAG, SDValue &Callee,
   // place of the environment pointer.
   assert((!hasNest || !Subtarget.isAIXABI()) &&
          "Nest parameter is not supported on AIX.");
-  if (!hasNest) {
+  if (!hasNest && HasEnvPtr) {
     SDValue EnvVal = DAG.getCopyToReg(Chain, dl, EnvPtrReg, LoadEnvPtr, Glue);
     Chain = EnvVal.getValue(0);
     Glue = EnvVal.getValue(1);
@@ -7553,6 +7578,20 @@ static bool CC_AIX(unsigned ValNo, MVT ValVT, MVT LocVT,
 
   const ArrayRef<MCPhysReg> GPRs = IsPPC64 ? GPR_64 : GPR_32;
 
+  // Windows NT puts an argument of 8 or more bytes at an 8-byte aligned offset
+  // in the parameter save area, as the va_arg macro of its C library expects.
+  // Such an argument thus starts in r3, r5, r7 or r9. Burn the GPR (and its
+  // stack word) that is not aligned.
+  const bool IsWinNT = Subtarget.isWinNTABI();
+  auto alignToEightForWinNT = [&]() {
+    unsigned NextReg = State.getFirstUnallocated(GPRs);
+    while (NextReg != GPRs.size() && !isGPRShadowAligned(GPRs[NextReg], Align(8))) {
+      State.AllocateReg(GPRs);
+      State.AllocateStack(PtrSize, PtrAlign);
+      NextReg = State.getFirstUnallocated(GPRs);
+    }
+  };
+
   if (ArgFlags.isNest()) {
     MCRegister EnvReg = State.AllocateReg(IsPPC64 ? PPC::X11 : PPC::R11);
     if (!EnvReg)
@@ -7568,7 +7607,9 @@ static bool CC_AIX(unsigned ValNo, MVT ValVT, MVT LocVT,
                          "16 are not supported.");
 
     const unsigned ByValSize = ArgFlags.getByValSize();
-    const Align ObjAlign = ByValAlign > PtrAlign ? ByValAlign : PtrAlign;
+    Align ObjAlign = ByValAlign > PtrAlign ? ByValAlign : PtrAlign;
+    if (IsWinNT && ByValSize >= 8 && ObjAlign < Align(8))
+      ObjAlign = Align(8);
 
     // An empty aggregate parameter takes up no storage and no registers,
     // but needs a MemLoc for a stack slot for the formal arguments side.
@@ -7616,7 +7657,13 @@ static bool CC_AIX(unsigned ValNo, MVT ValVT, MVT LocVT,
     [[fallthrough]];
   case MVT::i1:
   case MVT::i32: {
-    const unsigned Offset = State.AllocateStack(PtrSize, PtrAlign);
+    // The first half of a split 8-byte integer is aligned to 8 on Windows NT.
+    Align SlotAlign = PtrAlign;
+    if (IsWinNT && ArgFlags.isSplit() && ArgFlags.getNonZeroOrigAlign() >= 8) {
+      alignToEightForWinNT();
+      SlotAlign = Align(8);
+    }
+    const unsigned Offset = State.AllocateStack(PtrSize, SlotAlign);
     // AIX integer arguments are always passed in register width.
     if (ValVT.getFixedSizeInBits() < RegVT.getFixedSizeInBits())
       LocInfo = ArgFlags.isSExt() ? CCValAssign::LocInfo::SExt
@@ -7634,8 +7681,14 @@ static bool CC_AIX(unsigned ValNo, MVT ValVT, MVT LocVT,
     const unsigned StoreSize = LocVT.getStoreSize();
     // Floats are always 4-byte aligned in the PSA on AIX.
     // This includes f64 in 64-bit mode for ABI compatibility.
+    // Windows NT aligns a double to 8 bytes.
+    Align FPAlign(4);
+    if (IsWinNT && StoreSize == 8) {
+      alignToEightForWinNT();
+      FPAlign = Align(8);
+    }
     const unsigned Offset =
-        State.AllocateStack(IsPPC64 ? 8 : StoreSize, Align(4));
+        State.AllocateStack(IsPPC64 ? 8 : StoreSize, FPAlign);
     MCRegister FReg = State.AllocateReg(FPR);
     if (FReg)
       State.addLoc(CCValAssign::getReg(ValNo, ValVT, FReg, LocVT, LocInfo));
@@ -7955,8 +8008,9 @@ SDValue PPCTargetLowering::LowerFormalArguments_AIX(
       assert((ValSize <= LocSize) &&
              "Object size is larger than size of MemLoc");
       int CurArgOffset = VA.getLocMemOffset();
-      // Objects are right-justified because AIX is big-endian.
-      if (LocSize > ValSize)
+      // Objects are right-justified because AIX is big-endian. On
+      // little-endian Windows NT they are left-justified.
+      if (LocSize > ValSize && !Subtarget.isLittleEndian())
         CurArgOffset += LocSize - ValSize;
       // Potential tail calls could cause overwriting of argument stack slots.
       const bool IsImmutable =
@@ -8379,6 +8433,24 @@ SDValue PPCTargetLowering::LowerCall_AIX(
         SDValue Load = GetLoad(VT, LoadOffset);
         MemOpChains.push_back(Load.getValue(1));
         LoadOffset += N;
+
+        // On little-endian Windows NT the register holds the bytes in memory
+        // order: the residue is right-justified, and each piece goes to the
+        // bits of its position.
+        if (Subtarget.isLittleEndian()) {
+          SDValue Piece = Load;
+          if (Bytes != 0) {
+            EVT ShiftAmountTy =
+                getShiftAmountTy(Load->getValueType(0), DAG.getDataLayout());
+            Piece = DAG.getNode(ISD::SHL, dl, Load.getValueType(), Load,
+                                DAG.getConstant(Bytes * 8, dl, ShiftAmountTy));
+          }
+          ResidueVal =
+              ResidueVal ? DAG.getNode(ISD::OR, dl, PtrVT, ResidueVal, Piece)
+                         : Piece;
+          Bytes += N;
+          continue;
+        }
         Bytes += N;
 
         // By-val arguments are passed left-justfied in register.
@@ -8510,11 +8582,17 @@ SDValue PPCTargetLowering::LowerCall_AIX(
       // The 2 GPRs are marked custom and expected to be adjacent in ArgLocs.
       assert(Arg.getValueType() == MVT::f64 && CFlags.IsVarArg && !IsPPC64 &&
              "Unexpected custom register for argument!");
+      // The first GPR holds the word at the lower address: the most
+      // significant word on big-endian AIX, the least significant word on
+      // little-endian Windows NT.
       CCValAssign &GPR1 = VA;
       SDValue MSWAsI64 = DAG.getNode(ISD::SRL, dl, MVT::i64, ArgAsInt,
                                      DAG.getConstant(32, dl, MVT::i8));
-      RegsToPass.push_back(std::make_pair(
-          GPR1.getLocReg(), DAG.getZExtOrTrunc(MSWAsI64, dl, MVT::i32)));
+      SDValue FirstWord = DAG.getZExtOrTrunc(MSWAsI64, dl, MVT::i32);
+      SDValue SecondWord = DAG.getZExtOrTrunc(ArgAsInt, dl, MVT::i32);
+      if (Subtarget.isLittleEndian())
+        std::swap(FirstWord, SecondWord);
+      RegsToPass.push_back(std::make_pair(GPR1.getLocReg(), FirstWord));
 
       if (I != E) {
         // If only 1 GPR was available, there will only be one custom GPR and
@@ -8523,8 +8601,7 @@ SDValue PPCTargetLowering::LowerCall_AIX(
         if (PeekArg.isRegLoc() && PeekArg.getValNo() == PeekArg.getValNo()) {
           assert(PeekArg.needsCustom() && "A second custom GPR is expected.");
           CCValAssign &GPR2 = ArgLocs[I++];
-          RegsToPass.push_back(std::make_pair(
-              GPR2.getLocReg(), DAG.getZExtOrTrunc(ArgAsInt, dl, MVT::i32)));
+          RegsToPass.push_back(std::make_pair(GPR2.getLocReg(), SecondWord));
         }
       }
     }
@@ -14671,7 +14748,9 @@ bool PPCTargetLowering::hasInlineStackProbe(const MachineFunction &MF) const {
   if (MF.getFunction().hasFnAttribute("probe-stack"))
     return MF.getFunction().getFnAttribute("probe-stack").getValueAsString() ==
            "inline-asm";
-  return false;
+  // Windows NT grows the stack one guard page at a time, so a frame larger
+  // than a page must touch each page in order.
+  return Subtarget.isWinNTABI();
 }
 
 unsigned PPCTargetLowering::getStackProbeSize(const MachineFunction &MF) const {

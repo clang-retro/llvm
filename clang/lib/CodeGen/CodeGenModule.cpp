@@ -206,6 +206,9 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
     return createPPC32TargetCodeGenInfo(CGM, IsSoftFloat);
   }
   case llvm::Triple::ppcle: {
+    if (Triple.isPPCWindowsNTABI())
+      return createAIXTargetCodeGenInfo(CGM, /*Is64Bit=*/false,
+                                        /*IsWinNT=*/true);
     bool IsSoftFloat =
         CodeGenOpts.FloatABI == "soft" || Target.hasFeature("spe");
     return createPPC32TargetCodeGenInfo(CGM, IsSoftFloat);
@@ -253,6 +256,11 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
       ABIFLen = 64;
     bool EABI = ABIStr.ends_with("e");
     return createRISCVTargetCodeGenInfo(CGM, XLen, ABIFLen, EABI);
+  }
+
+  case llvm::Triple::sheb:
+  case llvm::Triple::shel: {
+    return createSuperHTargetCodeGenInfo(CGM);
   }
 
   case llvm::Triple::systemz: {

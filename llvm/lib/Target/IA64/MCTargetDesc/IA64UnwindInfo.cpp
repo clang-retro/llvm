@@ -13,6 +13,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "IA64UnwindInfo.h"
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/LEB128.h"
@@ -122,7 +123,7 @@ std::string UnwindProc::encode(uint64_t EndSlot,
       appendULEB(Desc, RLen);
     }
 
-    for (const Event &E : ArrayRef(Events).slice(First, I - First)) {
+    for (const Event &E : ArrayRef<Event>(Events).slice(First, I - First)) {
       uint64_t T = E.Time - Start;
       switch (E.Kind) {
       case EventKind::Prologue:

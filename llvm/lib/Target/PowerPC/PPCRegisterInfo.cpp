@@ -204,6 +204,10 @@ PPCRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   if (Subtarget.isDarwinABI())
     return Subtarget.hasAltivec() ? CSR_AIX32_Altivec_SaveList
                                   : CSR_AIX32_SaveList;
+  // Windows NT saves r14-r31, f14-f31 and cr2-cr4, as 32-bit SVR4 does. r13
+  // holds the thread environment block and is reserved.
+  if (Subtarget.isWinNTABI())
+    return CSR_SVR432_SaveList;
   if (Subtarget.isAIXABI()) {
     if (Subtarget.pairedVectorMemops())
       return Subtarget.isAIXExtendedAltivecABI() ? CSR_AIX32_VSRP_SaveList
@@ -248,6 +252,9 @@ PPCRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   if (Subtarget.isDarwinABI())
     return Subtarget.hasAltivec() ? CSR_AIX32_Altivec_RegMask
                                   : CSR_AIX32_RegMask;
+
+  if (Subtarget.isWinNTABI())
+    return CSR_SVR432_RegMask;
 
   if (Subtarget.isAIXABI()) {
     if (Subtarget.pairedVectorMemops()) {
@@ -351,6 +358,10 @@ BitVector PPCRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
     if (Subtarget.isSVR4ABI())
       markSuperRegs(Reserved, PPC::R13); // Small Data Area pointer register.
   }
+
+  // On Windows NT, r13 holds the thread environment block.
+  if (Subtarget.isWinNTABI())
+    markSuperRegs(Reserved, PPC::R13);
 
   // On PPC64, r13 is the thread pointer. Never allocate this register.
   if (TM.isPPC64())

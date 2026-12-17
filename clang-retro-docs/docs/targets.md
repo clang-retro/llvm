@@ -22,12 +22,14 @@ puts it.
 | Philips CD-i (CD-RTOS), OS-9/68K | `m68k-cdi`, `m68k-os9` | ELF | lld with `os9.ld`, then `llvm-elf2os9` | OS-9 program module | [cdi-sdk](https://clang-retro.github.io/cdi-sdk/) |
 | Classic Mac OS, 68k | `m68k-apple-macos` | ELF | `<triple>-ld` (Retro68) | application | [mac-sdk](https://clang-retro.github.io/mac-sdk/) |
 | Classic Mac OS, PowerPC | `powerpc-apple-macos9` | ELF | `<triple>-ld` (Retro68) | PEF application | [mac-sdk](https://clang-retro.github.io/mac-sdk/) |
+| Windows NT 3.51 and 4.0, PowerPC | `powerpcle-w64-windows-gnu`, `powerpcle-pc-windows-msvc` | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/); refer to [Windows NT on PowerPC](powerpc-winnt.md) |
 | Mac OS X 10.0 to 10.5, PowerPC | `powerpc-apple-darwin`, `powerpc-apple-macosx10.X` | Mach-O | `ld64` | Mach-O | [dos-sdk: Mac OS X](https://clang-retro.github.io/dos-sdk/mac/macosx/) |
 | SGI IRIX 5.3 and 6.x, MIPS | `mips-sgi-irix6.5` (o32), `mips64-sgi-irix6.5` with `-mabi=n32` or `-mabi=64` | ELF | lld | ELF program | [picolibc: IRIX](https://clang-retro.github.io/picolibc/irix/) |
 | SCO UnixWare 2 and later, OpenServer 5 and later | `i386-pc-sco` | ELF | lld | static SVR4 ELF program | [sco-sdk](https://github.com/clang-retro/sco-sdk) |
 | IBM AIX PS/2 1.1 to 1.3 | `i386-ibm-aixps2` | ELF | lld with `aixps2.ld`, then `llvm-elf2coff` | static i386 COFF program | [aix-sdk](https://github.com/clang-retro/aix-sdk) |
 | NeXTSTEP 3, OPENSTEP 4 (68k, i386) | `m68k-next-nextstep3`, `i386-next-nextstep3` (or `openstep4.2`) | Mach-O | `ld_classic` (Apple cctools 877.8) | static Mach-O program | [nextstep-sdk](https://github.com/clang-retro/nextstep-sdk) |
 | Linux on Itanium (experimental) | `ia64-unknown-linux-gnu` | ELF (GNU `as`) | GNU `ld` | ELF program | none yet; refer to [IA-64](ia64.md) |
+| SuperH SH-3, SH-4 (experimental) | `sh4el-unknown-elf`, `sh3el-unknown-elf` | ELF | GNU `ld` | ELF program | none yet; refer to [SuperH](superh.md) |
 
 ## MS-DOS, 16-bit Windows and OS/2 1.x
 
