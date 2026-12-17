@@ -24,7 +24,11 @@ FunctionPass *createIA64ISelDag(TargetMachine &TM);
 FunctionPass *createIA64BundlingPass();
 FunctionPass *createIA64BundleOrderPass();
 FunctionPass *createIA64SaveLoopCountPass();
+FunctionPass *createIA64DataSpeculationPass();
+FunctionPass *createIA64CheckLoadFixupPass();
 void initializeIA64DAGToDAGISelLegacyPass(PassRegistry &);
+void initializeIA64DataSpeculationPass(PassRegistry &);
+void initializeIA64CheckLoadFixupPass(PassRegistry &);
 
 } // end namespace llvm
 

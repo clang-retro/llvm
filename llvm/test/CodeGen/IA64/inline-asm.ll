@@ -126,3 +126,19 @@ define i64 @mem_load(ptr %p) {
   %r = call i64 asm "ld8 $0 = $1", "=r,*m"(ptr elementtype(i64) %p)
   ret i64 %r
 }
+
+; An operand in out0-out7 is printed as rN, from the alloc of the function.
+; The integrated assembler parses each inline assembly statement alone and
+; does not see the alloc, so it cannot give the outN names their register.
+; Here alloc gives 0 inputs and 3 locals, so out1 is r36.
+; CHECK-LABEL: asm_out#:
+; CHECK: alloc r{{[0-9]+}} = ar.pfs,0,3,2,0
+; CHECK: //APP
+; CHECK-NEXT: ld8 r36 = [r32]
+; CHECK-NEXT: //NO_APP
+declare void @use(i64, i64)
+define void @asm_out(ptr %p) {
+  %r = call i64 asm sideeffect "ld8 $0 = [$1]", "=&r,r,~{memory}"(ptr %p)
+  call void @use(i64 0, i64 %r)
+  ret void
+}

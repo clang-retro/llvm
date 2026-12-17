@@ -66,6 +66,11 @@ public:
   /// final order puts independent instructions in one group.
   bool enablePostRAMachineScheduler() const override { return true; }
 
+  /// Let the schedulers use alias analysis (type-based and scoped too), so
+  /// that a load can move above a store to other memory. An in-order
+  /// processor cannot do this at run time.
+  bool useAA() const override { return true; }
+
   /// The software pipeliner uses the scheduling model, not a DFA: the
   /// IA-64 model has no itineraries.
   bool useDFAforSMS() const override { return false; }
