@@ -154,9 +154,9 @@ writes no register.
 Each IA-64 instruction has a qualifying predicate. If-conversion uses it in
 place of a branch around a small block.
 
-- TableGen makes a predicated form, `NAME_P`, of 141 instructions: the
-  ALU, shift, compare, FP and move instructions, and the plain loads and
-  stores. The form has the operands of `NAME` and a predicate as the last
+- TableGen makes a predicated form, `NAME_P`, of 139 instructions: the
+  ALU, shift, compare, FP and move instructions, and the loads and
+  stores (with the post-increment forms). The form has the operands of `NAME` and a predicate as the last
   operand. A form that writes a register also reads the old value of that
   register, tied to the result. When the predicate is false, the register
   keeps that value.
