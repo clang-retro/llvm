@@ -2184,6 +2184,10 @@ bool PPCInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   case PPC::FENCE:
     return true;
   }
+  // Windows NT: keep the prologue together, before the end label that the
+  // .pdata entry gives.
+  if (Subtarget.isWinNTABI() && MI.getFlag(MachineInstr::FrameSetup))
+    return true;
   return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
 }
 

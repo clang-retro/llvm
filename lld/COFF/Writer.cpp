@@ -2908,8 +2908,12 @@ void Writer::checkRiscExceptionTable() {
     if (!sc || sc->getSize() % entrySize != 0)
       continue;
     SmallVector<uint8_t, 8> masks(sc->getSize() / entrySize, 0);
+    // The 32-bit absolute relocation: REFWORD on MIPS, ADDR32 on PowerPC.
+    const uint16_t absType = ctx.config.machine == R4000
+                                 ? uint16_t(IMAGE_REL_MIPS_REFWORD)
+                                 : uint16_t(IMAGE_REL_PPC_ADDR32);
     for (const coff_relocation &rel : sc->getRelocs())
-      if (rel.Type == IMAGE_REL_MIPS_REFWORD &&
+      if ((rel.Type & 0xff) == absType &&
           rel.VirtualAddress < sc->getSize())
         masks[rel.VirtualAddress / entrySize] |=
             1 << (rel.VirtualAddress % entrySize / 4);
@@ -2941,8 +2945,8 @@ void Writer::sortExceptionTables() {
 
     auto sortKey() const { return std::tie(begin, unwind); }
   };
-  // Windows NT on MIPS: five words. The addresses are virtual addresses,
-  // so the order by address is the order by RVA.
+  // Windows NT on MIPS and PowerPC: five words. The addresses are virtual
+  // addresses, so the order by address is the order by RVA.
   struct EntryRisc {
     ulittle32_t begin, end, handler, handlerData, prologEnd;
 
@@ -2964,6 +2968,7 @@ void Writer::sortExceptionTables() {
     sortExceptionTable<EntryArm>(pdata);
     break;
   case R4000:
+  case IMAGE_FILE_MACHINE_POWERPC:
     checkRiscExceptionTable();
     sortExceptionTable<EntryRisc>(pdata);
     break;

@@ -1,5 +1,5 @@
 ; Windows NT on PowerPC: function descriptors, the TOC, calls, DLL imports,
-; the frame layout, argument alignment, aliases and stack probes.
+; the frame layout, argument alignment, aliases, stack probes and .pdata.
 
 ; RUN: llc -mtriple=powerpcle-pc-windows-msvc -O2 < %s | FileCheck %s
 ; RUN: llc -mtriple=powerpcle-w64-windows-gnu -O2 < %s | FileCheck %s
@@ -31,9 +31,12 @@ define internal i32 @stat(i32 %x) {
 ; CHECK-NEXT:  .long .TOC.
 ; CHECK-NEXT:  ..f:
 ; LR goes in the word below the incoming stack pointer, in our own frame.
+; The prologue stays together before the end label of the .pdata entry.
 ; CHECK:       mflr 0
 ; CHECK-NEXT:  stwu 1, -96(1)
 ; CHECK-NEXT:  stw 0, 92(1)
+; CHECK-COUNT-7: stw {{2[5-9]|3[01]}}, {{[0-9]+}}(1)
+; CHECK-NEXT:  [[PROLOG_END:\.Lprolog_end[0-9]+]]:
 ; Globals come from the TOC, and a dllimport global from its __imp_ entry.
 ; CHECK-COUNT-3: lwz {{[0-9]+}}, .LC{{[0-9]+}}@toc(2)
 ; Calls out of the module are followed by a nop; local calls are not.
@@ -59,6 +62,15 @@ define internal i32 @stat(i32 %x) {
 ; CHECK-NEXT:  lwz 0, -4(1)
 ; CHECK-NEXT:  mtlr 0
 ; CHECK-NEXT:  blr
+; CHECK-NEXT:  [[END:\.Lfunc_table_end[0-9]+]]:
+; The .pdata entry: code, end, handler, handler data, end of the prologue.
+; CHECK:       .section .pdata,"dr"
+; CHECK-NEXT:  .p2align 2
+; CHECK-NEXT:  .long ..f
+; CHECK-NEXT:  .long [[END]]
+; CHECK-NEXT:  .long 0
+; CHECK-NEXT:  .long 0
+; CHECK-NEXT:  .long [[PROLOG_END]]
 define i32 @f(i32 %a, ptr %fp) {
   %v = load i32, ptr @g
   %e = load i32, ptr @ext
