@@ -18,6 +18,8 @@ class DuplicateLibcallImplWithPrefix<RuntimeLibcallImpl Impl, string prefix>
 def IsOSDarwin : LibcallPredicate<[{TT.isOSDarwin()}]>;
 def IsOSOpenBSD : LibcallPredicate<[{TT.isOSOpenBSD()}]>;
 def IsOSWindows : LibcallPredicate<[{TT.isOSWindows()}]>;
+// Windows NT (Win32), without Windows CE.
+def IsOSWindowsNT : LibcallPredicate<[{TT.isOSWindowsNT()}]>;
 def IsOSLinux : LibcallPredicate<[{TT.isOSLinux()}]>;
 def IsOSFreeBSD : LibcallPredicate<[{TT.isOSFreeBSD()}]>;
 def IsOSNetBSD : LibcallPredicate<[{TT.isOSNetBSD()}]>;
@@ -156,6 +158,8 @@ def isLongDoubleWideAndHasSinCos : RuntimeLibcallAvailability<
 
 def isOSWindows : RuntimeLibcallAvailability<(all_of IsOSWindows)>;
 def isNotOSWindows : RuntimeLibcallAvailability<(not IsOSWindows)>;
+def isOSWindowsNT : RuntimeLibcallAvailability<(all_of IsOSWindowsNT)>;
+def isNotOSWindowsNT : RuntimeLibcallAvailability<(not IsOSWindowsNT)>;
 def isOSLinux : RuntimeLibcallAvailability<(all_of IsOSLinux)>;
 def isNotOSLinux : RuntimeLibcallAvailability<(not IsOSLinux)>;
 def isNotOSMSVCRT : RuntimeLibcallAvailability<(not IsOSMSVCRT)>;
@@ -3702,7 +3706,7 @@ defvar SecurityCheckCookieIfWinMSVC =
 def isWindowsAArch64NotArm64EC : RuntimeLibcallAvailability<
   (all_of IsOSWindowsOrUEFI, IsAArch64, (not IsWindowsArm64EC))>;
 def isWindowsARM : RuntimeLibcallAvailability<
-  (all_of IsOSWindows, (any_of IsARM, IsThumb))>;
+  (all_of IsOSWindowsNT, (any_of IsARM, IsThumb))>;
 def WindowsCRTLibc : LibcallLibrary<"libc", (add SecurityCheckCookieIfWinMSVC)>;
 def WindowsCRTLibcAArch64 : LibcallLibrary<"libc",
   (add __chkstk), isWindowsAArch64NotArm64EC>;
@@ -4383,15 +4387,16 @@ def GNUEABIHalfConvertCalls :
   let CallingConv = ARMHalfConvertLibcallCallingConv;
 }
 
+// Windows on ARM (NT). Windows CE uses the generic helpers.
 def WindowARMDivRemCalls : LibcallImpls<
   (add __rt_sdiv, __rt_sdiv64, __rt_udiv, __rt_udiv64),
-  isOSWindows> {
+  isOSWindowsNT> {
   let CallingConv = ARM_AAPCS;
 }
 
 def WindowARMFPIntCasts : LibcallImpls<
   (add WindowsFPIntCastLibcalls),
-  isOSWindows> {
+  isOSWindowsNT> {
   let CallingConv = ARM_AAPCS_VFP;
 }
 
@@ -4529,7 +4534,9 @@ def ARMCompilerRt : LibcallLibrary<"compiler-rt",
        EABIHalfConvertCalls,
        GNUEABIHalfConvertCalls,
        ARMDoubleToHalfCalls,
-       LibcallImpls<(add AEABIOverrides), isNotOSWindows>,
+       // Windows on ARM (NT) has VFP and no soft-float helpers. Windows CE
+       // uses the generic ones.
+       LibcallImpls<(add AEABIOverrides), isNotOSWindowsNT>,
        LibcallImpls<(add CompilerRtPowiF32F64), isNotOSMSVCRT>,
        // Use divmod compiler-rt calls for iOS 5.0 and later.
        LibcallImpls<(add __divmodsi4, __udivmodsi4),
@@ -4556,7 +4563,8 @@ def ARMSystemLibrary
       ["compiler-rt", "libatomic", "llvm-client-runtime", "libm", "libc",
        "unwind", "clang_rt.asan"]> {
   let DefaultLibcallCallingConv = LibcallCallingConv<[{
-     TT.isOSDarwin() ? CallingConv::C :
+     // Windows CE uses APCS, the convention of C functions there.
+     TT.isOSDarwin() || TT.isOSWinCE() ? CallingConv::C :
         (FloatABI == FloatABI::Hard ? CallingConv::ARM_AAPCS_VFP
                                     : CallingConv::ARM_AAPCS)
   }]>;

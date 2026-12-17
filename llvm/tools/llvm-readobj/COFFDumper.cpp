@@ -2035,6 +2035,8 @@ static std::string getBaseRelocTypeName(uint8_t Type, uint16_t Machine) {
     return "HIGHLOW";
   case COFF::IMAGE_REL_BASED_HIGHADJ:
     return "HIGHADJ";
+  case COFF::IMAGE_REL_BASED_ARM_MOV32A: // MIPS uses 5 too (handled above).
+    return "ARM_MOV32(A)";
   case COFF::IMAGE_REL_BASED_ARM_MOV32T:
     return "ARM_MOV32(T)";
   case COFF::IMAGE_REL_BASED_DIR64:

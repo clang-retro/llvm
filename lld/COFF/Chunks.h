@@ -294,6 +294,8 @@ public:
                    uint64_t p, uint64_t imageBase) const;
   void applyRelARM(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                    uint64_t p, uint64_t imageBase) const;
+  void applyRelARMCE(uint8_t *off, uint16_t type, OutputSection *os,
+                     uint64_t s, uint64_t p, uint64_t imageBase) const;
   void applyRelARM64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                      uint64_t p, uint64_t imageBase) const;
   void applyRelPPC(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
@@ -567,6 +569,14 @@ static const uint8_t importThunkARM[] = {
     0xdc, 0xf8, 0x00, 0xf0, // ldr.w pc, [ip]
 };
 
+// Windows CE: ARM code. ldr pc on ARMv4T does not switch to Thumb state, but
+// the Windows CE DLLs export ARM code.
+static const uint8_t importThunkARMCE[] = {
+    0x00, 0xc0, 0x9f, 0xe5, // ldr ip, [pc]     ; ip = the word below
+    0x00, 0xf0, 0x9c, 0xe5, // ldr pc, [ip]     ; jump through the IAT slot
+    0x00, 0x00, 0x00, 0x00, // .word __imp_<name>
+};
+
 static const uint8_t importThunkARM64[] = {
     0x10, 0x00, 0x00, 0x90, // adrp x16, #0
     0x10, 0x02, 0x40, 0xf9, // ldr  x16, [x16]
@@ -637,6 +647,21 @@ public:
   void getBaserels(std::vector<Baserel> *res) override;
   void writeTo(uint8_t *buf) const override;
   MachineTypes getMachine() const override { return ARMNT; }
+};
+
+// Windows-specific.
+// The import thunk for ARM Windows CE (ARM code, not Thumb). It loads the
+// address from the IAT entry and jumps to it.
+class ImportThunkChunkARMCE : public ImportThunkChunk {
+public:
+  explicit ImportThunkChunkARMCE(COFFLinkerContext &ctx, Defined *s)
+      : ImportThunkChunk(ctx, s) {
+    setAlignment(4);
+  }
+  size_t getSize() const override { return sizeof(importThunkARMCE); }
+  void getBaserels(std::vector<Baserel> *res) override;
+  void writeTo(uint8_t *buf) const override;
+  MachineTypes getMachine() const override { return ARMCE; }
 };
 
 // Windows-specific.
@@ -1084,6 +1109,7 @@ inline void Chunk::setEntryThunk(Defined *entryThunk) {
 }
 
 void applyMOV32T(uint8_t *off, uint32_t v);
+void applyMOV32(uint8_t *off, uint32_t v);
 void applyBranch24T(uint8_t *off, int32_t v);
 
 void applyArm64Addr(uint8_t *off, uint64_t s, uint64_t p, int shift);

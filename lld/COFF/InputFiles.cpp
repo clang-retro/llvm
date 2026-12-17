@@ -1265,6 +1265,8 @@ ImportThunkChunk *ImportFile::makeImportThunk() {
     return make<ImportThunkChunkARM64>(symtab.ctx, impSym, ARM64);
   case ARMNT:
     return make<ImportThunkChunkARM>(symtab.ctx, impSym);
+  case ARMCE:
+    return make<ImportThunkChunkARMCE>(symtab.ctx, impSym);
   case R4000:
     return make<ImportThunkChunkMIPS>(symtab.ctx, impSym);
   }
@@ -1503,7 +1505,7 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
     return I386;
   case Triple::arm:
   case Triple::thumb:
-    return ARMNT;
+    return t.isOSWinCE() ? ARMCE : ARMNT;
   case Triple::aarch64:
     return t.isWindowsArm64EC() ? ARM64EC : ARM64;
   case Triple::ppcle:

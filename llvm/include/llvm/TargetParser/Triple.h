@@ -388,7 +388,8 @@ public:
     NeXTSTEP,     // NeXTSTEP 3.x and OPENSTEP 4.x (Mach-O) on 68k and i386
     OS9,          // Microware OS-9/68K and Philips CD-RTOS (CD-i), memory
                   // modules
-    LastOSType = OS9
+    WinCE,        // Windows CE and Windows Mobile (PE programs on coredll.dll)
+    LastOSType = WinCE
   };
   enum EnvironmentType {
     UnknownEnvironment,
@@ -883,8 +884,17 @@ public:
   /// Tests whether the OS is UEFI.
   bool isUEFI() const { return getOS() == Triple::UEFI; }
 
-  /// Tests whether the OS is Windows.
-  bool isOSWindows() const { return getOS() == Triple::Win32; }
+  /// Tests whether the OS is Windows. Windows CE is a Windows OS too: it uses
+  /// PE/COFF files, the Win32 API and the MinGW environment.
+  bool isOSWindows() const {
+    return getOS() == Triple::Win32 || getOS() == Triple::WinCE;
+  }
+
+  /// Tests whether the OS is Windows NT, 9x or Win32s, and not Windows CE.
+  bool isOSWindowsNT() const { return getOS() == Triple::Win32; }
+
+  /// Tests whether the OS is Windows CE or Windows Mobile.
+  bool isOSWinCE() const { return getOS() == Triple::WinCE; }
 
   /// Tests whether the OS is Windows or UEFI. These targets generally share
   /// Windows low-level platform ABI conventions, but this does not imply
@@ -1464,7 +1474,9 @@ public:
     // thread pointer.
     // 32-bit Mac OS X (PowerPC and Intel) before 10.7 has no thread-local
     // variables in dyld; they came with 10.7.
+    // The Windows CE loader does not use the TLS directory of a program.
     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
+           isOSWinCE() ||
            (isMacOSX() && (getArch() == ppc || getArch() == x86) &&
             isMacOSXVersionLT(10, 7)) ||
            isWindowsCygwinEnvironment() || isOHOSFamily() || isOSOS2() ||

@@ -1025,6 +1025,11 @@ void ARMAsmPrinter::emitMachineConstantPoolValue(
     // flag the global as MO_NONLAZY.
     unsigned char TF =
         TM.getTargetTriple().isOSBinFormatMachO() ? ARMII::MO_NONLAZY : 0;
+    // On Windows CE, a constant pool entry for a dllimport global holds the
+    // address of its import address table slot.
+    if (TM.getTargetTriple().isOSBinFormatCOFF() &&
+        GV->hasDLLImportStorageClass())
+      TF = ARMII::MO_DLLIMPORT;
     MCSym = GetARMGVSymbol(GV, TF);
 
     // For dso_local weak symbols in ELF PIC mode, the assembler would eagerly

@@ -44,7 +44,13 @@ static std::string computeARMDataLayout(const Triple &TT, StringRef ABIName) {
   //
   // We have 128 and 64 bit vectors. The APCS ABI aligns them to 32 bits, others
   // to 64. We always try to give them natural alignment.
-  if (ABI == ARM::ARM_ABI_APCS)
+  //
+  // Windows CE passes arguments as APCS does, but its compilers give 64-bit
+  // integers and floats 8-byte alignment. The APCS calling convention does
+  // not use the alignment of the IR types for arguments.
+  if (ABI == ARM::ARM_ABI_APCS && TT.isOSWinCE())
+    Ret += "-i64:64-v64:32:64-v128:32:128";
+  else if (ABI == ARM::ARM_ABI_APCS)
     Ret += "-f64:32:64-v64:32:64-v128:32:128";
   else if (ABI == ARM::ARM_ABI_AAPCS16)
     Ret += "-i64:64";

@@ -185,6 +185,27 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_EQ("m68k-unknown-cdi", T.str());
   EXPECT_TRUE(Triple("m68k-unknown-cdrtos").isOSCDi());
 
+  // Windows CE and Windows Mobile.
+  T = Triple("armv4t-pc-wince5.0-gnu");
+  EXPECT_EQ(Triple::arm, T.getArch());
+  EXPECT_EQ(Triple::WinCE, T.getOS());
+  EXPECT_EQ(Triple::GNU, T.getEnvironment());
+  EXPECT_EQ(Triple::COFF, T.getObjectFormat());
+  EXPECT_TRUE(T.isOSWindows());
+  EXPECT_TRUE(T.isOSWinCE());
+  EXPECT_FALSE(T.isOSWindowsNT());
+  EXPECT_TRUE(T.isOSCygMing());
+  EXPECT_EQ(VersionTuple(5, 0), T.getOSVersion());
+  EXPECT_EQ("armv4t-pc-wince5.0-gnu",
+            Triple::normalize("armv4t-pc-wince5.0-gnu"));
+  EXPECT_EQ("armv4t-pc-wince-gnu", Triple::normalize("armv4t-pc-wince"));
+  T = Triple("i486-pc-wince5.0-gnu");
+  EXPECT_EQ(Triple::x86, T.getArch());
+  EXPECT_TRUE(T.isOSWinCE());
+  EXPECT_EQ(Triple::COFF, T.getObjectFormat());
+  EXPECT_TRUE(Triple("thumbv7-pc-windows-msvc").isOSWindowsNT());
+  EXPECT_FALSE(Triple("thumbv7-pc-windows-msvc").isOSWinCE());
+
   T = Triple("mips-sgi-irix6.5");
   EXPECT_EQ(Triple::mips, T.getArch());
   EXPECT_EQ(Triple::IRIX, T.getOS());
@@ -2351,7 +2372,8 @@ TEST(TripleTest, Normalization) {
     } while (std::next_permutation(std::begin(J), std::end(J)));
   }
   for (int OS = FirstOSType; OS <= Triple::LastOSType; ++OS) {
-    if (OS == Triple::Win32)
+    // Win32 and WinCE normalize with an added environment.
+    if (OS == Triple::Win32 || OS == Triple::WinCE)
       continue;
     StringRef C[] = {InitialC[0], InitialC[1], InitialC[2], InitialC[3]};
     C[2] = Triple::getOSTypeName(Triple::OSType(OS));

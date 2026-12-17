@@ -1755,6 +1755,7 @@ static bool relocEmitsFixup(Triple::ArchType arch, uint16_t type) {
       return false;
     }
     break;
+  case Triple::arm:
   case Triple::thumb:
     switch (type) {
     case COFF::IMAGE_REL_ARM_SECTION:
@@ -1900,6 +1901,7 @@ static uint32_t getSecrelReloc(Triple::ArchType arch) {
     return COFF::IMAGE_REL_AMD64_SECREL;
   case Triple::x86:
     return COFF::IMAGE_REL_I386_SECREL;
+  case Triple::arm:
   case Triple::thumb:
     return COFF::IMAGE_REL_ARM_SECREL;
   case Triple::aarch64:

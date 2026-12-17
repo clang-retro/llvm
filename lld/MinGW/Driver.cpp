@@ -421,6 +421,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       add("-machine:x64");
     else if (s == "thumb2pe")
       add("-machine:arm");
+    else if (s == "arm_wince_pe")
+      add("-machine:armce");
     else if (s == "arm64pe")
       add("-machine:arm64");
     else if (s == "arm64ecpe")

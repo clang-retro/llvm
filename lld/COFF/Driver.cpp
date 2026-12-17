@@ -995,6 +995,10 @@ void LinkerDriver::addLibSearchPaths() {
 uint64_t LinkerDriver::getDefaultImageBase() {
   if (ctx.config.is64())
     return ctx.config.dll ? 0x180000000 : 0x140000000;
+  // Windows CE loads each program in its own small slot, which starts at
+  // 0x10000. The CE linker uses the same default.
+  if (ctx.config.subsystem == IMAGE_SUBSYSTEM_WINDOWS_CE_GUI)
+    return ctx.config.dll ? 0x10000000 : 0x10000;
   return ctx.config.dll ? 0x10000000 : 0x400000;
 }
 

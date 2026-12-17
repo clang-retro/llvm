@@ -47,14 +47,18 @@ void ARMTargetInfo::setABIAAPCS() {
 void ARMTargetInfo::setABIAPCS(bool IsAAPCS16) {
   IsAAPCS = false;
 
-  if (IsAAPCS16)
+  // Windows CE passes 64-bit values with 4-byte alignment, as APCS does, but
+  // its compilers give them 8-byte alignment in structures.
+  if (IsAAPCS16 || getTriple().isOSWinCE())
     DoubleAlign = LongLongAlign = LongDoubleAlign = SuitableAlign = 64;
   else
     DoubleAlign = LongLongAlign = LongDoubleAlign = SuitableAlign = 32;
   BFloat16Width = BFloat16Align = 16;
   BFloat16Format = &llvm::APFloat::BFloat();
 
-  WCharType = SignedInt;
+  // wchar_t is 16 bits on Windows (WindowsTargetInfo sets it).
+  if (!getTriple().isOSWindows())
+    WCharType = SignedInt;
 
   // Do not respect the alignment of bit-field types when laying out
   // structures. This corresponds to PCC_BITFIELD_TYPE_MATTERS in gcc.
@@ -115,6 +119,9 @@ void ARMTargetInfo::setAtomic() {
     MaxAtomicPromoteWidth = 64;
     if (getTriple().getOS() == llvm::Triple::Linux || ArchVersion >= 6)
       MaxAtomicInlineWidth = 64;
+    // Windows CE runtimes provide 32-bit __sync_* routines.
+    else if (getTriple().isOSWinCE())
+      MaxAtomicInlineWidth = 32;
   }
 }
 
@@ -274,8 +281,11 @@ ARMTargetInfo::ARMTargetInfo(const llvm::Triple &Triple,
     } else {
       setABI("apcs-gnu");
     }
+  } else if (Triple.isOSWinCE()) {
+    // Windows CE: 4-byte stack alignment, 64-bit values in any register pair
+    // and no VFP registers for arguments.
+    setABI("apcs-gnu");
   } else if (Triple.isOSWindows()) {
-    // FIXME: this is invalid for WindowsCE
     setABI("aapcs");
   } else {
     // Select the default based on the platform.
@@ -797,7 +807,7 @@ void ARMTargetInfo::getTargetDefines(const LangOptions &Opts,
   // FIXME: It's more complicated than this and we don't really support
   // interworking.
   // Windows on ARM does not "support" interworking
-  if (5 <= ArchVersion && ArchVersion <= 8 && !getTriple().isOSWindows())
+  if (5 <= ArchVersion && ArchVersion <= 8 && !getTriple().isOSWindowsNT())
     Builder.defineMacro("__THUMB_INTERWORK__");
 
   if (ABI == "aapcs" || ABI == "aapcs-linux" || ABI == "aapcs-vfp") {
@@ -1515,6 +1525,30 @@ void MinGWARMTargetInfo::getTargetDefines(const LangOptions &Opts,
                                           MacroBuilder &Builder) const {
   WindowsARMTargetInfo::getTargetDefines(Opts, Builder);
   Builder.defineMacro("_ARM_");
+}
+
+// Windows CE and Windows Mobile on ARM, with the MinGW environment.
+WinCEARMTargetInfo::WinCEARMTargetInfo(const llvm::Triple &Triple,
+                                       const TargetOptions &Opts)
+    : MinGWARMTargetInfo(Triple, Opts) {}
+
+void WinCEARMTargetInfo::getTargetDefines(const LangOptions &Opts,
+                                          MacroBuilder &Builder) const {
+  MinGWARMTargetInfo::getTargetDefines(Opts, Builder);
+  // The macros of the Windows CE compilers for ARM: ARM and _M_ARM, with the
+  // architecture version.
+  // The driver puts the -march architecture into the triple.
+  unsigned Version = llvm::ARM::parseArchVersion(getTriple().getArchName());
+  if (Version == 0)
+    Version = 4;
+  Builder.defineMacro("ARM");
+  Builder.defineMacro("_M_ARM", llvm::utostr(Version));
+  // ARMV4I: ARMv4T or later, which can call Thumb code.
+  if (Version > 4 ||
+      getTriple().getSubArch() == llvm::Triple::ARMSubArch_v4t) {
+    Builder.defineMacro("ARMV4I");
+    Builder.defineMacro("_ARMV4I_");
+  }
 }
 
 CygwinARMTargetInfo::CygwinARMTargetInfo(const llvm::Triple &Triple,

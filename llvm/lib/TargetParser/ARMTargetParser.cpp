@@ -549,8 +549,11 @@ StringRef ARM::computeDefaultTargetABI(const Triple &TT) {
     if (TT.isWatchABI())
       return "aapcs16";
     return "apcs-gnu";
+  } else if (TT.isOSWinCE()) {
+    // Windows CE passes 64-bit values in any register pair, aligns the stack
+    // to 4 bytes and uses no VFP registers for arguments: this is APCS.
+    return "apcs-gnu";
   } else if (TT.isOSWindows())
-    // FIXME: this is invalid for WindowsCE.
     return "aapcs";
 
   // Select the default based on the platform.
@@ -610,7 +613,6 @@ StringRef ARM::getARMCPUForArch(const llvm::Triple &Triple, StringRef MArch) {
       return "cortex-a8";
     break;
   case llvm::Triple::Win32:
-    // FIXME: this is invalid for WindowsCE
     if (llvm::ARM::parseArchVersion(MArch) <= 7)
       return "cortex-a9";
     break;

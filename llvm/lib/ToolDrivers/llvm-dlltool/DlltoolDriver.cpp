@@ -65,6 +65,7 @@ MachineTypes getEmulation(StringRef S) {
       .Case("i386", IMAGE_FILE_MACHINE_I386)
       .Case("i386:x86-64", IMAGE_FILE_MACHINE_AMD64)
       .Case("arm", IMAGE_FILE_MACHINE_ARMNT)
+      .Case("arm-wince", IMAGE_FILE_MACHINE_ARM)
       .Case("arm64", IMAGE_FILE_MACHINE_ARM64)
       .Case("arm64ec", IMAGE_FILE_MACHINE_ARM64EC)
       .Case("r4000", IMAGE_FILE_MACHINE_R4000)
@@ -81,7 +82,8 @@ MachineTypes getMachine(Triple T) {
   case Triple::x86_64:
     return COFF::IMAGE_FILE_MACHINE_AMD64;
   case Triple::arm:
-    return COFF::IMAGE_FILE_MACHINE_ARMNT;
+    return T.isOSWinCE() ? COFF::IMAGE_FILE_MACHINE_ARM
+                         : COFF::IMAGE_FILE_MACHINE_ARMNT;
   case Triple::aarch64:
     return T.isWindowsArm64EC() ? COFF::IMAGE_FILE_MACHINE_ARM64EC
                                 : COFF::IMAGE_FILE_MACHINE_ARM64;

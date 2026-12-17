@@ -14,12 +14,16 @@
 
 namespace llvm {
 class ARMAsmBackendWinCOFF : public ARMAsmBackend {
+  bool IsWinCE;
+
 public:
-  ARMAsmBackendWinCOFF(const Target &T)
-      : ARMAsmBackend(T, llvm::endianness::little) {}
+  /// Makes the back end for Windows NT on ARM, or for Windows CE when
+  /// \p IsWinCE is true.
+  ARMAsmBackendWinCOFF(const Target &T, bool IsWinCE)
+      : ARMAsmBackend(T, llvm::endianness::little), IsWinCE(IsWinCE) {}
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
-    return createARMWinCOFFObjectWriter();
+    return createARMWinCOFFObjectWriter(IsWinCE);
   }
 };
 } // namespace llvm

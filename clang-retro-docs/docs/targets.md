@@ -16,6 +16,7 @@ puts it.
 | OS/2 1.x | `i8086-pc-os2` | OMF | JWlink or `wlink` | NE program | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
 | OS/2 2.0 to 4.x, ArcaOS | `i386-pc-os2` | ELF | JWlink or `wlink` | LX program or DLL | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
 | Win32s, NT 3.1 to 11, 95/98/ME | `i386-pc-windowsX.Y-gnu` (and `i486`, `i586`, `i686`, `x86_64`) | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
+| Windows CE 5.0 to 7, Windows Mobile 5 to 6.5 | `armv4t-pc-wince5.0-gnu` (and later ARM), `i486-pc-wince5.0-gnu` | COFF | lld | PE (subsystem Windows CE) | [wince-sdk](https://github.com/clang-retro/wince-sdk) |
 | AmigaOS (Kickstart 1.3 to 3.x) | `m68k-amigaos` | ELF | lld, then `llvm-elf2hunk` | Hunk executable | [amiga-sdk](https://clang-retro.github.io/amiga-sdk/) |
 | Atari ST, STe, TT, Falcon | `m68k-atari-tos` | ELF | lld with `tos.ld`, then `llvm-elf2tos` | GEMDOS PRG | [atari-sdk](https://clang-retro.github.io/atari-sdk/) |
 | Philips CD-i (CD-RTOS), OS-9/68K | `m68k-cdi`, `m68k-os9` | ELF | lld with `os9.ld`, then `llvm-elf2os9` | OS-9 program module | [cdi-sdk](https://clang-retro.github.io/cdi-sdk/) |
@@ -100,6 +101,31 @@ in the triple: `i386-pc-windows4.0-gnu` is Windows 95 and NT 4.0,
 libc++, libc++abi and libunwind build for Windows 95 to XP, against
 `msvcrt.dll`, `crtdll.dll` or picolibc. On i686 MinGW and Cygwin, C++
 empty classes are passed on the stack, as GCC does.
+
+## Windows CE
+
+The OS part of the triple is `wince`, with the Windows CE version:
+`armv4t-pc-wince5.0-gnu` is Windows CE 5.0 on ARMv4T (ARMV4I). The
+default version is 5.0. The version sets `_WIN32_WCE` and `UNDER_CE`, and
+the subsystem version of the program. For these targets, clang:
+
+- uses the Windows CE ARM ABI: the LLVM APCS (`apcs-gnu`) with 4-byte
+  alignment for 64-bit arguments, soft-float arguments, and a hidden
+  pointer for all returned structures. In structures, `double` and
+  `long long` have 8-byte alignment;
+- makes ARM code by default, with `IMAGE_FILE_MACHINE_ARM` (0x1C0)
+  objects. Calls use `IMAGE_REL_ARM_BRANCH24`. A call to a `dllimport`
+  function loads the address from the import slot, because ARMv4 and
+  ARMv5 have no `MOVW` and `MOVT`;
+- links with lld (`-m arm_wince_pe`), with subsystem `windowsce`, image
+  base 0x10000 and `-lcoredll`. lld makes ARM import thunks
+  (`ldr ip, [pc]`, `ldr pc, [ip]`);
+- uses emulated TLS and SjLj exceptions;
+- on ARMv4 and ARMv5, calls the 32-bit `__sync_*` routines for atomic
+  operations. The wince-sdk runtime supplies them.
+
+`llvm-dlltool -m arm-wince` makes the import libraries. On x86, Windows
+CE uses `__cdecl` for `WINAPI`; the wince-sdk headers do this.
 
 ## AmigaOS and Atari TOS
 

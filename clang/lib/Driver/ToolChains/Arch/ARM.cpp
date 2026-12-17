@@ -292,8 +292,9 @@ void arm::setArchNameInTriple(const Driver &D, const ArgList &Args,
                        Triple.isOSBinFormatMachO()) ||
                       // Thumb2 is the default for Fuchsia.
                       Triple.isOSFuchsia() ||
-                      // FIXME: this is invalid for WindowsCE
-                      Triple.isOSWindows();
+                      // Windows NT on ARM runs only Thumb-2 code. Windows
+                      // CE runs ARM code.
+                      Triple.isOSWindowsNT();
 
   // Check if ARM ISA was explicitly selected (using -mno-thumb or -marm) for
   // M-Class CPUs/architecture variants, which is not supported.
@@ -342,7 +343,7 @@ void arm::setArchNameInTriple(const Driver &D, const ArgList &Args,
   // Assembly files should start in ARM mode, unless arch is M-profile, or
   // -mthumb has been passed explicitly to the assembler. Windows is always
   // thumb.
-  if (IsThumb || IsMProfile || Triple.isOSWindows()) {
+  if (IsThumb || IsMProfile || Triple.isOSWindowsNT()) {
     if (IsBigEndian)
       ArchName = "thumbeb";
     else
@@ -454,7 +455,10 @@ arm::FloatABI arm::getDefaultFloatABI(const llvm::Triple &Triple) {
   case llvm::Triple::WatchOS:
     return FloatABI::Hard;
 
-  // FIXME: this is invalid for WindowsCE
+  // Windows CE passes floating-point values in integer registers.
+  case llvm::Triple::WinCE:
+    return FloatABI::Soft;
+
   case llvm::Triple::Win32:
     // It is incorrect to select hard float ABI on MachO platforms if the ABI is
     // "apcs-gnu".
@@ -718,7 +722,7 @@ llvm::ARM::FPUKind arm::getARMTargetFeatures(const Driver &D,
   } else {
     std::string CPU = arm::getARMTargetCPU(CPUName, ArchName, Triple);
     bool Generic = CPU == "generic";
-    if (Generic && (Triple.isOSWindows() || Triple.isOSDarwin()) &&
+    if (Generic && (Triple.isOSWindowsNT() || Triple.isOSDarwin()) &&
         getARMSubArchVersionNumber(Triple) >= 7) {
       FPUKind = llvm::ARM::parseFPU("neon");
     } else {

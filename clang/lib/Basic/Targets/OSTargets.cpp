@@ -137,7 +137,8 @@ void getDarwinDefines(MacroBuilder &Builder, const LangOptions &Opts,
 static void addMinGWDefines(const llvm::Triple &Triple, const LangOptions &Opts,
                             MacroBuilder &Builder) {
   DefineStd(Builder, "WIN32", Opts);
-  DefineStd(Builder, "WINNT", Opts);
+  if (!Triple.isOSWinCE())
+    DefineStd(Builder, "WINNT", Opts);
   if (Triple.isArch64Bit()) {
     DefineStd(Builder, "WIN64", Opts);
     Builder.defineMacro("__MINGW64__");
@@ -285,9 +286,28 @@ static void addVisualCDefines(const LangOptions &Opts, MacroBuilder &Builder) {
     Builder.defineMacro("_MSVC_TRADITIONAL", "1");
 }
 
+/// Defines the macros of Windows CE: _WIN32_WCE and UNDER_CE hold the version
+/// in the triple, as in armv4t-pc-wince5.0-gnu, written as 0xMNN (0x500 for
+/// 5.0, 0x420 for 4.20). Without a version, the macros give Windows CE 5.0.
+static void addWinCEDefines(const llvm::Triple &Triple,
+                            MacroBuilder &Builder) {
+  VersionTuple Version = Triple.getOSVersion();
+  unsigned Major = Version.empty() ? 5 : Version.getMajor();
+  unsigned Minor = Version.getMinor().value_or(0);
+  std::string Value =
+      "0x" + llvm::utostr(Major) + (Minor < 10 ? "0" : "") +
+      llvm::utostr(Minor);
+  Builder.defineMacro("_WIN32_WCE", Value);
+  Builder.defineMacro("UNDER_CE", Value);
+  Builder.defineMacro("__MINGW32CE__");
+  Builder.defineMacro("__COREDLL__");
+}
+
 void addWindowsDefines(const llvm::Triple &Triple, const LangOptions &Opts,
                        MacroBuilder &Builder) {
   Builder.defineMacro("_WIN32");
+  if (Triple.isOSWinCE())
+    addWinCEDefines(Triple, Builder);
   if (Triple.isArch64Bit())
     Builder.defineMacro("_WIN64");
   if (Triple.isWindowsGNUEnvironment())

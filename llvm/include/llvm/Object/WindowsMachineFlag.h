@@ -40,6 +40,10 @@ template <typename T> Triple::ArchType getMachineArchType(T machine) {
     return llvm::Triple::ArchType::x86_64;
   case COFF::IMAGE_FILE_MACHINE_ARMNT:
     return llvm::Triple::ArchType::thumb;
+  // Windows CE: ARM code, which can call Thumb code on ARMv4T and later.
+  case COFF::IMAGE_FILE_MACHINE_ARM:
+  case COFF::IMAGE_FILE_MACHINE_THUMB:
+    return llvm::Triple::ArchType::arm;
   case COFF::IMAGE_FILE_MACHINE_ARM64:
   case COFF::IMAGE_FILE_MACHINE_ARM64EC:
   case COFF::IMAGE_FILE_MACHINE_ARM64X:

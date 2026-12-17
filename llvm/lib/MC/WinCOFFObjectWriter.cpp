@@ -997,11 +997,19 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
        Reloc.Data.Type == COFF::IMAGE_REL_AMD64_REL32) ||
       (Header.Machine == COFF::IMAGE_FILE_MACHINE_I386 &&
        Reloc.Data.Type == COFF::IMAGE_REL_I386_REL32) ||
-      (Header.Machine == COFF::IMAGE_FILE_MACHINE_ARMNT &&
+      ((Header.Machine == COFF::IMAGE_FILE_MACHINE_ARMNT ||
+        Header.Machine == COFF::IMAGE_FILE_MACHINE_ARM) &&
        Reloc.Data.Type == COFF::IMAGE_REL_ARM_REL32) ||
       (COFF::isAnyArm64(Header.Machine) &&
        Reloc.Data.Type == COFF::IMAGE_REL_ARM64_REL32))
     FixedValue += 4;
+
+  // Windows CE ARM code: like the Thumb branches below, an ARM branch reads
+  // the PC 8 bytes after the instruction. The linker subtracts the 8 bytes, so
+  // a branch to the symbol itself keeps a zero offset in the instruction.
+  if (Header.Machine == COFF::IMAGE_FILE_MACHINE_ARM &&
+      Reloc.Data.Type == COFF::IMAGE_REL_ARM_BRANCH24)
+    FixedValue = FixedValue + 8;
 
   if (Header.Machine == COFF::IMAGE_FILE_MACHINE_ARMNT) {
     switch (Reloc.Data.Type) {

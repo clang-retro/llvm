@@ -122,15 +122,32 @@ private:
 };
 } // namespace
 
-static CPUType mapArchToCVCPUType(Triple::ArchType Type) {
-  switch (Type) {
+static CPUType mapArchToCVCPUType(const Triple &TT) {
+  switch (TT.getArch()) {
   case Triple::ArchType::x86:
     return CPUType::Pentium3;
   case Triple::ArchType::x86_64:
     return CPUType::X64;
+  case Triple::ArchType::arm:
+    // Windows CE on ARM: the CPU of the architecture version.
+    switch (TT.getSubArch()) {
+    case Triple::ARMSubArch_v4t:
+      return CPUType::ARM4T;
+    case Triple::ARMSubArch_v5:
+    case Triple::ARMSubArch_v5te:
+      return CPUType::ARM5T;
+    case Triple::ARMSubArch_v6:
+    case Triple::ARMSubArch_v6k:
+    case Triple::ARMSubArch_v6t2:
+      return CPUType::ARM6;
+    case Triple::ARMSubArch_v7:
+      return CPUType::ARM7;
+    default:
+      return CPUType::ARM4;
+    }
   case Triple::ArchType::thumb:
-    // LLVM currently doesn't support Windows CE and so thumb
-    // here is indiscriminately mapped to ARMNT specifically.
+    // Thumb-2 Windows is Windows on ARM (ARMNT). Windows CE uses the arm
+    // architecture.
     return CPUType::ARMNT;
   case Triple::ArchType::aarch64:
     return CPUType::ARM64;
@@ -636,7 +653,7 @@ void CodeViewDebug::beginModule(Module *M) {
   }
 
   CompilerInfoAsm = Asm;
-  TheCPU = mapArchToCVCPUType(M->getTargetTriple().getArch());
+  TheCPU = mapArchToCVCPUType(M->getTargetTriple());
 
   // Get the current source language.
   const MDNode *Node;

@@ -283,6 +283,15 @@ public:
                         MacroBuilder &Builder) const override;
 };
 
+// Windows CE and Windows Mobile on ARM (MinGW environment): ARM code, APCS.
+class LLVM_LIBRARY_VISIBILITY WinCEARMTargetInfo : public MinGWARMTargetInfo {
+public:
+  WinCEARMTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts);
+
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override;
+};
+
 // ARM Cygwin target
 class LLVM_LIBRARY_VISIBILITY CygwinARMTargetInfo : public ARMleTargetInfo {
 public:

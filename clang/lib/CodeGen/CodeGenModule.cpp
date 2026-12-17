@@ -181,6 +181,8 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
   case llvm::Triple::thumbeb: {
     if (Triple.getOS() == llvm::Triple::Win32)
       return createWindowsARMTargetCodeGenInfo(CGM, ARMABIKind::AAPCS_VFP);
+    if (Triple.isOSWinCE())
+      return createWindowsARMTargetCodeGenInfo(CGM, ARMABIKind::APCS);
 
     ARMABIKind Kind = ARMABIKind::AAPCS;
     StringRef ABIStr = Target.getABI();
@@ -278,7 +280,7 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
     bool IsDarwinVectorABI = Triple.isOSDarwin();
     bool IsWin32FloatStructABI = Triple.isOSWindows() && !Triple.isOSCygMing();
 
-    if (Triple.getOS() == llvm::Triple::Win32) {
+    if (Triple.getOS() == llvm::Triple::Win32 || Triple.isOSWinCE()) {
       return createWinX86_32TargetCodeGenInfo(
           CGM, IsDarwinVectorABI, IsWin32FloatStructABI,
           CodeGenOpts.NumRegisterParameters);
