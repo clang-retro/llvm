@@ -3148,7 +3148,6 @@ bool Generic_GCC::IsIntegratedAssemblerDefault() const {
   case llvm::Triple::nvptx:
   case llvm::Triple::nvptx64:
   case llvm::Triple::xcore:
-  case llvm::Triple::ia64:
     return false;
   default:
     return true;

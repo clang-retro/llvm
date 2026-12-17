@@ -1116,6 +1116,8 @@ enum : unsigned {
   SHT_HEX_ORDERED = 0x70000000,   // Link editor is to sort the entries in
                                   // this section based on their sizes
   SHT_X86_64_UNWIND = 0x70000001, // Unwind information
+  SHT_IA_64_EXT = 0x70000000,     // IA-64 extension bits
+  SHT_IA_64_UNWIND = 0x70000001,  // IA-64 unwind table
 
   SHT_MIPS_REGINFO = 0x70000006,  // Register usage information
   SHT_MIPS_OPTIONS = 0x7000000d,  // General options
@@ -1500,6 +1502,10 @@ enum {
   PT_ARM_UNWIND = 0x70000001,
   // MTE memory tag segment type
   PT_AARCH64_MEMTAG_MTE = 0x70000002,
+
+  // IA-64 program header types.
+  PT_IA_64_ARCHEXT = 0x70000000, // Architecture extensions
+  PT_IA_64_UNWIND = 0x70000001,  // Unwind table
 
   // MIPS program header types.
   PT_MIPS_REGINFO = 0x70000000,  // Register usage information.

@@ -34,21 +34,20 @@ void IA64TargetAsmStreamer::emitProc(const MCSymbol *Sym) {
 }
 
 void IA64TargetAsmStreamer::emitEndP(const MCSymbol *Sym) {
-  OS << "\t.endp\t" << Sym->getName() << "#\n";
+  OS << "\t.endp";
+  if (Sym)
+    OS << '\t' << Sym->getName() << '#';
+  OS << '\n';
 }
 
 void IA64TargetAsmStreamer::emitPrologueDirective() { OS << "\t.prologue\n"; }
 
-void IA64TargetAsmStreamer::emitSaveARPFS(StringRef Reg) {
-  OS << "\t.save\tar.pfs, " << Reg << '\n';
+void IA64TargetAsmStreamer::emitSave(StringRef Saved, StringRef Reg) {
+  OS << "\t.save\t" << Saved << ", " << Reg << '\n';
 }
 
 void IA64TargetAsmStreamer::emitFFrame(int64_t Size) {
   OS << "\t.fframe\t" << Size << '\n';
-}
-
-void IA64TargetAsmStreamer::emitSaveRP(StringRef Reg) {
-  OS << "\t.save\trp, " << Reg << '\n';
 }
 
 void IA64TargetAsmStreamer::emitBody() { OS << "\t.body\n"; }
@@ -61,7 +60,12 @@ void IA64TargetAsmStreamer::emitCopyState(unsigned N) {
   OS << "\t.copy_state\t" << N << '\n';
 }
 
-void IA64TargetAsmStreamer::emitRestoreSP() { OS << "\t.restore\tsp\n"; }
+void IA64TargetAsmStreamer::emitRestoreSP(unsigned ECount) {
+  OS << "\t.restore\tsp";
+  if (ECount)
+    OS << ", " << ECount;
+  OS << '\n';
+}
 
 void IA64TargetAsmStreamer::emitBundleBegin() { OS << "\t{"; }
 

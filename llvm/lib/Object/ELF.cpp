@@ -304,6 +304,12 @@ StringRef llvm::object::getELFSectionTypeName(uint32_t Machine, unsigned Type) {
   case ELF::EM_X86_64:
     switch (Type) { STRINGIFY_ENUM_CASE(ELF, SHT_X86_64_UNWIND); }
     break;
+  case ELF::EM_IA_64:
+    switch (Type) {
+      STRINGIFY_ENUM_CASE(ELF, SHT_IA_64_EXT);
+      STRINGIFY_ENUM_CASE(ELF, SHT_IA_64_UNWIND);
+    }
+    break;
   case ELF::EM_MIPS:
   case ELF::EM_MIPS_RS3_LE:
     switch (Type) {

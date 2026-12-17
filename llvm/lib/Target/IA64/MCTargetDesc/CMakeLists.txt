@@ -8,6 +8,7 @@ add_llvm_component_library(LLVMIA64Desc
   IA64MCAsmInfo.cpp
   IA64MCTargetDesc.cpp
   IA64TargetStreamer.cpp
+  IA64UnwindInfo.cpp
 
   LINK_COMPONENTS
   MC

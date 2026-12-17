@@ -1,8 +1,9 @@
-# Build llc and clang with only the IA-64 back end and run the IA-64 tests:
-# llvm/test/CodeGen/IA64, llvm/test/MC/IA64 and clang/test/CodeGen/ia64-*.c.
+# Build llc, clang and lld with only the IA-64 back end and run the IA-64
+# tests: llvm/test/CodeGen/IA64, llvm/test/MC/IA64, clang/test/CodeGen/ia64-*.c,
+# clang/test/Driver/ia64-*.c and lld/test/ELF/ia64-*.s.
 #
 # A pull request runs this workflow only when it changes the IA-64 back end,
-# its tests or the shared files that the back end depends on. A push to main
+# the IA-64 linker, their tests or the shared files that they depend on. A push to main
 # always runs it. ccache keeps the build of an unchanged LLVM short.
 name: clang-retro IA-64 tests
 
@@ -22,6 +23,7 @@ on:
       - 'llvm/lib/CodeGen/AtomicExpandPass.cpp'
       - 'llvm/include/llvm/BinaryFormat/ELF.h'
       - 'llvm/include/llvm/BinaryFormat/ELFRelocs/IA64.def'
+      - 'llvm/include/llvm/BinaryFormat/IA64.h'
       - 'llvm/include/llvm/Object/ELFObjectFile.h'
       - 'llvm/lib/Object/ELF.cpp'
       - 'llvm/lib/MC/ELFObjectWriter.cpp'
@@ -29,8 +31,13 @@ on:
       - 'clang/lib/Basic/Targets/IA64.*'
       - 'clang/lib/CodeGen/Targets/IA64.cpp'
       - 'clang/test/CodeGen/ia64-*'
+      - 'clang/test/Driver/ia64-*'
       - 'clang/lib/Driver/ToolChains/Linux.cpp'
       - 'clang/lib/Driver/ToolChains/Gnu.cpp'
+      - 'lld/ELF/**'
+      - 'lld/test/ELF/ia64-*'
+      - 'lld/test/lit.cfg.py'
+      - 'llvm/tools/llvm-readobj/ELFDumper.cpp'
       - '.github/workflows/clang-retro-ia64.yml'
   push:
     branches: [main]
@@ -74,7 +81,7 @@ jobs:
             -DLLVM_ENABLE_ASSERTIONS=ON \
             -DLLVM_TARGETS_TO_BUILD= \
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=IA64 \
-            -DLLVM_ENABLE_PROJECTS=clang \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
             -DCLANG_ENABLE_CIR=OFF \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DLLVM_USE_LINKER=lld \
@@ -82,10 +89,11 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc llvm-mc clang FileCheck not count llvm-readobj llvm-config
+        run: ninja -C build llc llvm-mc clang lld FileCheck not count llvm-readobj llvm-readelf llvm-objdump llvm-config
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/IA64 llvm/test/MC/IA64
-          build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c
+          build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c clang/test/Driver/ia64-*.c
+          build/bin/llvm-lit -sv lld/test/ELF/ia64-*.s
       - run: ccache -s
         if: always()

@@ -10,12 +10,13 @@ different.
 ```sh
 llc -mtriple=ia64-unknown-linux-gnu -filetype=obj prog.ll -o prog.o
 llvm-mc -triple=ia64-unknown-linux-gnu -filetype=obj prog.s -o prog.o
-clang --target=ia64-unknown-linux-gnu -fintegrated-as -O2 -c prog.c
+clang --target=ia64-unknown-linux-gnu -O2 -c prog.c
 ```
 
-With `-fintegrated-as`, clang assembles `.s` and `.S` files and inline
-assembly too. The picolibc sysroot and the Linux tests of unix-sdk build
-and pass with `-fintegrated-as` and no GNU `as`.
+Clang uses the integrated assembler by default for `.c`, `.s` and `.S`
+files and for inline assembly. `-fno-integrated-as` selects GNU `as`
+(in its explicit-stop mode, `-x`). The picolibc sysroot and the Linux
+tests of unix-sdk build and pass with no GNU `as` on `PATH`.
 
 ## Design
 
@@ -44,6 +45,43 @@ and pass with `-fintegrated-as` and no GNU `as`.
   has the same offset, as in GNU `as` objects.
 - The object writer selects the `R_IA64_*` relocation from the
   instruction format and the specifier, such as `@ltoff` or `@fptr`.
+- The object streamer writes the unwind sections. Refer to
+  [Unwind sections](#unwind-sections).
+
+## Unwind sections
+
+The unwind directives make the `.IA_64.unwind` table and the
+`.IA_64.unwind_info` blocks. `gdb` and the system unwinder read them for
+backtraces. The bytes and the relocations are the same as the GNU `as`
+2.45 bytes when the code is the same.
+
+- Each directive gets the slot of the next instruction. A region
+  directive (`.prologue` or `.body`) gets the slot after the previous
+  instruction, as in GNU `as`, so the nops between the two instructions
+  are in the new region.
+- At `.endp`, `IA64UnwindInfo` writes the descriptors of each region in
+  the order of the directives: R1 or R3 for the region, P7 and P3 for
+  `.save` and `.fframe`, B1 to B4 for `.restore`, `.label_state` and
+  `.copy_state`. The header has version 1 and the length in 8-byte
+  words. The block has zeros at the end to an 8-byte boundary.
+- The table entry has three `@segrel` values: the start and the end of
+  the procedure and its information block.
+- A procedure in `.text.foo` uses `.IA_64.unwind.text.foo` and
+  `.IA_64.unwind_info.text.foo`. If `.text.foo` is in a COMDAT group,
+  the two sections are in the group too. The table has the type
+  `SHT_IA_64_UNWIND` and the flag `SHF_LINK_ORDER`. Its `sh_link` and
+  `sh_info` give the text section.
+- A procedure without `.prologue` or `.body` gets no entry, as in GNU
+  `as`.
+- `.proc` makes its names functions (`STT_FUNC`). `.endp` gives them a
+  size if they have no size.
+
+Supported directives: `.proc`, `.endp`, `.prologue` (without operands),
+`.body`, `.save` (`ar.pfs`, `rp`, `pr`, `ar.lc`, `ar.unat` and `ar.fpsr`
+to a general register), `.fframe`, `.restore sp` (with an optional
+epilogue count), `.label_state` and `.copy_state`. The other unwind
+directives (such as `.spill`, `.vframe` and `.personality`) are errors,
+because the unwind information would be wrong without them.
 
 ## Syntax
 
@@ -57,9 +95,7 @@ and pass with `-fintegrated-as` and no GNU `as`.
   linkage-table forms.
 - Data: `data1`, `data2`, `data4`, `data8` (aligned; add `.ua` for
   unaligned data), `real4`, `real8`, `string` and `stringz`.
-- The unwind directives (`.proc`, `.prologue`, `.save`, `.body` and the
-  others) and `.psr`, `.radix` and `.pred.rel` are read but have no
-  effect.
+- `.psr`, `.radix` and `.pred.rel` are read but have no effect.
 
 ## Limits
 
@@ -69,8 +105,11 @@ and pass with `-fintegrated-as` and no GNU `as`.
   before and after each inline assembly statement. The assembler adds a
   stop before `alloc` and after `srlz.i`, `flushrs`, `cover`, `clrrrb` and
   `rfi`, as GNU `as` does.
-- No `.IA_64.unwind` sections. Use GNU `as` if you need backtraces
-  through IA-64 unwind tables.
+- No personality routines or language-specific data (`.personality`
+  and `.handlerdata`). C++ exceptions need them.
+- The unwind information needs the size of each procedure. Data of
+  unknown size in a procedure (such as `.skip` with a symbol difference)
+  is an error.
 - No `chk`, `ld8.mov` (`@ltoffx`), `break.x`, `nop.x`, rotating register
   names or multimedia (`padd` and the others) instructions.
 - The DWARF line table has one row for each bundle.
@@ -80,5 +119,5 @@ and pass with `-fintegrated-as` and no GNU `as`.
 ## Tests
 
 - `llvm/test/MC/IA64`: the instruction formats, bundles and stops, the
-  relocations and the errors.
+  relocations, the unwind sections and the errors.
 - `llvm/test/CodeGen/IA64/obj-*.ll`: objects from the code generator.

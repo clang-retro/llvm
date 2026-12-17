@@ -826,6 +826,7 @@ static int64_t getTlsTpOffset(Ctx &ctx, const Symbol &s) {
     // Variant 1.
   case EM_ARM:
   case EM_AARCH64:
+  case EM_IA_64:
     return s.getVA(ctx, 0) + ctx.arg.wordsize * 2 +
            ((tls->p_vaddr - ctx.arg.wordsize * 2) & (tls->p_align - 1));
   case EM_MIPS:
@@ -986,7 +987,7 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
       // On ARM and AArch64 a branch to an undefined weak resolves to the next
       // instruction, otherwise the place. On RISC-V, resolve an undefined weak
       // to the same instruction to cause an infinite loop (making the user
-      // aware of the issue) while ensuring no overflow.
+      // aware of the issue) while ensuring no overflow. IA-64 does the same.
       // Note: if the symbol is hidden, its binding has been converted to local,
       // so we just check isUndefined() here.
       if (ctx.arg.emachine == EM_ARM)
@@ -995,6 +996,9 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
         dest = getAArch64UndefinedRelativeWeakVA(r.type, p) + a;
       else if (ctx.arg.emachine == EM_PPC)
         dest = p;
+      else if (ctx.arg.emachine == EM_IA_64)
+        // The bundle of the branch: a displacement of 0.
+        dest = p & ~uint64_t(15);
       else if (ctx.arg.emachine == EM_RISCV)
         dest = getRISCVUndefinedRelativeWeakVA(r.type, p) + a;
       else
@@ -1039,6 +1043,17 @@ uint64_t InputSectionBase::getRelocTargetVA(Ctx &ctx, const Relocation &r,
   }
   case RE_PPC64_TOCBASE:
     return getPPC64TocBase(ctx) + a;
+  case RE_IA64_SEGREL: {
+    // GNU ld gives 0 for a value below the segment start.
+    uint64_t v = r.sym->getVA(ctx, a);
+    const OutputSection *os = getOutputSection();
+    uint64_t base = os && os->ptLoad ? os->ptLoad->p_vaddr : 0;
+    return v > base ? v - base : 0;
+  }
+  case RE_IA64_SECREL: {
+    const OutputSection *os = r.sym->getOutputSection();
+    return r.sym->getVA(ctx, a) - (os ? os->addr : 0);
+  }
   case R_RELAX_GOT_PC:
     return r.sym->getVA(ctx, a) - p;
   case R_TPREL:

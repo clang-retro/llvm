@@ -1405,6 +1405,12 @@ static StringRef segmentTypeToString(unsigned Arch, unsigned Type) {
   case ELF::EM_ARM:
     switch (Type) { LLVM_READOBJ_ENUM_CASE(ELF, PT_ARM_EXIDX); }
     break;
+  case ELF::EM_IA_64:
+    switch (Type) {
+      LLVM_READOBJ_ENUM_CASE(ELF, PT_IA_64_ARCHEXT);
+      LLVM_READOBJ_ENUM_CASE(ELF, PT_IA_64_UNWIND);
+    }
+    break;
   case ELF::EM_MIPS:
   case ELF::EM_MIPS_RS3_LE:
     switch (Type) {
