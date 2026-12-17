@@ -29,6 +29,34 @@ bool IA64FrameLowering::hasFPImpl(const MachineFunction &MF) const {
   return MF.getFrameInfo().hasVarSizedObjects();
 }
 
+/// The regmask of a returns_twice call (setjmp, vfork) clobbers r32-r127
+/// (see IA64TargetLowering::AdjustInstrPostInstrSelection). The registers
+/// that hold the caller's ar.pfs and rp are written once in the prologue and
+/// only read in the epilogue, and longjmp gives back the frame as it was
+/// flushed, so these two registers keep their values. Mark them preserved in
+/// each such regmask, so that the epilogue does not read a register that the
+/// machine verifier sees as clobbered.
+static void preserveFrameSavesAcrossReturnsTwice(MachineFunction &MF,
+                                                 Register PFSReg,
+                                                 Register RPReg) {
+  if (!MF.exposesReturnsTwice())
+    return;
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : MBB) {
+      if (!MI.isCall())
+        continue;
+      for (MachineOperand &MO : MI.operands()) {
+        if (!MO.isRegMask())
+          continue;
+        // The mask belongs to this call alone (MF.allocateRegMask).
+        uint32_t *Mask = const_cast<uint32_t *>(MO.getRegMask());
+        for (Register R : {PFSReg, RPReg})
+          if (R)
+            Mask[R.id() / 32] |= 1u << (R.id() % 32);
+      }
+    }
+}
+
 void IA64FrameLowering::emitPrologue(MachineFunction &MF,
                                      MachineBasicBlock &MBB) const {
   MachineBasicBlock::iterator MBBI = MBB.begin();
@@ -74,6 +102,7 @@ void IA64FrameLowering::emitPrologue(MachineFunction &MF,
     ++NumStackedGPRsUsed;
     FInfo->setSavedRPReg(SavedRPReg);
   }
+  preserveFrameSavesAcrossReturnsTwice(MF, SavedPFSReg, SavedRPReg);
 
   // The whole stacked frame - locals (the allocator's plus our ar.pfs/rp saves)
   // and the outputs (out0-out7, placed by gas above the locals) - must fit in
