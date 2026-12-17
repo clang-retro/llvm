@@ -223,6 +223,14 @@ void COFFDumper::dumpSections(unsigned NumSections) {
       const object::coff_relocation *reloc = Obj.getCOFFRelocation(Reloc);
       COFFYAML::Relocation Rel;
       object::symbol_iterator Sym = Reloc.getSymbol();
+      if (Sym == Obj.symbol_end()) {
+        // A MIPS PAIR relocation has a displacement, not a symbol.
+        Rel.SymbolTableIndex = reloc->SymbolTableIndex;
+        Rel.VirtualAddress = reloc->VirtualAddress;
+        Rel.Type = reloc->Type;
+        Relocations.push_back(Rel);
+        continue;
+      }
       Expected<StringRef> SymbolNameOrErr = Sym->getName();
       if (!SymbolNameOrErr) {
        std::string Buf;

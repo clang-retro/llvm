@@ -1340,6 +1340,10 @@ symbol_iterator COFFObjectFile::getRelocationSymbol(DataRefImpl Rel) const {
   DataRefImpl Ref;
   if (R->SymbolTableIndex >= getNumberOfSymbols())
     return symbol_end();
+  // The SymbolTableIndex of a MIPS PAIR relocation is a displacement.
+  if (getMachine() == COFF::IMAGE_FILE_MACHINE_R4000 &&
+      R->Type == COFF::IMAGE_REL_MIPS_PAIR)
+    return symbol_end();
   if (SymbolTable16)
     Ref.p = reinterpret_cast<uintptr_t>(SymbolTable16 + R->SymbolTableIndex);
   else if (SymbolTable32)
@@ -2014,11 +2018,17 @@ bool BaseRelocRef::operator==(const BaseRelocRef &Other) const {
 }
 
 void BaseRelocRef::moveNext() {
+  // An IMAGE_REL_BASED_HIGHADJ entry uses two slots. The second slot holds
+  // the low 16 bits of the address and is not an entry.
+  auto *Entry =
+      reinterpret_cast<const coff_base_reloc_block_entry *>(Header + 1);
+  uint32_t Step =
+      Entry[Index].getType() == COFF::IMAGE_REL_BASED_HIGHADJ ? 2 : 1;
   // Header->BlockSize is the size of the current block, including the
   // size of the header itself.
   uint32_t Size = sizeof(*Header) +
-      sizeof(coff_base_reloc_block_entry) * (Index + 1);
-  if (Size == Header->BlockSize) {
+      sizeof(coff_base_reloc_block_entry) * (Index + Step);
+  if (Size >= Header->BlockSize) {
     // .reloc contains a list of base relocation blocks. Each block
     // consists of the header followed by entries. The header contains
     // how many entories will follow. When we reach the end of the
@@ -2027,7 +2037,7 @@ void BaseRelocRef::moveNext() {
         reinterpret_cast<const uint8_t *>(Header) + Size);
     Index = 0;
   } else {
-    ++Index;
+    Index += Step;
   }
 }
 
