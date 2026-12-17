@@ -225,6 +225,28 @@ place of a branch around a small block.
   more than the expected branch cost.
 - A loop body that becomes one block can be software pipelined.
 
+## Parallel compares
+
+A condition with `&&` or `||` uses parallel compares. An and-type compare
+(`cmp.eq.and`) clears its target if the relation is false. An or-type
+compare (`cmp.eq.or`) sets its target if the relation is true. Compares of
+one type can write the same predicate in one instruction group. Thus a
+condition with many parts takes two groups: the first compare, then all
+the other compares.
+
+- A parallel compare can test eq or ne with a register or an 8-bit
+  immediate, or a relation of zero and a register (`a < 0`, `a >= 0`).
+- Other parts of an or-condition use `(q) cmp.eq.or p = r0, r0`. `q` is
+  the normal compare of that part, and it runs in the first group.
+- Other parts of an and-condition use the inverse compare `q` and
+  `(q) cmp.ne.and p = r0, r0`. The DAG combiner makes these parts
+  (`IA64ISD::PCLR`).
+- A branch can read the target in the same group as the compares.
+- The target keeps `select (or c0, c1), x, y` as one select, and does not
+  split a branch on `c0 || c1` into two branches (`setJumpIsExpensive`).
+- The stop pass and the scheduler let compares of one type write the same
+  target in one group (`ParCmp` in `TSFlags`).
+
 ## Branches
 
 - `IA64BranchHints` runs last. It gives each conditional branch the hint

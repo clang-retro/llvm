@@ -18,7 +18,8 @@
 // compare (a compare with two targets, IA64PairForms) are mutually
 // exclusive: only one of them executes. They can write and read the same
 // register in one group. The old value that a predicated form reads (its
-// tied operand) is not a read in the hardware.
+// tied operand) is not a read in the hardware. Parallel compares of one type
+// (and or or) can write the same predicate in one group.
 //
 // The object streamer forms the bundles; this pass only inserts stop bits.
 //
@@ -71,6 +72,8 @@ private:
     IntPredWriter, // A predicate write that is not an FP compare.
     MovToBR,       // A move to a branch register.
     MovToPFS,      // A move to ar.pfs.
+    ParAndWriter,  // An and-type parallel compare.
+    ParOrWriter,   // An or-type parallel compare.
   };
 
   /// A register write that no stop separates yet from the next
@@ -121,6 +124,14 @@ FunctionPass *llvm::createIA64BundlingPass() { return new IA64BundlingPass(); }
 IA64BundlingPass::WriterKind
 IA64BundlingPass::writerKind(const MachineInstr &MI, Register Reg) const {
   if (IA64::PRRegClass.contains(Reg)) {
+    switch (IA64::getParCmpType(MI.getDesc())) {
+    case IA64::ParCmpAnd:
+      return ParAndWriter;
+    case IA64::ParCmpOr:
+      return ParOrWriter;
+    case IA64::ParCmpNone:
+      break;
+    }
     // fcmp and fclass (F unit) read FP registers; their predicates need a
     // stop before a branch.
     for (const MachineOperand &MO : MI.uses())
@@ -142,6 +153,8 @@ bool IA64BundlingPass::isAllowedRAW(const MachineInstr &MI, Register Reg,
   bool IsBranch = MI.isBranch() || MI.isCall() || MI.isReturn();
   switch (K) {
   case IntPredWriter:
+  case ParAndWriter:
+  case ParOrWriter:
     return IsBranch;
   case MovToBR:
     return IsBranch;
@@ -228,6 +241,11 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
     if (RSE && MI.isCall())
       return true;
     unsigned QP = qualifyingPred(MI);
+    // The writer kind that lets a parallel compare write its target again.
+    IA64::ParCmpType PT = IA64::getParCmpType(MI.getDesc());
+    WriterKind SameType = PT == IA64::ParCmpAnd  ? ParAndWriter
+                          : PT == IA64::ParCmpOr ? ParOrWriter
+                                                 : PlainWriter;
     for (const MachineOperand &MO : MI.operands()) {
       if (!MO.isReg() || !MO.getReg())
         continue;
@@ -243,6 +261,11 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
         continue;
       // Only one of two mutually exclusive instructions executes.
       if (QP && It->second.QP && Mutex.lookup(QP) == It->second.QP)
+        continue;
+      // A parallel compare after one of the same type: the target and its
+      // old value (the tied operand) are not a conflict.
+      if (SameType != PlainWriter && It->second.Kind == SameType &&
+          MO.getReg() == MI.getOperand(0).getReg())
         continue;
       if (MO.isDef() || !isAllowedRAW(MI, MO.getReg(), It->second.Kind))
         return true;

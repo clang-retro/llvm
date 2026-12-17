@@ -98,4 +98,10 @@ void IA64Subtarget::adjustSchedDependency(
   if ((F && F->OldIdx && unsigned(UseOpIdx) == F->OldIdx) ||
       ((Opc == IA64::CMOV || Opc == IA64::CFMOV) && UseOpIdx == 1))
     Dep.setLatency(0);
+  // Parallel compares of one type can write the same target in one group:
+  // the old value (operand 1) does not wait for the compare before.
+  IA64::ParCmpType PT = IA64::getParCmpType(Use->getInstr()->getDesc());
+  if (PT != IA64::ParCmpNone && UseOpIdx == 1 && Def->isInstr() &&
+      IA64::getParCmpType(Def->getInstr()->getDesc()) == PT)
+    Dep.setLatency(0);
 }

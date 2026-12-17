@@ -554,7 +554,64 @@ IA64TargetLowering::IA64TargetLowering(const TargetMachine &TM,
   // 32-byte alignment ('.align 32' in the reference output).
   setMinFunctionAlignment(Align(32));
 
+  // Predicates join with parallel compares, so a condition with && or || is
+  // cheaper than a branch for each part.
+  setJumpIsExpensive(true);
+  setTargetDAGCombine(ISD::AND);
+
   computeRegisterProperties(STI.getRegisterInfo());
+}
+
+/// True if \p V is an integer setcc that a parallel compare can test: eq or
+/// ne, or a relation of a register and zero.
+static bool hasParallelCompare(SDValue V) {
+  if (V.getOpcode() != ISD::SETCC || V.getOperand(0).getValueType() != MVT::i64)
+    return false;
+  ISD::CondCode CC = cast<CondCodeSDNode>(V.getOperand(2))->get();
+  if (CC == ISD::SETEQ || CC == ISD::SETNE)
+    return true;
+  auto *C = dyn_cast<ConstantSDNode>(V.getOperand(1));
+  if (!C)
+    return false;
+  int64_t K = C->getSExtValue();
+  switch (CC) {
+  case ISD::SETLT:
+    return K == 0 || K == 1;
+  case ISD::SETGT:
+    return K == 0 || K == -1;
+  case ISD::SETLE:
+  case ISD::SETGE:
+    return K == 0;
+  default:
+    return false;
+  }
+}
+
+/// Change (and p, (setcc a, b, cc)) into (PCLR p, (setcc a, b, !cc)) if no
+/// operand has a parallel compare. "(q) cmp.ne.and p = r0, r0" clears p, and
+/// the inverse compare runs in the same group as the compare that makes p.
+SDValue IA64TargetLowering::PerformDAGCombine(SDNode *N,
+                                              DAGCombinerInfo &DCI) const {
+  if (N->getOpcode() != ISD::AND || N->getValueType(0) != MVT::i1 ||
+      DCI.isBeforeLegalize())
+    return SDValue();
+  SDValue A = N->getOperand(0), B = N->getOperand(1);
+  if (hasParallelCompare(A) || hasParallelCompare(B))
+    return SDValue();
+  if (B.getOpcode() != ISD::SETCC || !B.hasOneUse())
+    std::swap(A, B);
+  if (B.getOpcode() != ISD::SETCC || !B.hasOneUse())
+    return SDValue();
+  EVT OpVT = B.getOperand(0).getValueType();
+  ISD::CondCode Inv =
+      ISD::getSetCCInverse(cast<CondCodeSDNode>(B.getOperand(2))->get(), OpVT);
+  if (!isCondCodeLegal(Inv, OpVT.getSimpleVT()))
+    return SDValue();
+  SelectionDAG &DAG = DCI.DAG;
+  SDLoc DL(N);
+  SDValue NotB =
+      DAG.getSetCC(DL, MVT::i1, B.getOperand(0), B.getOperand(1), Inv);
+  return DAG.getNode(IA64ISD::PCLR, DL, MVT::i1, A, NotB);
 }
 
 /// Accept \p Op as the address increment of \p N if it is base + c or

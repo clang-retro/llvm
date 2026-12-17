@@ -13,6 +13,7 @@
 #ifndef LLVM_LIB_TARGET_IA64_MCTARGETDESC_IA64MCTARGETDESC_H
 #define LLVM_LIB_TARGET_IA64_MCTARGETDESC_IA64MCTARGETDESC_H
 
+#include "llvm/MC/MCInstrDesc.h"
 #include <cstdint>
 #include <memory>
 
@@ -65,6 +66,14 @@ struct IA64PairForm {
   unsigned Base;
   unsigned Pair;
 };
+
+/// The type of a parallel compare (TSFlags bits 0-1).
+enum ParCmpType : unsigned { ParCmpNone = 0, ParCmpAnd = 1, ParCmpOr = 2 };
+
+/// Return the parallel compare type of the instruction \p Desc.
+inline ParCmpType getParCmpType(const MCInstrDesc &Desc) {
+  return static_cast<ParCmpType>(Desc.TSFlags & 3);
+}
 
 #define GET_IA64PredForms_DECL
 #define GET_IA64PairForms_DECL

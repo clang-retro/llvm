@@ -18,6 +18,13 @@ include "IA64InstrFormats.td"
 // IA-64 specific DAG Nodes.
 //===----------------------------------------------------------------------===//
 
+// PCLR p, q - p and not q, for predicates. A parallel compare under q
+// clears p. The DAG combiner makes this node from (and p, setcc) when the
+// setcc has no parallel form: the setcc gets the inverse condition.
+def SDT_IA64PClr : SDTypeProfile<1, 2, [SDTCisVT<0, i1>, SDTCisVT<1, i1>,
+                                        SDTCisVT<2, i1>]>;
+def ia64_pclr : SDNode<"IA64ISD::PCLR", SDT_IA64PClr>;
+
 // RET_FLAG - return with a flag (glue) operand. LowerReturn emits this after
 // copying the return values into place; it selects to the RET (br.ret)
 // instruction below. SDNPVariadic is required so the instruction selector
@@ -544,6 +551,73 @@ let Constraints = "$src2 = $dst" in {
     "($qp) cmp.eq $dst, p0 = $src3, $src4">, isA;
 }
 
+// Parallel compares. An and-type compare clears its target if the relation
+// is false. An or-type compare sets its target if the relation is true. Else
+// the target keeps its value ($old). Compares of one type can write the same
+// target in one instruction group, so a chain of conditions joined by && or
+// || takes two groups: the first compare, then all the others. The relation
+// is eq or ne with a register or an 8-bit immediate, or a relation of zero
+// and a register ("cmp.gt.and p = r0, r3" is 0 > r3).
+// ($qp) cmp.eq.or p = r0, r0 sets p if qp. ($qp) cmp.ne.and p = r0, r0
+// clears p if qp. They join a predicate that is not a compare of this kind.
+let Constraints = "$old = $dst" in
+foreach Ty = ["AND", "OR"] in {
+  defvar T = !tolower(Ty);
+  let ParCmp = !if(!eq(Ty, "AND"), 1, 2) in {
+    foreach Rel = ["EQ", "NE"] in {
+      def CMP#Rel#_#Ty : AForm<0x03, 0x0b, (outs PR:$dst),
+          (ins PR:$old, GR:$src1, GR:$src2),
+          "cmp."#!tolower(Rel)#"."#T#" $dst, p0 = $src1, $src2">, isA;
+      def CMP#Rel#I_#Ty : AForm<0x03, 0x0b, (outs PR:$dst),
+          (ins PR:$old, s8imm64:$imm, GR:$src),
+          "cmp."#!tolower(Rel)#"."#T#" $dst, p0 = $imm, $src">, isA;
+    }
+    foreach Rel = ["GT", "LE", "GE", "LT"] in
+      def CMP#Rel#Z_#Ty : AForm<0x03, 0x0b, (outs PR:$dst),
+          (ins PR:$old, GR:$src),
+          "cmp."#!tolower(Rel)#"."#T#" $dst, p0 = r0, $src">, isA;
+  }
+}
+let Constraints = "$old = $dst" in {
+  let ParCmp = 1 in
+  def PCLR : AForm<0x03, 0x0b, (outs PR:$dst), (ins PR:$old, PR:$qp),
+    "($qp) cmp.ne.and $dst, p0 = r0, r0">, isA;
+  let ParCmp = 2 in
+  def PSET : AForm<0x03, 0x0b, (outs PR:$dst), (ins PR:$old, PR:$qp),
+    "($qp) cmp.eq.or $dst, p0 = r0, r0">, isA;
+}
+
+/// A compare of register a and constant C with condition CC that is the
+/// same as "0 Rel a".
+class ZeroRel<CondCode cc, int c, string rel> {
+  CondCode CC = cc;
+  int C = c;
+  string Rel = rel;
+}
+
+/// The patterns of the parallel compares of type Ty for the i1 operation Op.
+multiclass ParCmpPats<SDNode Op, string Ty> {
+  def : Pat<(Op PR:$p, (setcc GR:$a, immS8:$c, SETEQ)),
+            (!cast<Instruction>("CMPEQI_"#Ty) PR:$p, imm:$c, GR:$a)>;
+  def : Pat<(Op PR:$p, (setcc GR:$a, immS8:$c, SETNE)),
+            (!cast<Instruction>("CMPNEI_"#Ty) PR:$p, imm:$c, GR:$a)>;
+  def : Pat<(Op PR:$p, (setcc GR:$a, GR:$b, SETEQ)),
+            (!cast<Instruction>("CMPEQ_"#Ty) PR:$p, GR:$a, GR:$b)>;
+  def : Pat<(Op PR:$p, (setcc GR:$a, GR:$b, SETNE)),
+            (!cast<Instruction>("CMPNE_"#Ty) PR:$p, GR:$a, GR:$b)>;
+  // a < 0 is 0 > a, a > 0 is 0 < a, a <= 0 is 0 >= a and a >= 0 is 0 <= a.
+  // a > -1 and a < 1 are the same as a >= 0 and a <= 0.
+  foreach P = [ZeroRel<SETLT, 0, "GT">, ZeroRel<SETGT, 0, "LT">,
+               ZeroRel<SETLE, 0, "GE">, ZeroRel<SETGE, 0, "LE">,
+               ZeroRel<SETGT, -1, "LE">, ZeroRel<SETLT, 1, "GE">] in
+    def : Pat<(Op PR:$p, (setcc GR:$a, (i64 P.C), P.CC)),
+              (!cast<Instruction>("CMP"#P.Rel#"Z_"#Ty) PR:$p, GR:$a)>;
+}
+defm : ParCmpPats<and, "AND">;
+defm : ParCmpPats<or, "OR">;
+def : Pat<(or PR:$p, PR:$q), (PSET PR:$p, PR:$q)>;
+def : Pat<(ia64_pclr PR:$p, PR:$q), (PCLR PR:$p, PR:$q)>;
+
 def MOVSIMM14 : AForm<0x03, 0x0b, (outs GR:$dst), (ins s14imm:$imm),
   "mov $dst = $imm">, isA;
 def MOVSIMM22 : AForm<0x03, 0x0b, (outs GR:$dst), (ins s22imm:$imm),
@@ -589,11 +663,6 @@ def BCMPEQ : AForm<0x03, 0x0b, (outs PR:$dst1, PR:$dst2), (ins GR:$src1, GR:$src
   "cmp.eq $dst1, dst2 = $src1, $src2">, isA;
 
 // Binary logical operations (implemented using conditional assignment).
-def : Pat<(i1 (or  PR:$src1, PR:$src2)),
-  // $dst <- 0
-  // if ($src1) $dst <- 1
-  // if ($src2) $dst <- 1
-  (TPCMPEQ (TPCMPEQ (CMPNE r0, r0), r0, r0, $src1), r0, r0, $src2)>;
 def : Pat<(i1 (and PR:$src1, PR:$src2)),
   // $dst <- $src1
   // $aux <- 1
@@ -1197,6 +1266,7 @@ multiclass PredForm<string Name, int Kind> {
     let Uses = B.Uses;
     let Defs = B.Defs;
     let isCodeGenOnly = 1;
+    let ParCmp = !cast<InstIA64>(Name).ParCmp;
   }
   def : IA64PredForm<B, !cast<Instruction>(NAME # "_P"),
                      !if(HasOld, NumDefs, 0)>;
@@ -1212,6 +1282,10 @@ foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
              "CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
              "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
              "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
+             "CMPEQ_AND", "CMPNE_AND", "CMPEQI_AND", "CMPNEI_AND",
+             "CMPGTZ_AND", "CMPLEZ_AND", "CMPGEZ_AND", "CMPLTZ_AND",
+             "CMPEQ_OR", "CMPNE_OR", "CMPEQI_OR", "CMPNEI_OR",
+             "CMPGTZ_OR", "CMPLEZ_OR", "CMPGEZ_OR", "CMPLTZ_OR",
              "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
              "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
              "FCMPUNORD",

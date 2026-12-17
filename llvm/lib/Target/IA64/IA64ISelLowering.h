@@ -136,6 +136,16 @@ public:
   void AdjustInstrPostInstrSelection(MachineInstr &MI,
                                      SDNode *Node) const override;
 
+  /// Keep select (or c0, c1), x, y: parallel compares join the conditions in
+  /// two instruction groups, and one select follows.
+  bool shouldNormalizeToSelectSequence(LLVMContext &, EVT, EVT) const override {
+    return false;
+  }
+
+  /// Change (and p, setcc) into (PCLR p, inverse setcc) when the setcc has no
+  /// parallel compare.
+  SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
+
   /// Inline-asm support. We recognise the GCC IA-64 register constraints 'r'
   /// (general register) and 'f' (floating-point register); everything else
   /// falls back to the generic handling.
