@@ -4,6 +4,11 @@
 // RUN: %clang --target=sh-unknown-elf -m1 -### -c %s 2>&1 | FileCheck %s --check-prefix=M1
 // RUN: %clang --target=sh-unknown-elf -m2 -### -c %s 2>&1 | FileCheck %s --check-prefix=M2
 // RUN: %clang --target=sh-unknown-elf -m2e -### -c %s 2>&1 | FileCheck %s --check-prefix=M2E
+// RUN: %clang --target=sh-unknown-elf -m2a -### -c %s 2>&1 | FileCheck %s --check-prefix=M2A
+// RUN: %clang --target=sh-unknown-elf -m2a-nofpu -### -c %s 2>&1 | FileCheck %s --check-prefix=M2ANOFPU
+// RUN: %clang --target=sh-unknown-elf -m2a-single -### -c %s 2>&1 | FileCheck %s --check-prefix=M2ASINGLE
+// RUN: %clang --target=sh-unknown-elf -m2a-single-only -### -c %s 2>&1 | FileCheck %s --check-prefix=M2ASONLY
+// RUN: %clang --target=sh2aeb-unknown-elf -### -c %s 2>&1 | FileCheck %s --check-prefix=M2A
 // RUN: %clang --target=sh-unknown-elf -m3 -### -c %s 2>&1 | FileCheck %s --check-prefix=M3
 // RUN: %clang --target=sh-unknown-elf -m3e -### -c %s 2>&1 | FileCheck %s --check-prefix=M3E
 // RUN: %clang --target=sh-unknown-elf -m4 -### -c %s 2>&1 | FileCheck %s --check-prefix=M4
@@ -21,6 +26,11 @@
 // M1: "-target-cpu" "sh1"
 // M2: "-target-cpu" "sh2"
 // M2E: "-target-cpu" "sh2e"
+// M2A: "-target-cpu" "sh2a"
+// M2A-NOT: "-target-feature"
+// M2ANOFPU: "-target-cpu" "sh2a-nofpu"
+// M2ASINGLE: "-target-cpu" "sh2a" "-target-feature" "+fpu-single"
+// M2ASONLY: "-target-cpu" "sh2a" "-target-feature" "+fpu-single-only"
 // M3: "-target-cpu" "sh3"
 // M3E: "-target-cpu" "sh3e"
 // M4: "-target-cpu" "sh4"

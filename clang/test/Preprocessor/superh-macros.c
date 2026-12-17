@@ -12,14 +12,24 @@
 // RUN: %clang --target=sh-unknown-elf -m4-single-only -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4SONLY,SONLY
 // RUN: %clang --target=sh-unknown-elf -m4a -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4A,DOUBLE
 // RUN: %clang --target=sh4eb-unknown-elf -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH4,DOUBLE
+// RUN: %clang --target=sheb-unknown-elf -m2a -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH2A,DOUBLE
+// RUN: %clang --target=sheb-unknown-elf -m2a-single -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH2ASINGLE,DOUBLE
+// RUN: %clang --target=sheb-unknown-elf -m2a-single-only -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH2ASONLY,SONLY
+// RUN: %clang --target=sheb-unknown-elf -m2a-nofpu -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH2ANOFPU,NOFPU
 
 // Without an FPU there is no FPU macro. With a single-precision FPU there
 // is no double-precision macro.
 // RUN: %clang --target=sh-unknown-elf -m3 -dM -E -x c /dev/null | not grep __SH_FPU_ANY__
 // RUN: %clang --target=sh-unknown-elf -m4-nofpu -dM -E -x c /dev/null | not grep __SH_FPU_ANY__
 // RUN: %clang --target=sh-unknown-elf -m4-single-only -dM -E -x c /dev/null | not grep __SH_FPU_DOUBLE__
+// RUN: %clang --target=sheb-unknown-elf -m2a-nofpu -dM -E -x c /dev/null | not grep __SH_FPU_ANY__
+// RUN: %clang --target=sheb-unknown-elf -m2a-single-only -dM -E -x c /dev/null | not grep __SH_FPU_DOUBLE__
+// The SH-2A is not an SH-2 for the macros, as in GCC.
+// RUN: %clang --target=sheb-unknown-elf -m2a -dM -E -x c /dev/null | not grep -E "__SH2__|__SH2E__"
+// RUN: %clang --target=sh4-unknown-linux-gnu -dM -E -x c /dev/null | FileCheck %s --check-prefix=LINUX
 
 // ALL-DAG: #define __sh__ 1
+// ALL-DAG: #define __USER_LABEL_PREFIX__ _
 // ALL-DAG: #define __SIZEOF_POINTER__ 4
 // ALL-DAG: #define __SIZEOF_LONG__ 4
 // ALL-DAG: #define __SIZEOF_LONG_DOUBLE__ 8
@@ -35,6 +45,14 @@
 // SH1-DAG: #define __sh1__ 1
 // SH2-DAG: #define __SH2__ 1
 // SH2E-DAG: #define __SH2E__ 1
+// SH2A-DAG: #define __SH2A__ 1
+// SH2A-DAG: #define __SH2A_DOUBLE__ 1
+// SH2ASINGLE-DAG: #define __SH2A__ 1
+// SH2ASINGLE-DAG: #define __SH2A_SINGLE__ 1
+// SH2ASONLY-DAG: #define __SH2A__ 1
+// SH2ASONLY-DAG: #define __SH2A_SINGLE_ONLY__ 1
+// SH2ANOFPU-DAG: #define __SH2A__ 1
+// SH2ANOFPU-DAG: #define __SH2A_NOFPU__ 1
 // SH3-DAG: #define __SH3__ 1
 // SH3-DAG: #define __sh3__ 1
 // SH3E-DAG: #define __SH3E__ 1
@@ -52,3 +70,6 @@
 // DOUBLE-DAG: #define __SH_FPU_ANY__ 1
 // DOUBLE-DAG: #define __SH_FPU_DOUBLE__ 1
 // DOUBLE-DAG: #define __SIZEOF_DOUBLE__ 8
+
+// Linux does not put "_" before the C names.
+// LINUX: #define __USER_LABEL_PREFIX__ {{$}}
