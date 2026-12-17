@@ -872,6 +872,12 @@ getRelocationResolver(const ObjectFile &Obj) {
       return {supportsCOFFARM64, resolveCOFFARM64};
     case Triple::mipsel:
       return {supportsCOFFMIPS, resolveCOFFMIPS};
+    case Triple::ppcle:
+      // The PowerPC SECREL and ADDR32 relocations have the numbers of the
+      // MIPS SECREL and REFWORD relocations, and the same meaning.
+      static_assert(COFF::IMAGE_REL_PPC_SECREL == COFF::IMAGE_REL_MIPS_SECREL &&
+                    COFF::IMAGE_REL_PPC_ADDR32 == COFF::IMAGE_REL_MIPS_REFWORD);
+      return {supportsCOFFMIPS, resolveCOFFMIPS};
     default:
       return {nullptr, nullptr};
     }
