@@ -213,7 +213,8 @@ public:
 #include "PPCGenSubtargetInfo.inc"
 
   Align getPlatformStackAlignment() const {
-    return Align(16);
+    // Windows NT keeps the stack aligned to 8 bytes only.
+    return isWinNTABI() ? Align(8) : Align(16);
   }
 
   unsigned  getRedZoneSize() const {
@@ -224,6 +225,11 @@ public:
     // Darwin PPC32: 224 bytes = 18*8 (FPRs) + 19*4 (GPRs) + 4 (CR).
     if (isDarwinABI())
       return 224;
+
+    // Windows NT: 232 bytes (STK_SLACK_SPACE of the NT kernel) = 18*8 (FPRs)
+    // + 18*4 (GPRs) + CR, FPSCR and LR, rounded up to 8.
+    if (isWinNTABI())
+      return 232;
 
     // AIX PPC32: 220 bytes = 18*8 (FPRs) + 19*4 (GPRs);
     // PPC32 SVR4ABI has no redzone.
@@ -240,7 +246,20 @@ public:
   bool isTargetMachO() const { return getTargetTriple().isOSBinFormatMachO(); }
   bool isTargetLinux() const { return getTargetTriple().isOSLinux(); }
 
-  bool isAIXABI() const { return getTargetTriple().isPPCAIXABI(); }
+  bool isTargetCOFF() const { return getTargetTriple().isOSBinFormatCOFF(); }
+  bool isTargetXCOFF() const { return getTargetTriple().isOSBinFormatXCOFF(); }
+
+  /// Windows NT on PowerPC. Its ABI is a variant of the 32-bit AIX ABI, so
+  /// isAIXABI() is also true for it. The differences: little-endian COFF
+  /// objects, two-word function descriptors, the return address and the
+  /// condition register in the callee's own frame, the TOC save slot at
+  /// 4(r1), r13 reserved for the thread environment block, and 8-byte
+  /// alignment for 8-byte arguments.
+  bool isWinNTABI() const { return getTargetTriple().isPPCWindowsNTABI(); }
+
+  bool isAIXABI() const {
+    return getTargetTriple().isPPCAIXABI() || isWinNTABI();
+  }
   /// The 32-bit PowerPC Mac OS X ABI. Like AIX it has a 24-byte linkage area
   /// and a parameter save area, but there is no TOC and no descriptors.
   bool isDarwinABI() const {

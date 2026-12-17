@@ -135,6 +135,25 @@
 // CHECK-MIPSEL-WIN: #define _WIN32 1
 // CHECK-MIPSEL-WIN-NOT: #define _MIPS_ 1
 
+// RUN: %clang_cc1 -triple powerpcle-windows-msvc %s -E -dM -o - \
+// RUN:   | FileCheck -match-full-lines %s --check-prefix=CHECK-PPC-WIN
+
+// CHECK-PPC-WIN: #define _M_PPC 601
+// CHECK-PPC-WIN-NOT: #define _PPC_ 1
+// CHECK-PPC-WIN: #define _WIN32 1
+// CHECK-PPC-WIN: #define __LITTLE_ENDIAN__ 1
+// CHECK-PPC-WIN: #define __SIZEOF_LONG_DOUBLE__ 8
+// CHECK-PPC-WIN: #define __SIZE_TYPE__ unsigned int
+// CHECK-PPC-WIN: #define __WCHAR_TYPE__ unsigned short
+
+// RUN: %clang_cc1 -triple powerpcle-w64-windows-gnu %s -E -dM -o - \
+// RUN:   | FileCheck -match-full-lines %s --check-prefix=CHECK-PPC-MINGW
+
+// CHECK-PPC-MINGW-NOT: #define _M_PPC 601
+// CHECK-PPC-MINGW: #define _PPC_ 1
+// CHECK-PPC-MINGW: #define _WIN32 1
+// CHECK-PPC-MINGW: #define __MINGW32__ 1
+
 // RUN: %clang_cc1 -triple i686-windows-gnu %s -E -dM -o - \
 // RUN:   | FileCheck -match-full-lines %s --check-prefix=CHECK-X86-MINGW
 

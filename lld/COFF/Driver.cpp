@@ -2732,6 +2732,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
 
   ctx.forEachSymtab([&](SymbolTable &symtab) {
     symtab.addSynthetic(symtab.mangle("__ImageBase"), nullptr);
+    if (symtab.machine == IMAGE_FILE_MACHINE_POWERPC) {
+      // Windows NT on PowerPC: the Writer sets ".TOC." when it knows where
+      // the ".toc" sections are. The TOC goes into ".rdata".
+      ctx.ppcTOC = symtab.addSynthetic(".TOC.", nullptr);
+      config->merge.insert({".toc", ".rdata"});
+    }
     if (symtab.machine == I386) {
       symtab.addAbsolute("___safe_se_handler_table", 0);
       symtab.addAbsolute("___safe_se_handler_count", 0);

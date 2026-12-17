@@ -592,6 +592,82 @@ public:
   }
 };
 
+/// Windows NT 3.51 and 4.0 on little-endian PowerPC. The calling convention
+/// is the AIX TOC ABI (TOC in r2 and function descriptors), but types have
+/// natural alignment as on other Windows targets, and long double is the
+/// same as double.
+class LLVM_LIBRARY_VISIBILITY WindowsPPC32TargetInfo
+    : public WindowsTargetInfo<PPC32TargetInfo> {
+public:
+  WindowsPPC32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : WindowsTargetInfo<PPC32TargetInfo>(Triple, Opts) {
+    SizeType = UnsignedInt;
+    PtrDiffType = SignedInt;
+    IntPtrType = SignedInt;
+    LongDoubleWidth = LongDoubleAlign = 64;
+    LongDoubleFormat = &llvm::APFloat::IEEEdouble();
+    HasIbm128 = false;
+    SuitableAlign = 64;
+  }
+
+  /// Return the va_list kind: a pointer into the parameter area.
+  BuiltinVaListKind getBuiltinVaListKind() const override {
+    return TargetInfo::CharPtrBuiltinVaList;
+  }
+
+  /// Accept the x86 calling convention keywords of Windows headers and
+  /// ignore them, because PowerPC has one calling convention.
+  CallingConvCheckResult checkCallingConvention(CallingConv CC) const override {
+    switch (CC) {
+    case CC_X86StdCall:
+    case CC_X86ThisCall:
+    case CC_X86FastCall:
+    case CC_X86VectorCall:
+      return CCCR_Ignore;
+    case CC_C:
+      return CCCR_OK;
+    default:
+      return CCCR_Warning;
+    }
+  }
+};
+
+/// Windows NT on PowerPC with the Microsoft C++ ABI (the -msvc environment).
+class LLVM_LIBRARY_VISIBILITY MicrosoftPPC32TargetInfo
+    : public WindowsPPC32TargetInfo {
+public:
+  MicrosoftPPC32TargetInfo(const llvm::Triple &Triple,
+                           const TargetOptions &Opts)
+      : WindowsPPC32TargetInfo(Triple, Opts) {
+    TheCXXABI.set(TargetCXXABI::Microsoft);
+  }
+
+  /// Add the macro of the Microsoft compiler for PowerPC.
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override {
+    WindowsPPC32TargetInfo::getTargetDefines(Opts, Builder);
+    Builder.defineMacro("_M_PPC", "601");
+  }
+};
+
+/// Windows NT on PowerPC with the Itanium C++ ABI (the -gnu environment, for
+/// MinGW-w64 headers and libraries).
+class LLVM_LIBRARY_VISIBILITY MinGWPPC32TargetInfo
+    : public WindowsPPC32TargetInfo {
+public:
+  MinGWPPC32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : WindowsPPC32TargetInfo(Triple, Opts) {
+    TheCXXABI.set(TargetCXXABI::GenericItanium);
+  }
+
+  /// Add the macro that the Windows headers use for PowerPC.
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override {
+    WindowsPPC32TargetInfo::getTargetDefines(Opts, Builder);
+    Builder.defineMacro("_PPC_");
+  }
+};
+
 class LLVM_LIBRARY_VISIBILITY AIXPPC64TargetInfo :
   public AIXTargetInfo<PPC64TargetInfo> {
 public:

@@ -111,6 +111,18 @@ constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> XCOFFAtSpecifierDefs[] = {
 };
 constexpr auto xcoffAtSpecifiers = BUILD_ENUM_STRINGS(XCOFFAtSpecifierDefs);
 
+// The specifiers for COFF objects (Windows NT on PowerPC).
+constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> COFFAtSpecifierDefs[] = {
+    // clang-format off
+    {{"ha"}, PPC::S_HA},
+    {{"h"}, PPC::S_HI},
+    {{"imgrel"}, MCSymbolRefExpr::VK_COFF_IMGREL32},
+    {{"l"}, PPC::S_LO},
+    {{"toc"}, PPC::S_TOC},
+    // clang-format on
+};
+constexpr auto coffAtSpecifiers = BUILD_ENUM_STRINGS(COFFAtSpecifierDefs);
+
 static std::optional<int64_t> evaluateAsInt64(uint16_t specifier,
                                               int64_t Value) {
   switch (specifier) {
@@ -261,6 +273,33 @@ PPCMCAsmInfoDarwin::PPCMCAsmInfoDarwin(bool is64Bit, const Triple &T,
   SpecifierExprEvaluateFn = evaluateAsRelocatable;
 }
 
+
+/// Set the properties of the assembler syntax for Windows NT on PowerPC. The
+/// syntax is the GNU syntax of the ELF targets, in COFF sections.
+PPCCOFFMCAsmInfo::PPCCOFFMCAsmInfo(const Triple &T,
+                                   const MCTargetOptions &Options)
+    : MCAsmInfoGNUCOFF(Options) {
+  IsLittleEndian = true;
+  CodePointerSize = CalleeSaveStackSlotSize = 4;
+  CommentString = "#";
+  InternalSymbolPrefix = ".L";
+  AllowAtInName = true;
+  DollarIsPC = true;
+  MinInstAlignment = 4;
+  ZeroDirective = "\t.space\t";
+  AssemblerDialect = 1; // New-style mnemonics.
+  SupportsDebugInformation = true;
+  WinEHEncodingType = WinEH::EncodingType::Itanium;
+
+  initializeAtSpecifiers(coffAtSpecifiers);
+
+  SpecifierExprPrintFn = [](const MCAsmInfo &MAI, raw_ostream &OS,
+                            const MCSpecifierExpr &Expr) {
+    MAI.printExpr(OS, *Expr.getSubExpr());
+    OS << '@' << MAI.getSpecifierName(Expr.getSpecifier());
+  };
+  SpecifierExprEvaluateFn = evaluateAsRelocatable;
+}
 
 PPCXCOFFMCAsmInfo::PPCXCOFFMCAsmInfo(bool Is64Bit, const Triple &T,
                                      const MCTargetOptions &Options)

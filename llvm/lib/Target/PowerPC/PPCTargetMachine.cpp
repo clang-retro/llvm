@@ -85,6 +85,7 @@ LLVMInitializePowerPCTarget() {
   initializePPCLinuxAsmPrinterPass(PR);
   initializePPCAIXAsmPrinterPass(PR);
   initializePPCDarwinAsmPrinterPass(PR);
+  initializePPCWinNTAsmPrinterPass(PR);
 }
 
 static std::string computeFSAdditions(StringRef FS, CodeGenOptLevel OL,
@@ -130,6 +131,9 @@ static std::unique_ptr<TargetLoweringObjectFile> createTLOF(const Triple &TT) {
   if (TT.isPPCAIXABI())
     return std::make_unique<TargetLoweringObjectFileXCOFF>();
 
+  if (TT.isPPCWindowsNTABI())
+    return std::make_unique<PPCWinNTTargetObjectFile>();
+
   return std::make_unique<PPC64LinuxTargetObjectFile>();
 }
 
@@ -161,6 +165,12 @@ static Reloc::Model getEffectiveRelocModel(const Triple &TT,
 
   if (TT.isOSBinFormatMachO() && !TT.isPPCAIXABI() && TT.isArch64Bit())
     report_fatal_error("64-bit PowerPC Mac OS X is not supported", false);
+
+  // Windows NT reaches all addresses through the TOC, as AIX does, and the
+  // loader applies base relocations. Use PIC whatever model is asked for, so
+  // that the AIX code paths apply.
+  if (TT.isPPCWindowsNTABI())
+    return Reloc::PIC_;
 
   if (RM)
     return *RM;
@@ -197,7 +207,7 @@ getEffectivePPCCodeModel(const Triple &TT, std::optional<CodeModel::Model> CM,
     return CodeModel::Small;
   }
 
-  if (TT.isOSBinFormatMachO())
+  if (TT.isOSBinFormatMachO() || TT.isOSBinFormatCOFF())
     return CodeModel::Small;
 
   assert(TT.isOSBinFormatELF() && "All remaining PPC OSes are ELF based.");

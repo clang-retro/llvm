@@ -332,6 +332,18 @@ public:
   }
 };
 
+/// The assembler back end for COFF objects (Windows NT on PowerPC).
+class WinCOFFPPCAsmBackend : public PPCAsmBackend {
+public:
+  WinCOFFPPCAsmBackend(const Target &T, const Triple &TT)
+      : PPCAsmBackend(T, TT) {}
+
+  std::unique_ptr<MCObjectTargetWriter>
+  createObjectTargetWriter() const override {
+    return createPPCWinCOFFObjectWriter();
+  }
+};
+
 } // end anonymous namespace
 
 MCAsmBackend *llvm::createPPCAsmBackend(const Target &T,
@@ -344,6 +356,9 @@ MCAsmBackend *llvm::createPPCAsmBackend(const Target &T,
 
   if (TT.isOSBinFormatXCOFF())
     return new XCOFFPPCAsmBackend(T, TT);
+
+  if (TT.isOSBinFormatCOFF())
+    return new WinCOFFPPCAsmBackend(T, TT);
 
   return new ELFPPCAsmBackend(T, TT);
 }

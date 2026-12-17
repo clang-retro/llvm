@@ -444,6 +444,101 @@ void SectionChunk::applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os,
   }
 }
 
+/// Return the RVA of the TOC base (".TOC.") of a Windows NT PowerPC image.
+static uint64_t getPPCTOCBase(const COFFLinkerContext &ctx) {
+  if (auto *d = dyn_cast_or_null<Defined>(ctx.ppcTOC))
+    return d->getRVA();
+  return 0;
+}
+
+/// Put a 26-bit (REL24) or 16-bit (REL14) PowerPC branch displacement into
+/// the instruction at off. The two low bits of the instruction stay the same.
+static void applyPPCBranch(uint8_t *off, int64_t v, unsigned bits,
+                           const SectionChunk *c) {
+  if (v & 3)
+    error("misaligned branch target in " + toString(c->file));
+  if (!isIntN(bits, v))
+    error("branch target out of range in " + toString(c->file));
+  uint32_t mask = ((1u << bits) - 1) & ~3u;
+  write32le(off, (read32le(off) & ~mask) | (uint32_t(v) & mask));
+}
+
+/// The instruction "nop" (ori r0,r0,0), after a call that can go to a
+/// function with a different TOC.
+static constexpr uint32_t ppcNop = 0x60000000;
+/// The instruction "lwz r2,4(r1)", that restores the TOC of the caller.
+static constexpr uint32_t ppcRestoreTOC = 0x80410004;
+
+/// Apply a Windows NT PowerPC relocation. The high byte of the type holds
+/// flags (TOCDEFN, for example); the low byte is the relocation type.
+void SectionChunk::applyRelPPC(uint8_t *off, uint16_t type, OutputSection *os,
+                               uint64_t s, uint64_t p,
+                               uint64_t imageBase) const {
+  const COFFLinkerContext &ctx = file->symtab.ctx;
+  switch (type & IMAGE_REL_PPC_TYPEMASK) {
+  case IMAGE_REL_PPC_ABSOLUTE:
+    break;
+  case IMAGE_REL_PPC_ADDR32:
+    add32(off, s + imageBase);
+    break;
+  case IMAGE_REL_PPC_ADDR32NB:
+    add32(off, s);
+    break;
+  case IMAGE_REL_PPC_ADDR16:
+  case IMAGE_REL_PPC_REFLO:
+    add16(off, s + imageBase);
+    break;
+  case IMAGE_REL_PPC_ADDR24:
+    applyPPCBranch(off, s + imageBase, 26, this);
+    break;
+  case IMAGE_REL_PPC_ADDR14:
+    applyPPCBranch(off, s + imageBase, 16, this);
+    break;
+  case IMAGE_REL_PPC_REL24:
+    applyPPCBranch(off, s - p, 26, this);
+    break;
+  case IMAGE_REL_PPC_REL14:
+    applyPPCBranch(off, s - p, 16, this);
+    break;
+  case IMAGE_REL_PPC_TOCREL16:
+  case IMAGE_REL_PPC_TOCREL14: {
+    // Without TOCDEFN, the linker must make a TOC slot for the symbol. The
+    // compiler always makes its own TOC slots, so this is not supported.
+    if (!(type & IMAGE_REL_PPC_TOCDEFN)) {
+      error("TOC relocation without TOCDEFN in " + toString(file) +
+            " is not supported");
+      break;
+    }
+    int64_t v = int64_t(s) - int64_t(getPPCTOCBase(ctx)) +
+                int16_t(read16le(off));
+    if (!isInt<16>(v))
+      error("TOC entry out of range of .TOC. in " + toString(file) +
+            ": the TOC is larger than 64 KB");
+    if ((type & IMAGE_REL_PPC_TYPEMASK) == IMAGE_REL_PPC_TOCREL14) {
+      if (v & 3)
+        error("misaligned TOC entry in " + toString(file));
+      write16le(off, (read16le(off) & 3) | (uint16_t(v) & ~3));
+    } else {
+      write16le(off, uint16_t(v));
+    }
+    break;
+  }
+  case IMAGE_REL_PPC_IFGLUE:
+  case IMAGE_REL_PPC_IMGLUE:
+    // The TOC restore after calls through import glue is done for REL24.
+    break;
+  case IMAGE_REL_PPC_SECTION:
+    applySecIdx(off, os, ctx.outputSections.size());
+    break;
+  case IMAGE_REL_PPC_SECREL:
+    applySecRel(this, off, os, s);
+    break;
+  default:
+    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
+          toString(file));
+  }
+}
+
 static void maybeReportRelocationToDiscarded(const SectionChunk *fromChunk,
                                              Defined *sym,
                                              const coff_relocation &rel,
@@ -551,6 +646,15 @@ void SectionChunk::applyRelocation(uint8_t *off,
       break;
     }
     applyRelMIPS(off, rel.Type, os, s, p, imageBase);
+    break;
+  case Triple::ppcle:
+    applyRelPPC(off, rel.Type, os, s, p, imageBase);
+    // A call to import glue changes r2. If the instruction after the call is
+    // a nop, change it to restore the TOC of the caller.
+    if ((rel.Type & IMAGE_REL_PPC_TYPEMASK) == IMAGE_REL_PPC_REL24 &&
+        isa<DefinedImportThunk>(sym) &&
+        rel.VirtualAddress + 8 <= getSize() && read32le(off + 4) == ppcNop)
+      write32le(off + 4, ppcRestoreTOC);
     break;
   default:
     llvm_unreachable("unknown machine type");
@@ -674,6 +778,10 @@ static uint8_t getBaserelType(const coff_relocation &rel,
       return IMAGE_REL_BASED_MIPS_JMPADDR;
     // The loader moves an image in steps of 64 KiB, so the low 16 bits of
     // the delta are always zero. REFLO needs no base relocation.
+    return IMAGE_REL_BASED_ABSOLUTE;
+  case Triple::ppcle:
+    if ((rel.Type & IMAGE_REL_PPC_TYPEMASK) == IMAGE_REL_PPC_ADDR32)
+      return IMAGE_REL_BASED_HIGHLOW;
     return IMAGE_REL_BASED_ABSOLUTE;
   default:
     llvm_unreachable("unknown machine type");
@@ -1022,6 +1130,55 @@ void ImportThunkChunkARM64::getFixups(
   out.push_back({IMAGE_REL_ARM64_PAGEOFFSET_12L, 0, getRVA() + 4, targetRVA});
 }
 
+/// The TOC entry holds an address, so the loader must relocate it.
+void ImportTOCEntryChunkPPC::getBaserels(std::vector<Baserel> *res) {
+  res->emplace_back(getRVA(), IMAGE_REL_BASED_HIGHLOW);
+}
+
+/// Write the address of the IAT slot.
+void ImportTOCEntryChunkPPC::writeTo(uint8_t *buf) const {
+  write32le(buf, impSymbol->getRVA() + ctx.config.imageBase);
+}
+
+/// Make the glue and its TOC entry.
+ImportThunkChunkPPC::ImportThunkChunkPPC(COFFLinkerContext &ctx, Defined *s)
+    : ImportThunkChunk(ctx, s), tocEntry(make<ImportTOCEntryChunkPPC>(ctx, s)) {
+  setAlignment(4);
+}
+
+/// Write the import glue. The TOC entry offset fills the first instruction.
+void ImportThunkChunkPPC::writeTo(uint8_t *buf) const {
+  int64_t tocOff = int64_t(tocEntry->getRVA()) - int64_t(getPPCTOCBase(ctx));
+  if (!isInt<16>(tocOff))
+    error("import TOC entry out of range of .TOC.: the TOC is larger than "
+          "64 KB");
+  static const uint32_t glue[] = {
+      0x81620000, // lwz   r11, entry(r2)   ; address of the IAT slot
+      0x816b0000, // lwz   r11, 0(r11)      ; function descriptor
+      0x818b0000, // lwz   r12, 0(r11)      ; entry point
+      0x90410004, // stw   r2, 4(r1)        ; save the TOC of the caller
+      0x7d8903a6, // mtctr r12
+      0x804b0004, // lwz   r2, 4(r11)       ; TOC of the DLL
+      0x4e800420, // bctr
+  };
+  for (size_t i = 0; i < std::size(glue); ++i)
+    write32le(buf + i * 4, glue[i]);
+  write32le(buf, glue[0] | (uint32_t(tocOff) & 0xffff));
+}
+
+/// Both words of the descriptor are addresses, so the loader must relocate
+/// them.
+void ImportDescriptorChunkPPC::getBaserels(std::vector<Baserel> *res) {
+  res->emplace_back(getRVA(), IMAGE_REL_BASED_HIGHLOW);
+  res->emplace_back(getRVA() + 4, IMAGE_REL_BASED_HIGHLOW);
+}
+
+/// Write the function descriptor: the import glue and the TOC base.
+void ImportDescriptorChunkPPC::writeTo(uint8_t *buf) const {
+  write32le(buf, glue->getRVA() + ctx.config.imageBase);
+  write32le(buf + 4, getPPCTOCBase(ctx) + ctx.config.imageBase);
+}
+
 // A Thumb2, PIC, non-interworking range extension thunk.
 const uint8_t armThunk[] = {
     0x40, 0xf2, 0x00, 0x0c, // P:  movw ip,:lower16:S - (P + (L1-P) + 4)
@@ -1118,6 +1275,9 @@ uint16_t getAddr32NBRelocType(MachineTypes machine) {
     return IMAGE_REL_ARM64_ADDR32NB;
   case ARMNT:
     return IMAGE_REL_ARM_ADDR32NB;
+  case IMAGE_FILE_MACHINE_POWERPC:
+  case IMAGE_FILE_MACHINE_POWERPCFP:
+    return IMAGE_REL_PPC_ADDR32NB;
   case R4000:
     return IMAGE_REL_MIPS_REFWORDNB;
   default:
