@@ -15,7 +15,9 @@
 #ifndef LLVM_LIB_TARGET_IA64_IA64ROTATINGEXPANDER_H
 #define LLVM_LIB_TARGET_IA64_IA64ROTATINGEXPANDER_H
 
+#include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SetVector.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/Register.h"
 
@@ -23,6 +25,7 @@ namespace llvm {
 
 class IA64InstrInfo;
 class LiveIntervals;
+class MachineFunction;
 class MachineBasicBlock;
 class MachineDominatorTree;
 class MachineInstr;
@@ -65,6 +68,14 @@ private:
   DenseMap<Register, Value> Values;
   MachineBasicBlock *Preheader = nullptr;
   MachineBasicBlock *Exit = nullptr;
+  // True for a while loop (br.wtop): see expandWhile.
+  bool IsWhile;
+  // For a while loop: the compare that gives the loop condition.
+  MachineInstr *ExitCmp = nullptr;
+  // The blocks that the PHIs of the loop name: the block before the loop
+  // and the block with the loop branch.
+  MachineBasicBlock *EntryBB = nullptr;
+  MachineBasicBlock *LatchBB = nullptr;
   // The new PHIs: the value of a general register in the last iteration.
   DenseMap<Register, Register> PrevValue;
 
@@ -72,15 +83,33 @@ private:
   Register prevValue(Register Reg, SmallVectorImpl<MachineInstr *> &New);
   Register mapUse(Register Reg, int UseStage,
                   SmallVectorImpl<MachineInstr *> &New);
+  Register makePhi(Register Init, Register Next);
+  Register olderValue(Register Reg, int Back,
+                      SmallVectorImpl<MachineInstr *> &New);
+  /// Return true if the stage \p Stage of a while loop is speculative: it
+  /// runs before the loop condition of its iteration.
+  bool isSpeculative(int Stage) const {
+    return IsWhile && Stage < NumStages - 1;
+  }
+  bool analyzeWhileInstr(MachineInstr &MI, const Slot &S);
+  SmallVector<MachineInstr *, 32>
+  rewriteBody(SmallVectorImpl<MachineInstr *> &New);
+  void finishLiveIntervals(LiveIntervals &LIS,
+                           ArrayRef<MachineBasicBlock *> Blocks,
+                           ArrayRef<MachineInstr *> New,
+                           SetVector<Register> &Regs);
+  void expandWhile(LiveIntervals &LIS, MachineDominatorTree *MDT);
 
 public:
   /// Make an expander for the single-block loop \p Loop that ends with the
   /// br.cloop \p EndLoop. \p Slots gives the place of each instruction of
   /// the loop body in a schedule with \p NumStages stages and the initiation
-  /// interval \p II.
+  /// interval \p II. If \p IsWhile, the loop is a while loop that ends with
+  /// a br.cond on a compare in the loop (\p EndLoop).
   IA64RotatingExpander(MachineBasicBlock &Loop, MachineInstr &EndLoop,
                        const IA64InstrInfo &TII, int II, int NumStages,
-                       DenseMap<MachineInstr *, Slot> Slots);
+                       DenseMap<MachineInstr *, Slot> Slots,
+                       bool IsWhile = false);
 
   /// Return true if the loop can become a kernel-only loop with rotating
   /// registers.
