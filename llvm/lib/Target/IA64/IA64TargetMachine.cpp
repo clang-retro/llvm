@@ -168,6 +168,7 @@ public:
   }
 
   void addIRPasses() override;
+  bool addILPOpts() override;
   bool addInstSelector() override;
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
@@ -206,6 +207,20 @@ void IA64PassConfig::addIRPasses() {
   // reduction has run, so it sees the plain loops.
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createHardwareLoopsLegacyPass());
+}
+
+static cl::opt<bool>
+    EnableIA64IfConversion("ia64-ifcvt", cl::Hidden, cl::init(true),
+                           cl::desc("Predicate small if-then and if-then-else "
+                                    "blocks in place of the branches"));
+
+bool IA64PassConfig::addILPOpts() {
+  // Predicate the small blocks of an if (IA64InstrInfo::PredicateInstruction
+  // and isProfitableToIfCvt). A loop body that becomes one block can then
+  // be software pipelined.
+  if (EnableIA64IfConversion)
+    addPass(&EarlyIfPredicatorID);
+  return true;
 }
 
 bool IA64PassConfig::addInstSelector() {

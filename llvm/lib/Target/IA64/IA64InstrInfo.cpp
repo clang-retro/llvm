@@ -416,6 +416,288 @@ bool IA64InstrInfo::reverseBranchCondition(
   return false;
 }
 
+//===----------------------------------------------------------------------===//
+// Predication (if-conversion)
+//===----------------------------------------------------------------------===//
+
+bool IA64InstrInfo::isPredicated(const MachineInstr &MI) const {
+  return IA64::getPredFormByPred(MI.getOpcode()) != nullptr;
+}
+
+/// Return the predicated mov for a copy between two virtual registers of
+/// the same kind (general or FP), or 0.
+static unsigned predicatedCopyOpcode(const MachineInstr &MI) {
+  if (!MI.isCopy() || MI.getOperand(0).getSubReg() ||
+      MI.getOperand(1).getSubReg())
+    return 0;
+  Register Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
+  if (!Dst.isVirtual() || !Src.isVirtual())
+    return 0;
+  const MachineRegisterInfo &MRI = MI.getMF()->getRegInfo();
+  const TargetRegisterClass *DRC = MRI.getRegClass(Dst);
+  const TargetRegisterClass *SRC = MRI.getRegClass(Src);
+  if (IA64::GRRegClass.hasSubClassEq(DRC) &&
+      IA64::GRRegClass.hasSubClassEq(SRC))
+    return IA64::MOV_P;
+  if (IA64::FPRegClass.hasSubClassEq(DRC) &&
+      IA64::FPRegClass.hasSubClassEq(SRC))
+    return IA64::FMOV_P;
+  return 0;
+}
+
+bool IA64InstrInfo::isPredicable(const MachineInstr &MI) const {
+  if (predicatedCopyOpcode(MI))
+    return true;
+  if (!IA64::getPredFormByBase(MI.getOpcode()))
+    return false;
+  for (const MachineOperand &MO : MI.operands())
+    if (MO.isReg() && MO.isDef() && !MO.getReg().isVirtual())
+      return false;
+  return true;
+}
+
+/// Return the predicate that is the complement of virtual predicate \p P.
+/// The compare that sets \p P gets a copy with the complement relation
+/// directly after it, or an earlier copy is used again. Return an invalid
+/// register if the compare has no complement relation.
+static Register getComplementPred(const TargetInstrInfo &TII,
+                                  MachineRegisterInfo &MRI, Register P) {
+  MachineInstr *Cmp = MRI.getVRegDef(P);
+  unsigned Inv = Cmp ? invertedCompare(Cmp->getOpcode()) : 0;
+  if (!Inv)
+    return Register();
+  MachineBasicBlock::iterator Next = std::next(Cmp->getIterator());
+  // A copy that an earlier call made.
+  if (Next != Cmp->getParent()->end() && Next->getOpcode() == Inv &&
+      Next->getNumOperands() == Cmp->getNumOperands() &&
+      std::equal(Cmp->operands_begin() + 1, Cmp->operands_end(),
+                 Next->operands_begin() + 1,
+                 [](const MachineOperand &A, const MachineOperand &B) {
+                   return A.isIdenticalTo(B) ||
+                          (A.isReg() && B.isReg() && A.getReg() == B.getReg());
+                 }))
+    return Next->getOperand(0).getReg();
+  Register C = MRI.createVirtualRegister(&IA64::PRRegClass);
+  MachineInstr *Copy = Cmp->getMF()->CloneMachineInstr(Cmp);
+  Copy->setDesc(TII.get(Inv));
+  Copy->getOperand(0).setReg(C);
+  for (MachineOperand &MO : Copy->uses())
+    if (MO.isReg())
+      MO.setIsKill(false);
+  for (MachineOperand &MO : Cmp->uses())
+    if (MO.isReg())
+      MO.setIsKill(false);
+  Cmp->getParent()->insertAfter(Cmp->getIterator(), Copy);
+  return C;
+}
+
+/// Get the predicate register of branch condition \p Cond, or of its
+/// complement if \p Invert is true (see getComplementPred). Return an
+/// invalid register if the condition is not a virtual predicate or has no
+/// complement.
+static Register condPred(const TargetInstrInfo &TII, MachineRegisterInfo &MRI,
+                         ArrayRef<MachineOperand> Cond, bool Invert) {
+  if (Cond.empty() || !Cond[0].isReg() || !Cond[0].getReg().isVirtual())
+    return Register();
+  bool Reversed = Cond.size() == 2 && Cond[1].getImm();
+  Register P = Cond[0].getReg();
+  return Reversed != Invert ? getComplementPred(TII, MRI, P) : P;
+}
+
+bool IA64InstrInfo::PredicateInstruction(MachineInstr &MI,
+                                         ArrayRef<MachineOperand> Cond) const {
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  if (!MRI.isSSA())
+    return false;
+  Register P = condPred(*this, MRI, Cond, /*Invert=*/false);
+  if (!P)
+    return false;
+
+  unsigned Opc = predicatedCopyOpcode(MI);
+  bool HasOld = true;
+  if (!Opc) {
+    const IA64::IA64PredForm *F = IA64::getPredFormByBase(MI.getOpcode());
+    if (!F)
+      return false;
+    Opc = F->Pred;
+    HasOld = F->HasOld;
+  }
+  // The predicate goes after the explicit operands, before any implicit
+  // one. Count them with the description of the base instruction.
+  unsigned PredIdx = MI.getNumExplicitOperands() + HasOld;
+  MI.setDesc(get(Opc));
+  if (HasOld) {
+    // The old value: a new undefined register. insertSelect can replace it
+    // with the value of the other path.
+    Register Dst = MI.getOperand(0).getReg();
+    Register Old = MRI.createVirtualRegister(MRI.getRegClass(Dst));
+    BuildMI(MBB, MI, MI.getDebugLoc(), get(TargetOpcode::IMPLICIT_DEF), Old);
+    MI.insert(MI.operands_begin() + 1, MachineOperand::CreateReg(Old, false));
+  }
+  MachineOperand PredMO = MachineOperand::CreateReg(P, false);
+  if (PredIdx == MI.getNumOperands())
+    MI.addOperand(PredMO);
+  else
+    MI.insert(MI.operands_begin() + PredIdx, PredMO);
+  return true;
+}
+
+/// Return the number of instructions of \p MBB, without debug instructions
+/// and terminators.
+static unsigned countInstrs(const MachineBasicBlock &MBB) {
+  unsigned N = 0;
+  for (const MachineInstr &MI : MBB)
+    if (!MI.isDebugInstr() && !MI.isTerminator())
+      ++N;
+  return N;
+}
+
+/// The cost model of if-conversion. Itanium 2 issues six instructions in
+/// one cycle. A correctly predicted branch costs approximately one cycle,
+/// and a misprediction costs MispredictPenalty more. The static
+/// misprediction rate is the probability of the less likely direction.
+/// \p Wasted is the expected number of predicated instructions that do
+/// nothing (their predicate is false).
+static bool ifCvtGain(double Wasted, BranchProbability Prob) {
+  constexpr double IssueWidth = 6, MispredictPenalty = 6, BranchCost = 1;
+  double P = double(Prob.getNumerator()) / Prob.getDenominator();
+  double Gain = BranchCost + MispredictPenalty * std::min(P, 1 - P);
+  return Wasted / IssueWidth <= Gain;
+}
+
+/// Return true if the branch of the head block (the single predecessor of
+/// \p MBB) lets PredicateInstruction predicate \p MBB. The block that is
+/// not the branch target needs the reversed condition, which only an
+/// invertible compare gives.
+static bool canPredicateBlock(const IA64InstrInfo &TII,
+                              MachineBasicBlock &MBB) {
+  if (MBB.pred_size() != 1)
+    return false;
+  MachineBasicBlock *TBB = nullptr, *FBB = nullptr;
+  SmallVector<MachineOperand, 2> Cond;
+  if (TII.analyzeBranch(**MBB.pred_begin(), TBB, FBB, Cond) || Cond.empty() ||
+      !Cond[0].isReg())
+    return false;
+  return &MBB == TBB || !TII.reverseBranchCondition(Cond);
+}
+
+bool IA64InstrInfo::isProfitableToIfCvt(MachineBasicBlock &MBB,
+                                        unsigned NumCycles,
+                                        unsigned ExtraPredCycles,
+                                        BranchProbability Prob) const {
+  if (!canPredicateBlock(*this, MBB))
+    return false;
+  // Prob is the probability of the edge from the head to the true block.
+  // For a triangle, the predicated block runs on one of the two edges; the
+  // caller does not say which, so use the worse case.
+  unsigned N = countInstrs(MBB);
+  double P = double(Prob.getNumerator()) / Prob.getDenominator();
+  return ifCvtGain(N * std::max(P, 1 - P), Prob);
+}
+
+bool IA64InstrInfo::isProfitableToIfCvt(MachineBasicBlock &TMBB, unsigned,
+                                        unsigned, MachineBasicBlock &FMBB,
+                                        unsigned, unsigned,
+                                        BranchProbability Prob) const {
+  if (!canPredicateBlock(*this, TMBB) || !canPredicateBlock(*this, FMBB))
+    return false;
+  double P = double(Prob.getNumerator()) / Prob.getDenominator();
+  return ifCvtGain(countInstrs(TMBB) * (1 - P) + countInstrs(FMBB) * P, Prob);
+}
+
+bool IA64InstrInfo::canInsertSelect(const MachineBasicBlock &MBB,
+                                    ArrayRef<MachineOperand> Cond,
+                                    Register DstReg, Register TrueReg,
+                                    Register FalseReg,
+                                    SelectExpansion &Exp) const {
+  if (Cond.empty() || !Cond[0].isReg())
+    return false;
+  const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  const TargetRegisterClass *RC = MRI.getRegClass(DstReg);
+  if (!IA64::GRRegClass.hasSubClassEq(RC) &&
+      !IA64::FPRegClass.hasSubClassEq(RC))
+    return false;
+  Exp.CondCycles = Exp.TrueCycles = Exp.FalseCycles = 1;
+  Exp.NumInsts = 1;
+  return true;
+}
+
+/// Make the predicated form that defines \p Val write \p Dst, with \p Other
+/// as its old value, if that is correct: the form uses predicate \p P, its
+/// old value is an IMPLICIT_DEF with no other use, \p Val has no other use,
+/// and \p Other is available at the form. Return true if done.
+static bool foldSelect(MachineRegisterInfo &MRI, MachineBasicBlock &MBB,
+                       Register Dst, Register Val, Register Other,
+                       Register P) {
+  MachineInstr *Def = MRI.getVRegDef(Val);
+  if (!P || !Def || Def->getParent() != &MBB)
+    return false;
+  const IA64::IA64PredForm *F = IA64::getPredFormByPred(Def->getOpcode());
+  if (!F || !F->HasOld ||
+      Def->getOperand(Def->getNumExplicitOperands() - 1).getReg() != P ||
+      !MRI.hasOneNonDBGUse(Val))
+    return false;
+  MachineOperand &OldMO = Def->getOperand(1);
+  MachineInstr *OldDef = MRI.getVRegDef(OldMO.getReg());
+  if (!OldDef || !OldDef->isImplicitDef() ||
+      !MRI.hasOneNonDBGUse(OldMO.getReg()))
+    return false;
+  // Other must be defined before Def.
+  if (MachineInstr *OD = MRI.getVRegDef(Other); OD && OD->getParent() == &MBB) {
+    MachineBasicBlock::iterator I = MBB.begin();
+    while (I != Def->getIterator() && &*I != OD)
+      ++I;
+    if (&*I != OD)
+      return false;
+  }
+  if (!MRI.constrainRegClass(Other, MRI.getRegClass(Val)))
+    return false;
+  OldDef->eraseFromParent();
+  OldMO.setReg(Other);
+  MRI.replaceRegWith(Val, Dst);
+  return true;
+}
+
+void IA64InstrInfo::insertSelect(MachineBasicBlock &MBB,
+                                 MachineBasicBlock::iterator I,
+                                 const DebugLoc &DL, Register DstReg,
+                                 ArrayRef<MachineOperand> Cond,
+                                 Register TrueReg, Register FalseReg) const {
+  MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
+  bool Reversed = Cond.size() == 2 && Cond[1].getImm();
+  Register P = Cond[0].getReg();
+  // The predicate of each value, if it exists already. Do not make a
+  // complement compare only to look for a predicated form that uses it.
+  auto existing = [&](bool Invert) -> Register {
+    if (Reversed == Invert)
+      return P;
+    MachineInstr *Cmp = P.isVirtual() ? MRI.getVRegDef(P) : nullptr;
+    if (!Cmp)
+      return Register();
+    MachineBasicBlock::iterator Next = std::next(Cmp->getIterator());
+    if (Next == Cmp->getParent()->end() ||
+        Next->getOpcode() != invertedCompare(Cmp->getOpcode()))
+      return Register();
+    return Next->getOperand(0).getReg();
+  };
+  if (P.isVirtual() &&
+      (foldSelect(MRI, MBB, DstReg, TrueReg, FalseReg, existing(false)) ||
+       foldSelect(MRI, MBB, DstReg, FalseReg, TrueReg, existing(true))))
+    return;
+
+  // '(p) mov Dst = True', with Dst tied to False. A reversed condition
+  // swaps the values.
+  if (Reversed)
+    std::swap(TrueReg, FalseReg);
+  const TargetRegisterClass *RC = MRI.getRegClass(DstReg);
+  unsigned Opc = IA64::FPRegClass.hasSubClassEq(RC) ? IA64::CFMOV : IA64::CMOV;
+  BuildMI(MBB, I, DL, get(Opc), DstReg)
+      .addReg(FalseReg)
+      .addReg(TrueReg)
+      .addReg(P);
+}
+
 /// The prologue and epilogue instructions are scheduling boundaries.
 bool IA64InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
                                          const MachineBasicBlock *MBB,

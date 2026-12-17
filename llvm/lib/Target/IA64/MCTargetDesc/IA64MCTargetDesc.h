@@ -49,4 +49,19 @@ std::unique_ptr<MCObjectTargetWriter> createIA64ELFObjectWriter(uint8_t OSABI);
 #define GET_INSTRINFO_MC_HELPER_DECLS
 #include "IA64GenInstrInfo.inc"
 
+namespace llvm {
+namespace IA64 {
+/// One predicated form (NAME_P) and its base instruction. HasOld is true if
+/// the form reads the old value of its result as operand 1.
+struct IA64PredForm {
+  unsigned Base;
+  unsigned Pred;
+  bool HasOld;
+};
+
+#define GET_IA64PredForms_DECL
+#include "IA64GenSearchableTables.inc"
+} // namespace IA64
+} // namespace llvm
+
 #endif // LLVM_LIB_TARGET_IA64_MCTARGETDESC_IA64MCTARGETDESC_H

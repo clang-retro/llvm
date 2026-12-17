@@ -377,6 +377,9 @@ bool isFPReg(MCRegister Reg) { return Reg >= IA64::F0 && Reg <= IA64::F127; }
 bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
                              SlotNeed &Out) {
   Out = SlotNeed();
+  // A predicated form uses the unit of its base instruction.
+  if (const IA64PredForm *P = getPredFormByPred(Opc))
+    Opc = P->Base;
   if (Opc == IA64::ALLOC) {
     Out.Unit = UnitM;
     return true;
@@ -421,6 +424,22 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
       Out.Fixups.push_back({MI.getOperand(I + 1).getExpr(),
                             MCFixupKind(MI.getOperand(I).getImm())});
     return Out;
+  }
+
+  // A predicated form (IA64PredForms): encode its base instruction, without
+  // the old value of the result (operand 1) and the predicate (the last
+  // operand). Then put the predicate in the qualifying predicate field. An
+  // L+X instruction has this field in the X slot, which is Out.Slot.
+  if (const IA64::IA64PredForm *P = IA64::getPredFormByPred(Opc)) {
+    MCInst Base;
+    Base.setOpcode(P->Base);
+    unsigned NumOps = MI.getNumOperands();
+    for (unsigned I = 0; I + 1 < NumOps; ++I)
+      if (!P->HasOld || I != 1)
+        Base.addOperand(MI.getOperand(I));
+    IA64EncodedInst Enc = encodeSlot(Base);
+    Enc.Slot |= field(regNum(MI.getOperand(NumOps - 1).getReg()), 0, 6);
+    return Enc;
   }
 
   // The unit and the slot rules come from getSlotNeed, which the code

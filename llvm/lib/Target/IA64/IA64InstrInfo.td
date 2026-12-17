@@ -1102,3 +1102,84 @@ def BUNDLE128 : PseudoInstIA64<(outs), (ins variable_ops), "">;
 // are the unit (IA64::UnitKind), the slot, the L slot of an L+X instruction,
 // a branch flag, and then a (kind, expression) pair for each fixup.
 def RAWSLOT : PseudoInstIA64<(outs), (ins variable_ops), "">;
+
+//===----------------------------------------------------------------------===//
+// Predicated forms
+//===----------------------------------------------------------------------===//
+//
+// Each instruction in the lists below gets a predicated form, NAME_P. It has
+// the operands of NAME and a qualifying predicate as its last operand. A form
+// that writes a register also reads the old value of that register ($old,
+// tied to the result): when the predicate is false, the register keeps that
+// value. If-conversion (IA64InstrInfo::PredicateInstruction) makes these
+// forms. The table IA64PredForms connects each form to its base instruction.
+// The code emitter encodes the base instruction and puts the predicate in
+// bits 0-5.
+
+class IA64PredForm<Instruction base, Instruction pred, bit hasOld> {
+  Instruction Base = base;
+  Instruction Pred = pred;
+  bit HasOld = hasOld;
+}
+
+def IA64PredForms : GenericTable {
+  let FilterClass = "IA64PredForm";
+  let Fields = ["Base", "Pred", "HasOld"];
+  let PrimaryKey = ["Base"];
+  let PrimaryKeyName = "getPredFormByBase";
+}
+
+def getPredFormByPred : SearchIndex {
+  let Table = IA64PredForms;
+  let Key = ["Pred"];
+}
+
+/// Make NAME_P from instruction Name. Kind is 0 for an instruction that does
+/// not access memory, 1 for a load and 2 for a store.
+multiclass PredForm<string Name, int Kind> {
+  defvar B = !cast<Instruction>(Name);
+  defvar HasOld = !ne(!size(B.OutOperandList), 0);
+  def _P : InstIA64<0, B.OutOperandList,
+      !con(!if(HasOld,
+               !dag(ins, [!getdagarg<DAGOperand>(B.OutOperandList, 0)],
+                    ["old"]),
+               (ins)),
+           B.InOperandList, (ins PR:$qp)),
+      "($qp) " # B.AsmString> {
+    let Constraints = !if(HasOld,
+        "$" # !getdagname(B.OutOperandList, 0) # " = $old", "");
+    let hasSideEffects = 0;
+    let mayLoad = !eq(Kind, 1);
+    let mayStore = !eq(Kind, 2);
+    let Uses = B.Uses;
+    let Defs = B.Defs;
+    let isCodeGenOnly = 1;
+  }
+  def : IA64PredForm<B, !cast<Instruction>(NAME # "_P"), HasOld>;
+}
+
+foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
+             "AND", "ANDCM", "OR", "XOR", "SUB", "SUB1", "SUBIMM8",
+             "SHL", "SHLI", "SHRS", "SHRSI", "SHRU", "SHRUI", "SHLADD",
+             "DEPZ", "EXTRU", "SXT1", "SXT2", "SXT4", "ZXT1", "ZXT2", "ZXT4",
+             "MOV", "MOVL", "MOVLIMM64", "MOVL_GA", "MOVSIMM14", "MOVSIMM22",
+             "MIX1L", "MIX1R", "MIX2L", "MIX2R", "MIX4L", "MIX4R", "POPCNT",
+             "GETFD", "GETFSIG", "GETFSIGD", "SETFD", "SETFSIG", "SETFSIGD",
+             "CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
+             "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
+             "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
+             "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
+             "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
+             "FCMPUNORD",
+             "FADD", "FADDD", "FADDS", "FSUB", "FSUBD", "FSUBS",
+             "FMPY", "FMPYD", "FMPYS", "FMA", "FMAD", "FMAS",
+             "FMS", "FMSD", "FMSS", "FNMA", "FNMAD", "FNMAS",
+             "FNEG", "FABS", "FNEGABS", "FMOV", "FNORMD", "FNORMS",
+             "FCVTFX", "FCVTFXTRUNC", "FCVTFXTRUNCS1", "FCVTFXU",
+             "FCVTFXUTRUNC", "FCVTFXUTRUNCS1", "FCVTXF", "FCVTXUF",
+             "FCVTXUFS1", "XMAHD", "XMAHUD", "XMAL", "XMALD"] in
+  defm I : PredForm<I, 0>;
+foreach I = ["LD1", "LD2", "LD4", "LD8", "LDF4", "LDF8", "LDFE"] in
+  defm I : PredForm<I, 1>;
+foreach I = ["ST1", "ST2", "ST4", "ST8", "STF4", "STF8", "STFE"] in
+  defm I : PredForm<I, 2>;

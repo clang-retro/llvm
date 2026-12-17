@@ -55,6 +55,13 @@ using namespace llvm;
 #define GET_SUBTARGETINFO_MC_DESC
 #include "IA64GenSubtargetInfo.inc"
 
+namespace llvm {
+namespace IA64 {
+#define GET_IA64PredForms_IMPL
+#include "IA64GenSearchableTables.inc"
+} // namespace IA64
+} // namespace llvm
+
 static MCAsmInfo *createIA64MCAsmInfo(const MCRegisterInfo &MRI,
                                       const Triple &TT,
                                       const MCTargetOptions &Options) {
