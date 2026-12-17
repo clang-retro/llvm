@@ -67,7 +67,6 @@ define i64 @libcall(i64 %a, i64 %b) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r34
 ; CHECK-NEXT:    alloc r34 = ar.pfs,0,4,2,0
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r35
 ; CHECK-NEXT:    mov r35 = rp
 ; CHECK-NEXT:    .fframe 32

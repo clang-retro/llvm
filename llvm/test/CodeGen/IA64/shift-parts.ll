@@ -44,7 +44,6 @@ define i128 @ashr_i128(i128 %a, i128 %b) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r35
 ; CHECK-NEXT:    alloc r35 = ar.pfs,0,5,3,0
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r36
 ; CHECK-NEXT:    mov r36 = rp
 ; CHECK-NEXT:    .fframe 32
@@ -74,7 +73,6 @@ define i128 @lshr_i128(i128 %a, i128 %b) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r35
 ; CHECK-NEXT:    alloc r35 = ar.pfs,0,5,3,0
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r36
 ; CHECK-NEXT:    mov r36 = rp
 ; CHECK-NEXT:    .fframe 32

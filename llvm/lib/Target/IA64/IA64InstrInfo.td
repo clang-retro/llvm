@@ -901,9 +901,14 @@ let isTerminator = 1, isBranch = 1 in {
   def BRCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, i64imm:$dst),
     "($qp) br.cond.sptk $dst">, isB;
   // 'br.cloop TBB': branch while ar.lc is not zero, and decrement ar.lc.
-  let Uses = [AR_LC], Defs = [AR_LC] in
+  // 'br.cexit TBB': branch if ar.lc is zero; else decrement ar.lc and fall
+  // through. The software pipeliner uses it in the prologues.
+  let Uses = [AR_LC], Defs = [AR_LC] in {
   def BR_CLOOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.cloop.sptk $dst">, isB;
+  def BR_CEXIT : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
+    "br.cexit.sptk $dst">, isB;
+  }
   let isBarrier = 1 in
   def BRL_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "(p0) brl.cond.sptk $dst">, isB;

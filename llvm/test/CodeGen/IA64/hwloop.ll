@@ -11,18 +11,21 @@
 ; CHECK:       adds [[N1:r[0-9]+]] = -1, r33
 ; CHECK-NEXT:  ;;
 ; CHECK-NEXT:  mov ar.lc = [[N1]]
+; The write of ar.lc before the loop needs a stop before br.cloop. The stop
+; goes at the top of the loop, so each iteration is one instruction group:
+; the taken br.cloop ends the group.
 ; CHECK:       .LBB0_2:
 ; CHECK-NEXT:  // =>This Inner Loop Header
+; CHECK-NEXT:  ;;
 ; CHECK-NEXT:  st8 [r32] = r34
 ; CHECK-NEXT:  adds r32 = 8, r32
-; CHECK-NEXT:  ;;
 ; CHECK-NEXT:  br.cloop.sptk .LBB0_2
 ; CHECK:       mov ar.lc = [[SAVED]]
 ; CHECK:       br.ret.sptk.many rp
 
-; br.cloop is only allowed in slot 2: the bundle at 0x40 is MIB (0x11) with
+; br.cloop is only allowed in slot 2: the bundle at 0x30 is MIB (0x11) with
 ; br.cloop (B2, btype 5) in its last slot.
-; OBJ: 0x00000040 11000000 01000000 000200a0 f0ffff48
+; OBJ: 0x00000030 11008840 98110042 800042a0 00000040
 define void @fill(ptr %p, i64 %n, i64 %v) {
 entry:
   %c = icmp sgt i64 %n, 0

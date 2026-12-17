@@ -12,6 +12,9 @@
 
 #include "IA64Subtarget.h"
 #include "IA64.h"
+#include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/CodeGen/ScheduleDAGInstrs.h"
+#include "llvm/CodeGen/ScheduleDAGMutation.h"
 #include "llvm/MC/TargetRegistry.h"
 
 using namespace llvm;
@@ -35,3 +38,46 @@ IA64Subtarget::IA64Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
     : IA64GenSubtargetInfo(TT, cpuOrGeneric(CPU),
                            cpuOrGeneric(TuneCPU.empty() ? CPU : TuneCPU), FS),
       FrameLowering(), InstrInfo(*this), TLInfo(TM, *this) {}
+
+namespace {
+/// The pipeliner joins a PHI to the instruction that writes its value for the
+/// next iteration by an anti dependence with latency 1. So a recurrence such as
+/// 's = fma(a, b, s)' looks like 1 cycle, but the next fma can only start when
+/// the result is ready (4 cycles). This mutation gives each such edge the
+/// latency of the instruction that writes the value, so that the recurrence
+/// limit of the initiation interval is correct.
+class IA64LoopCarriedLatency : public ScheduleDAGMutation {
+public:
+  /// Set the latency of the edges from a PHI to the writer of its next value.
+  void apply(ScheduleDAGInstrs *DAG) override {
+    const TargetSchedModel *SM = DAG->getSchedModel();
+    for (SUnit &SU : DAG->SUnits) {
+      MachineInstr *MI = SU.getInstr();
+      if (!MI || MI->isPHI())
+        continue;
+      unsigned Latency = SM->computeInstrLatency(MI);
+      if (Latency <= 1)
+        continue;
+      // updatePhiDependences adds the edge as an anti dependence from the
+      // PHI to the instruction that writes the value of the next iteration.
+      for (SDep &Pred : SU.Preds) {
+        SUnit *PhiSU = Pred.getSUnit();
+        MachineInstr *PhiMI = PhiSU->getInstr();
+        if (Pred.getKind() != SDep::Anti || !PhiMI || !PhiMI->isPHI())
+          continue;
+        // Change the edge on both of its ends.
+        for (SDep &Succ : PhiSU->Succs)
+          if (Succ.getSUnit() == &SU && Succ.getKind() == SDep::Anti &&
+              Succ.getReg() == Pred.getReg())
+            Succ.setLatency(Latency);
+        Pred.setLatency(Latency);
+      }
+    }
+  }
+};
+} // end anonymous namespace
+
+void IA64Subtarget::getSMSMutations(
+    std::vector<std::unique_ptr<ScheduleDAGMutation>> &Mutations) const {
+  Mutations.push_back(std::make_unique<IA64LoopCarriedLatency>());
+}

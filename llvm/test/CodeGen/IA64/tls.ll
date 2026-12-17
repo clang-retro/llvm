@@ -79,7 +79,6 @@ define ptr @addr_loc() {
 ; PIC-NEXT:    .prologue
 ; PIC-NEXT:    .save ar.pfs, r33
 ; PIC-NEXT:    alloc r33 = ar.pfs,0,3,2,0
-; PIC-NEXT:    ;;
 ; PIC-NEXT:    .save rp, r34
 ; PIC-NEXT:    mov r34 = rp
 ; PIC-NEXT:    .fframe 32

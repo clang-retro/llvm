@@ -292,6 +292,7 @@ const EncInfo EncTable[] = {
     E(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
     E(BR_NOTCALL, B1Cond, B, Tgt21),
     E(BR_CLOOP, B1Cond | (5 << 6), B, Tgt21), // B2, btype 5.
+    E(BR_CEXIT, B1Cond | (6 << 6), B, Tgt21), // B2, btype 6.
     E(BRL_NOTCALL, X3Brl, LX, Tgt60),
     E(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
     CALL(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),
@@ -340,7 +341,7 @@ bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
     return false;
   Out.Unit = Info->Unit;
   Out.IsBranch = Info->IsBranch;
-  Out.LastSlot = Opc == IA64::BR_CLOOP;
+  Out.LastSlot = Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT;
   return true;
 }
 

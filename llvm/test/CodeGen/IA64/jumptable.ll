@@ -40,27 +40,22 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    adds out0 = 10, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
 ; CHECK-NEXT:  .LBB0_7: // %c4
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 14, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
 ; CHECK-NEXT:  .LBB0_5: // %c2
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 12, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
 ; CHECK-NEXT:  .LBB0_6: // %c3
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 13, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
 ; CHECK-NEXT:  .LBB0_4: // %c1
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 11, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
 ; CHECK-NEXT:  .LBB0_8: // %def
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 99, r0
 ; CHECK-NEXT:  .LBB0_3: // %c0
-; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    br.call.sptk rp = sink#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32
