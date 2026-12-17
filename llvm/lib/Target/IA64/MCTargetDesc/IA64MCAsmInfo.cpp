@@ -58,8 +58,8 @@ IA64MCAsmInfo::IA64MCAsmInfo(const Triple &TheTriple,
 
   CommentString = "//";
 
-  // The integrated assembler can write objects (llc -filetype=obj), but it
-  // has no assembly parser yet, so clang still uses GNU as by default.
+  // The integrated assembler writes objects, reads assembly and writes the
+  // unwind sections, but clang still uses GNU as by default.
   UseIntegratedAssembler = false;
 
   // GNU 'as' for IA-64 treats a bare identifier that matches a register alias

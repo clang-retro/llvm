@@ -15,9 +15,13 @@
 // earlier). A call ends its bundle, because it returns to the next
 // bundle.
 //
+// Unwind information: see the header. The format of the unwind table entry
+// and of the information block is that of GNU as.
+//
 //===----------------------------------------------------------------------===//
 
 #include "IA64ELFStreamer.h"
+#include "IA64MCAsmInfo.h"
 #include "IA64MCTargetDesc.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmBackend.h"
@@ -27,7 +31,9 @@
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCObjectWriter.h"
+#include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCSymbolELF.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Support/MathExtras.h"
 
@@ -148,6 +154,18 @@ void IA64ELFStreamer::emitBundle(const BundleTemplate &T, const int Assign[3],
   }
   for (unsigned S = 0; S != 3; ++S)
     Bundle.addOperand(MCOperand::createImm(int64_t(Slots[S])));
+  // The unwind directives before these instructions get their slots.
+  if (Proc && CurOffset && getCurrentSectionOnly() == Proc->Section) {
+    uint64_t Base = procSlot();
+    for (unsigned S = 0; S != 3; ++S) {
+      int Idx = Assign[S];
+      if (Idx < 0)
+        continue;
+      Proc->Unwind.resolve(Work[Idx].Seq, Proc->NextFree, Base + S);
+      // An L+X instruction uses slots 1 and 2.
+      Proc->NextFree = Base + (Work[Idx].Enc.Unit == UnitLX ? 3 : S + 1);
+    }
+  }
   for (unsigned S = 0; S != 3; ++S) {
     int Idx = Assign[S];
     if (Idx < 0)
@@ -157,7 +175,10 @@ void IA64ELFStreamer::emitBundle(const BundleTemplate &T, const int Assign[3],
       Bundle.addOperand(MCOperand::createExpr(Expr));
     }
   }
+  // A bundle must be at a 16-byte address.
+  getCurrentSectionOnly()->ensureMinAlignment(Align(16));
   MCELFStreamer::emitInstruction(Bundle, STI);
+  advance(16);
 }
 
 void IA64ELFStreamer::flushBundles() {
@@ -216,7 +237,7 @@ void IA64ELFStreamer::emitInstruction(const MCInst &Inst,
   if (QueueSTI && QueueSTI != &STI)
     flushBundles();
   QueueSTI = &STI;
-  Queue.push_back({getIA64Emitter().encodeSlot(Inst), false});
+  Queue.push_back({getIA64Emitter().encodeSlot(Inst), false, NextSeq++});
 }
 
 void IA64ELFStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {
@@ -227,30 +248,67 @@ void IA64ELFStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {
 void IA64ELFStreamer::changeSection(MCSection *Section, uint32_t Subsection) {
   endGroup();
   flushBundles();
+  // Keep the offset of each section. A subsection has no known offset.
+  auto [Cur, CurSub] = getCurrentSection();
+  if (Cur)
+    SectionOffsets[Cur] = CurSub ? std::nullopt : CurOffset;
   MCELFStreamer::changeSection(Section, Subsection);
+  auto It = SectionOffsets.find(Section);
+  CurOffset =
+      It == SectionOffsets.end() ? std::optional<uint64_t>(0) : It->second;
+  if (Subsection)
+    CurOffset.reset();
+}
+
+void IA64ELFStreamer::advance(std::optional<uint64_t> Bytes) {
+  if (CurOffset && Bytes) {
+    *CurOffset += *Bytes;
+    return;
+  }
+  CurOffset.reset();
+  if (Proc && getCurrentSectionOnly() == Proc->Section)
+    Proc->OffsetLost = true;
+}
+
+void IA64ELFStreamer::advanceToAlignment(Align A, unsigned MaxBytes) {
+  if (!CurOffset)
+    return;
+  uint64_t Pad = offsetToAlignment(*CurOffset, A);
+  if (MaxBytes && Pad > MaxBytes)
+    Pad = 0;
+  *CurOffset += Pad;
 }
 
 void IA64ELFStreamer::emitBytes(StringRef Data) {
   flushBundles();
   MCELFStreamer::emitBytes(Data);
+  advance(Data.size());
 }
 
 void IA64ELFStreamer::emitValueImpl(const MCExpr *Value, unsigned Size,
                                     SMLoc Loc) {
   flushBundles();
   MCELFStreamer::emitValueImpl(Value, Size, Loc);
+  advance(Size);
 }
 
 void IA64ELFStreamer::emitFill(const MCExpr &NumBytes, uint64_t FillValue,
                                SMLoc Loc) {
   flushBundles();
   MCELFStreamer::emitFill(NumBytes, FillValue, Loc);
+  int64_t N;
+  advance(NumBytes.evaluateAsAbsolute(N) && N >= 0 ? std::optional<uint64_t>(N)
+                                                   : std::nullopt);
 }
 
 void IA64ELFStreamer::emitFill(const MCExpr &NumValues, int64_t Size,
                                int64_t Expr, SMLoc Loc) {
   flushBundles();
   MCELFStreamer::emitFill(NumValues, Size, Expr, Loc);
+  int64_t N;
+  advance(NumValues.evaluateAsAbsolute(N) && N >= 0 && Size >= 0
+              ? std::optional<uint64_t>(N * Size)
+              : std::nullopt);
 }
 
 void IA64ELFStreamer::emitValueToAlignment(Align Alignment, int64_t Fill,
@@ -258,6 +316,7 @@ void IA64ELFStreamer::emitValueToAlignment(Align Alignment, int64_t Fill,
                                            unsigned MaxBytesToEmit) {
   flushBundles();
   MCELFStreamer::emitValueToAlignment(Alignment, Fill, FillLen, MaxBytesToEmit);
+  advanceToAlignment(Alignment, MaxBytesToEmit);
 }
 
 void IA64ELFStreamer::emitCodeAlignment(Align Alignment,
@@ -265,8 +324,101 @@ void IA64ELFStreamer::emitCodeAlignment(Align Alignment,
                                         unsigned MaxBytesToEmit) {
   flushBundles();
   // A bundle is 16 bytes: code is never less aligned than that.
-  MCELFStreamer::emitCodeAlignment(std::max(Alignment, Align(16)), STI,
-                                   MaxBytesToEmit);
+  Alignment = std::max(Alignment, Align(16));
+  MCELFStreamer::emitCodeAlignment(Alignment, STI, MaxBytesToEmit);
+  advanceToAlignment(Alignment, MaxBytesToEmit);
+}
+
+void IA64ELFStreamer::beginProc() {
+  flushBundles();
+  if (Proc) {
+    getContext().reportError(SMLoc(), ".proc inside a procedure: use .endp "
+                                      "first");
+    return;
+  }
+  MCSymbol *Begin = getContext().createTempSymbol();
+  emitLabel(Begin);
+  Proc = Procedure{IA64::UnwindProc(), getCurrentSectionOnly(),
+                   CurOffset.value_or(0), Begin, !CurOffset};
+}
+
+void IA64ELFStreamer::addUnwindEvent(IA64::UnwindProc::EventKind Kind,
+                                     uint64_t Value, IA64::UnwindSaved Saved) {
+  if (!Proc) {
+    getContext().reportError(SMLoc(), "an unwind directive must be between "
+                                      ".proc and .endp");
+    return;
+  }
+  Proc->Unwind.addEvent(Kind, NextSeq, Value, Saved);
+}
+
+void IA64ELFStreamer::endProc() {
+  MCContext &Ctx = getContext();
+  if (!Proc) {
+    Ctx.reportError(SMLoc(), ".endp without .proc");
+    return;
+  }
+  if (Explicit)
+    Ctx.reportError(SMLoc(), ".endp inside a bundle: '}' is missing");
+  flushBundles();
+  MCSymbol *End = Ctx.createTempSymbol();
+  emitLabel(End);
+  if (Proc->Unwind.hasRegion())
+    emitUnwindEntry(End);
+  Proc.reset();
+}
+
+void IA64ELFStreamer::emitUnwindEntry(MCSymbol *End) {
+  MCContext &Ctx = getContext();
+  if (getCurrentSectionOnly() != Proc->Section) {
+    Ctx.reportError(SMLoc(), ".endp is not in the section of its .proc");
+    return;
+  }
+  if (Proc->OffsetLost || !CurOffset) {
+    Ctx.reportError(SMLoc(), "the unwind information needs the size of the "
+                             "procedure, but it has data of unknown size");
+    return;
+  }
+  SmallVector<uint8_t, 64> Info;
+  std::string Err = Proc->Unwind.encode(procSlot(), Info);
+  if (!Err.empty()) {
+    Ctx.reportError(SMLoc(), Err);
+    return;
+  }
+
+  // The sections of the text section .text.foo are .IA_64.unwind.text.foo
+  // and .IA_64.unwind_info.text.foo, in the same group. For .text the names
+  // have no suffix.
+  auto &Text = static_cast<MCSectionELF &>(*Proc->Section);
+  StringRef Suffix = Text.getName() == ".text" ? "" : Text.getName();
+  const MCSymbolELF *Group = Text.getGroup();
+  unsigned GroupFlag = Group ? ELF::SHF_GROUP : 0;
+  MCSectionELF *InfoSec =
+      Ctx.getELFSection(".IA_64.unwind_info" + Suffix, ELF::SHT_PROGBITS,
+                        ELF::SHF_ALLOC | GroupFlag, 0, Group, /*IsComdat=*/true,
+                        Text.getUniqueID(), nullptr);
+  MCSectionELF *TableSec = Ctx.getELFSection(
+      ".IA_64.unwind" + Suffix, ELF::SHT_IA_64_UNWIND,
+      ELF::SHF_ALLOC | ELF::SHF_LINK_ORDER | GroupFlag, 0, Group,
+      /*IsComdat=*/true, Text.getUniqueID(),
+      static_cast<const MCSymbolELF *>(Text.getBeginSymbol()));
+
+  pushSection();
+  switchSection(InfoSec);
+  emitValueToAlignment(Align(8));
+  MCSymbol *InfoSym = Ctx.createTempSymbol();
+  emitLabel(InfoSym);
+  emitBytes(toStringRef(Info));
+
+  // The entry: the start and the end of the procedure and its information,
+  // each relative to the segment base.
+  switchSection(TableSec);
+  emitValueToAlignment(Align(8));
+  for (MCSymbol *Sym : {Proc->Begin, End, InfoSym})
+    emitValue(MCSpecifierExpr::create(MCSymbolRefExpr::create(Sym, Ctx),
+                                      IA64::S_SEGREL, Ctx),
+              8);
+  popSection();
 }
 
 void IA64ELFStreamer::endGroup() {
@@ -351,22 +503,77 @@ IA64TargetELFStreamer::IA64TargetELFStreamer(MCStreamer &S,
   W.setELFHeaderEFlags(ELF::EF_IA_64_ABI64);
 }
 
+IA64ELFStreamer &IA64TargetELFStreamer::getIA64Streamer() {
+  return static_cast<IA64ELFStreamer &>(getStreamer());
+}
+
 void IA64TargetELFStreamer::emitBundleBegin() {
-  static_cast<IA64ELFStreamer &>(getStreamer()).beginExplicitBundle();
+  getIA64Streamer().beginExplicitBundle();
 }
 
 void IA64TargetELFStreamer::emitBundleTemplate(unsigned Code) {
-  static_cast<IA64ELFStreamer &>(getStreamer()).setExplicitTemplate(Code);
+  getIA64Streamer().setExplicitTemplate(Code);
 }
 
 void IA64TargetELFStreamer::emitBundleEnd() {
-  static_cast<IA64ELFStreamer &>(getStreamer()).endExplicitBundle();
+  getIA64Streamer().endExplicitBundle();
+}
+
+void IA64TargetELFStreamer::emitProc(const MCSymbol *) {
+  getIA64Streamer().beginProc();
+}
+
+void IA64TargetELFStreamer::emitEndP(const MCSymbol *) {
+  getIA64Streamer().endProc();
+}
+
+void IA64TargetELFStreamer::emitPrologueDirective() {
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::Prologue);
+}
+
+void IA64TargetELFStreamer::emitSave(StringRef Saved, StringRef Reg) {
+  std::optional<UnwindSaved> What = parseUnwindSaved(Saved);
+  unsigned GR;
+  if (!What || !Reg.consume_front("r") || Reg.getAsInteger(10, GR) ||
+      GR > 127) {
+    getContext().reportError(SMLoc(), "unsupported unwind save of " + Saved +
+                                          " to " + Reg);
+    return;
+  }
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::Save, GR, *What);
+}
+
+void IA64TargetELFStreamer::emitFFrame(int64_t Size) {
+  if (Size < 0) {
+    getContext().reportError(SMLoc(), "the .fframe size must not be negative");
+    return;
+  }
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::FFrame,
+                                   uint64_t(Size));
+}
+
+void IA64TargetELFStreamer::emitBody() {
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::Body);
+}
+
+void IA64TargetELFStreamer::emitLabelState(unsigned N) {
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::LabelState, N);
+}
+
+void IA64TargetELFStreamer::emitCopyState(unsigned N) {
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::CopyState, N);
+}
+
+void IA64TargetELFStreamer::emitRestoreSP(unsigned ECount) {
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::Restore, ECount);
 }
 
 void IA64TargetELFStreamer::finish() {
-  auto &S = static_cast<IA64ELFStreamer &>(getStreamer());
+  IA64ELFStreamer &S = getIA64Streamer();
   S.endGroup();
   S.flushBundles();
+  if (S.inProc())
+    getContext().reportError(SMLoc(), "a .proc has no .endp");
 }
 
 MCELFStreamer *

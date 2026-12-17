@@ -14,9 +14,9 @@
 // drives these calls off the frame-setup/destroy flags on the prologue and
 // epilogue instructions.
 //
-// Only the textual (asm) form is implemented: the IA-64 backend has no
-// integrated assembler, so the object encoding is gas's job. The base class is
-// a no-op so the null streamer (and any future object streamer) link cleanly.
+// The asm streamer prints the directives for GNU as. The object streamer
+// (IA64TargetELFStreamer) writes the sections itself. The base class does
+// nothing, for the null streamer.
 //
 //===----------------------------------------------------------------------===//
 
@@ -39,17 +39,20 @@ public:
 
   /// Open the unwind region for a procedure: ".proc <sym>".
   virtual void emitProc(const MCSymbol *Sym) {}
-  /// Close it: ".endp <sym>".
+  /// Close it: ".endp <sym>". \p Sym can be null: ".endp".
   virtual void emitEndP(const MCSymbol *Sym) {}
   /// Begin the prologue region: ".prologue".
   virtual void emitPrologueDirective() {}
+  /// Record that register \p Saved (ar.pfs, rp, pr, ar.lc, ar.unat or
+  /// ar.fpsr) was saved to general register \p Reg: ".save <saved>, <reg>".
+  virtual void emitSave(StringRef Saved, StringRef Reg) {}
   /// Record where ar.pfs (the caller's frame marker) was saved:
   /// ".save ar.pfs, <reg>".
-  virtual void emitSaveARPFS(StringRef Reg) {}
+  void emitSaveARPFS(StringRef Reg) { emitSave("ar.pfs", Reg); }
+  /// Record where the return pointer (b0) was saved: ".save rp, <reg>".
+  void emitSaveRP(StringRef Reg) { emitSave("rp", Reg); }
   /// Record the fixed memory-frame size in bytes: ".fframe <size>".
   virtual void emitFFrame(int64_t Size) {}
-  /// Record where the return pointer (b0) was saved: ".save rp, <reg>".
-  virtual void emitSaveRP(StringRef Reg) {}
   /// End the prologue, begin the body region: ".body".
   virtual void emitBody() {}
   /// Snapshot the current unwind state under a label: ".label_state <n>".
@@ -59,7 +62,9 @@ public:
   /// region the previous '.restore' closed.
   virtual void emitCopyState(unsigned N) {}
   /// Mark the point where sp is restored to its on-entry value: ".restore sp".
-  virtual void emitRestoreSP() {}
+  /// \p ECount is the number of extra prologue regions that the epilogue
+  /// also ends (".restore sp, <ecount>").
+  virtual void emitRestoreSP(unsigned ECount = 0) {}
 
   /// Start an explicit bundle: "{".
   virtual void emitBundleBegin() {}
@@ -80,13 +85,12 @@ public:
   void emitProc(const MCSymbol *Sym) override;
   void emitEndP(const MCSymbol *Sym) override;
   void emitPrologueDirective() override;
-  void emitSaveARPFS(StringRef Reg) override;
+  void emitSave(StringRef Saved, StringRef Reg) override;
   void emitFFrame(int64_t Size) override;
-  void emitSaveRP(StringRef Reg) override;
   void emitBody() override;
   void emitLabelState(unsigned N) override;
   void emitCopyState(unsigned N) override;
-  void emitRestoreSP() override;
+  void emitRestoreSP(unsigned ECount) override;
   void emitBundleBegin() override;
   void emitBundleTemplate(unsigned Code) override;
   void emitBundleEnd() override;

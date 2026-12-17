@@ -12,6 +12,12 @@
 // end of the file write the kept instructions out, because each of them needs
 // the location counter at a bundle boundary.
 //
+// The streamer also writes the unwind table (.IA_64.unwind) and the unwind
+// information (.IA_64.unwind_info) of each procedure. An unwind directive
+// applies to the slot of the next instruction, so the streamer gives each
+// instruction a sequence number and resolves the times of the directives
+// when it writes the bundles.
+//
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_LIB_TARGET_IA64_MCTARGETDESC_IA64ELFSTREAMER_H
@@ -19,6 +25,8 @@
 
 #include "IA64MCCodeEmitter.h"
 #include "IA64TargetStreamer.h"
+#include "IA64UnwindInfo.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/MC/MCELFStreamer.h"
 #include <optional>
 #include <vector>
@@ -31,6 +39,8 @@ class IA64ELFStreamer : public MCELFStreamer {
     IA64EncodedInst Enc;
     /// A stop follows this instruction.
     bool StopAfter = false;
+    /// The order of the instruction in the file.
+    uint64_t Seq = 0;
   };
   std::vector<Pending> Queue;
   /// The subtarget of the kept instructions.
@@ -48,6 +58,39 @@ class IA64ELFStreamer : public MCELFStreamer {
     bool EndStop;
   };
   std::optional<ClosedBundle> Closed;
+
+  /// The sequence number of the next instruction.
+  uint64_t NextSeq = 0;
+  /// The offset in the current section, if it is known. Each section starts
+  /// at 0, and bundles, data and alignments move it.
+  std::optional<uint64_t> CurOffset = 0;
+  /// The offsets of the other sections.
+  DenseMap<const MCSection *, std::optional<uint64_t>> SectionOffsets;
+
+  /// The open procedure (between .proc and .endp).
+  struct Procedure {
+    IA64::UnwindProc Unwind;
+    MCSection *Section;
+    /// The offset of the procedure in its section.
+    uint64_t Start;
+    MCSymbol *Begin;
+    /// The slot after the last instruction, from the procedure start.
+    uint64_t NextFree = 0;
+    /// Data of unknown size in the procedure prevents the slot counts.
+    bool OffsetLost = false;
+  };
+  std::optional<Procedure> Proc;
+
+  /// Move the offset of the current section by \p Bytes, or make it unknown.
+  void advance(std::optional<uint64_t> Bytes);
+  /// Move the offset of the current section to alignment \p A, as an
+  /// alignment directive that writes at most \p MaxBytes (0: no limit) does.
+  void advanceToAlignment(Align A, unsigned MaxBytes);
+  /// The slot of the current section offset from the procedure start.
+  uint64_t procSlot() const { return (*CurOffset - Proc->Start) / 16 * 3; }
+  /// Write the unwind table entry and the unwind information of the
+  /// procedure that ends at \p End.
+  void emitUnwindEntry(MCSymbol *End);
 
   /// Write one bundle of template \p T with the instructions of \p Work
   /// that \p Assign gives for each slot (-1 for a nop).
@@ -86,6 +129,17 @@ public:
   /// End the explicit bundle ('}').
   void endExplicitBundle();
 
+  /// True between .proc and .endp.
+  bool inProc() const { return Proc.has_value(); }
+  /// Start a procedure (.proc).
+  void beginProc();
+  /// End the procedure (.endp) and write its unwind information.
+  void endProc();
+  /// Record an unwind directive of the open procedure. It applies to the
+  /// next instruction.
+  void addUnwindEvent(IA64::UnwindProc::EventKind Kind, uint64_t Value = 0,
+                      IA64::UnwindSaved Saved = IA64::UnwindSaved::PFS);
+
   /// The overrides below write out the kept instructions first, then do the
   /// operation of MCELFStreamer: each one needs a bundle boundary.
   void emitLabel(MCSymbol *Symbol, SMLoc Loc = SMLoc()) override;
@@ -106,9 +160,12 @@ public:
 };
 
 /// The target streamer of the object path. It writes out the kept
-/// instructions at the end of the file. The unwind directives have no effect
-/// yet: the object file gets no .IA_64.unwind section.
+/// instructions at the end of the file and forwards the unwind and bundle
+/// directives to IA64ELFStreamer.
 class IA64TargetELFStreamer : public IA64TargetStreamer {
+  /// The object streamer.
+  IA64ELFStreamer &getIA64Streamer();
+
 public:
   /// Set the ELF header flags of the object (EF_IA_64_ABI64).
   IA64TargetELFStreamer(MCStreamer &S, const MCSubtargetInfo &STI);
@@ -118,6 +175,17 @@ public:
   void emitBundleBegin() override;
   void emitBundleTemplate(unsigned Code) override;
   void emitBundleEnd() override;
+
+  /// Forward the unwind directives to IA64ELFStreamer.
+  void emitProc(const MCSymbol *Sym) override;
+  void emitEndP(const MCSymbol *Sym) override;
+  void emitPrologueDirective() override;
+  void emitSave(StringRef Saved, StringRef Reg) override;
+  void emitFFrame(int64_t Size) override;
+  void emitBody() override;
+  void emitLabelState(unsigned N) override;
+  void emitCopyState(unsigned N) override;
+  void emitRestoreSP(unsigned ECount) override;
 };
 
 /// Make the IA-64 object streamer.

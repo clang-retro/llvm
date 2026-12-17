@@ -928,6 +928,11 @@ void ELFWriter::writeSectionHeader(uint32_t GroupSymbolIndex, uint64_t Offset,
     const MCSymbol *Sym = Section.getLinkedToSymbol();
     if (Sym && Sym->isInSection())
       sh_link = Sym->getSection().getOrdinal();
+    // Match GAS: an IA-64 unwind table also names its text section in
+    // sh_info.
+    if (OWriter.TargetObjectWriter->getEMachine() == ELF::EM_IA_64 &&
+        Section.getType() == ELF::SHT_IA_64_UNWIND)
+      sh_info = sh_link;
   }
 
   writeSectionHeaderEntry(StrTabBuilder.getOffset(Section.getName()),

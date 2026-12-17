@@ -82,7 +82,7 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc llvm-mc clang FileCheck not count llvm-readobj llvm-config
+        run: ninja -C build llc llvm-mc clang FileCheck not count llvm-readobj llvm-readelf llvm-config
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/IA64 llvm/test/MC/IA64

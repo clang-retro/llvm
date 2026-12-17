@@ -548,6 +548,10 @@ void ScalarEnumerationTraits<ELFYAML::ELF_SHT>::enumeration(
   case ELF::EM_X86_64:
     ECase(SHT_X86_64_UNWIND);
     break;
+  case ELF::EM_IA_64:
+    ECase(SHT_IA_64_EXT);
+    ECase(SHT_IA_64_UNWIND);
+    break;
   case ELF::EM_MIPS:
     ECase(SHT_MIPS_REGINFO);
     ECase(SHT_MIPS_OPTIONS);

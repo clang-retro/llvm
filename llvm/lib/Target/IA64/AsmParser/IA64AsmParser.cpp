@@ -26,6 +26,7 @@
 #include "MCTargetDesc/IA64MCAsmInfo.h"
 #include "MCTargetDesc/IA64MCTargetDesc.h"
 #include "MCTargetDesc/IA64TargetStreamer.h"
+#include "MCTargetDesc/IA64UnwindInfo.h"
 #include "TargetInfo/IA64TargetInfo.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/MC/MCContext.h"
@@ -37,6 +38,7 @@
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCSymbolELF.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Compiler.h"
@@ -130,6 +132,11 @@ class IA64AsmParser : public MCTargetAsmParser {
   bool parseDataStatement(StringRef Name, SMLoc Loc, bool &Handled);
   /// Eat the rest of the statement (an unwind or hint directive).
   void eatStatement();
+  /// The names of the open .proc.
+  SmallVector<MCSymbol *, 2> ProcSyms;
+  /// Parse an unwind directive \p D and forward it to the target streamer.
+  /// Return ParseStatus::NoMatch if \p D is not one.
+  ParseStatus parseUnwindDirective(StringRef D, SMLoc Loc);
 
 public:
   enum IA64MatchResultTy {
@@ -391,6 +398,14 @@ bool IA64AsmParser::parseIA64Expr(const MCExpr *&Res) {
   return false;
 }
 
+/// True if identifier \p Tok had a '#' suffix in the source. The lexer
+/// removes the '#' from the name, but the source text still has it after the
+/// name.
+static bool hasHashSuffix(const AsmToken &Tok) {
+  StringRef Name = Tok.getString();
+  return !Name.empty() && Name.end()[0] == '#';
+}
+
 bool IA64AsmParser::parseOperand(IA64Opnd &Op) {
   MCAsmParser &P = getParser();
   Op.Loc = P.getTok().getLoc();
@@ -410,7 +425,8 @@ bool IA64AsmParser::parseOperand(IA64Opnd &Op) {
     return false;
   }
 
-  if (P.getTok().is(AsmToken::Identifier)) {
+  // A name with a '#' suffix, such as f3#, is a symbol, not a register.
+  if (P.getTok().is(AsmToken::Identifier) && !hasHashSuffix(P.getTok())) {
     StringRef Name = P.getTok().getString();
     if (lookupRegister(Name, Op.Kind, Op.Num)) {
       P.Lex();
@@ -855,55 +871,154 @@ ParseStatus IA64AsmParser::parseDirective(AsmToken DirectiveID) {
       return ParseStatus::Success;
   }
 
-  // Directives that do not change the object: unwind information (not
-  // written yet), predicate relations for dependency checks, and the
-  // assembler modes of GNU as.
+  ParseStatus Unwind = parseUnwindDirective(D, DirectiveID.getLoc());
+  if (!Unwind.isNoMatch())
+    return Unwind;
+
+  // Directives that do not change the object: predicate relations for
+  // dependency checks, and the assembler modes of GNU as.
   if (StringSwitch<bool>(D)
-          .Cases({".proc",
-                  ".endp",
-                  ".prologue",
-                  ".body",
-                  ".save",
-                  ".savesp",
-                  ".savepsp",
-                  ".fframe",
-                  ".vframe",
-                  ".vframesp",
-                  ".vframepsp",
-                  ".restore",
-                  ".restorereg",
-                  ".spill",
-                  ".spillreg",
-                  ".spillsp",
-                  ".spillpsp",
-                  ".label_state",
-                  ".copy_state",
-                  ".unwabi",
-                  ".unwentry",
-                  ".personality",
-                  ".handlerdata",
-                  ".save.g",
-                  ".save.f",
-                  ".save.b",
-                  ".save.gf",
-                  ".altrp",
-                  ".pred.rel",
-                  ".pred.rel.clear",
-                  ".pred.rel.imply",
-                  ".pred.rel.mutex",
-                  ".pred.safe_across_calls",
-                  ".psr",
-                  ".radix",
-                  ".explicit",
-                  ".auto",
-                  ".default",
-                  ".mf",
-                  ".lsb"},
+          .Cases({".pred.rel", ".pred.rel.clear", ".pred.rel.imply",
+                  ".pred.rel.mutex", ".pred.safe_across_calls", ".psr",
+                  ".radix", ".explicit", ".auto", ".default", ".mf", ".lsb"},
                  true)
           .Default(false)) {
     eatStatement();
     return ParseStatus::Success;
   }
+  return ParseStatus::NoMatch;
+}
+
+ParseStatus IA64AsmParser::parseUnwindDirective(StringRef D, SMLoc Loc) {
+  MCAsmParser &P = getParser();
+  IA64TargetStreamer &TS = getTS();
+  auto ParseCount = [&](int64_t &V, StringRef What) {
+    SMLoc L = P.getTok().getLoc();
+    if (P.parseAbsoluteExpression(V))
+      return true;
+    if (V < 0 || V > UINT32_MAX)
+      return Error(L, What + " is out of range");
+    return false;
+  };
+
+  if (D == ".proc" || D == ".endp") {
+    // A list of names. The names of .proc are functions; .endp gives them a
+    // size that ends at the .endp, as in GNU as.
+    SmallVector<MCSymbol *, 2> Syms;
+    if (P.getTok().isNot(AsmToken::EndOfStatement)) {
+      do {
+        StringRef Name;
+        if (P.parseIdentifier(Name))
+          return Error(P.getTok().getLoc(), "expected a procedure name");
+        Syms.push_back(getContext().getOrCreateSymbol(Name));
+      } while (parseOptionalToken(AsmToken::Comma));
+    }
+    if (parseEOL())
+      return ParseStatus::Failure;
+    MCStreamer &Out = getStreamer();
+    if (D == ".proc") {
+      if (Syms.empty())
+        return Error(Loc, ".proc needs a procedure name");
+      for (MCSymbol *Sym : Syms)
+        Out.emitSymbolAttribute(Sym, MCSA_ELF_TypeFunction);
+      ProcSyms.assign(Syms.begin(), Syms.end());
+      TS.emitProc(Syms.front());
+      return ParseStatus::Success;
+    }
+    if (Syms.empty())
+      Syms.assign(ProcSyms.begin(), ProcSyms.end());
+    TS.emitEndP(Syms.empty() ? nullptr : Syms.front());
+    ProcSyms.clear();
+    MCSymbol *End = nullptr;
+    for (MCSymbol *Sym : Syms) {
+      auto *ELFSym = static_cast<MCSymbolELF *>(Sym);
+      if (!ELFSym->isDefined() || ELFSym->getSize())
+        continue;
+      if (!End) {
+        End = getContext().createTempSymbol();
+        Out.emitLabel(End);
+      }
+      MCContext &Ctx = getContext();
+      Out.emitELFSize(ELFSym, MCBinaryExpr::createSub(
+                                  MCSymbolRefExpr::create(End, Ctx),
+                                  MCSymbolRefExpr::create(Sym, Ctx), Ctx));
+    }
+    return ParseStatus::Success;
+  }
+  if (D == ".prologue") {
+    if (P.getTok().isNot(AsmToken::EndOfStatement))
+      return Error(Loc, ".prologue with a mask and a register is not "
+                        "supported");
+    TS.emitPrologueDirective();
+    return parseEOL();
+  }
+  if (D == ".body") {
+    TS.emitBody();
+    return parseEOL();
+  }
+  if (D == ".save") {
+    StringRef Saved;
+    SMLoc SavedLoc = P.getTok().getLoc();
+    if (P.parseIdentifier(Saved))
+      return Error(SavedLoc, "expected a register name");
+    if (!IA64::parseUnwindSaved(Saved))
+      return Error(SavedLoc, ".save of '" + Saved + "' is not supported");
+    if (P.parseToken(AsmToken::Comma, "expected ','"))
+      return ParseStatus::Failure;
+    SMLoc RegLoc = P.getTok().getLoc();
+    StringRef RegName;
+    IA64Opnd::KindTy Kind;
+    unsigned Num;
+    if (P.parseIdentifier(RegName) || !lookupRegister(RegName, Kind, Num) ||
+        Kind != IA64Opnd::GR)
+      return Error(RegLoc, "expected a general register");
+    if (parseEOL())
+      return ParseStatus::Failure;
+    TS.emitSave(Saved, "r" + std::to_string(Num));
+    return ParseStatus::Success;
+  }
+  if (D == ".fframe") {
+    int64_t Size;
+    if (ParseCount(Size, "the frame size") || parseEOL())
+      return ParseStatus::Failure;
+    TS.emitFFrame(Size);
+    return ParseStatus::Success;
+  }
+  if (D == ".restore") {
+    StringRef Reg;
+    SMLoc RegLoc = P.getTok().getLoc();
+    if (P.parseIdentifier(Reg) || Reg != "sp")
+      return Error(RegLoc, "expected 'sp'");
+    int64_t ECount = 0;
+    if (parseOptionalToken(AsmToken::Comma) &&
+        ParseCount(ECount, "the epilogue count"))
+      return ParseStatus::Failure;
+    if (parseEOL())
+      return ParseStatus::Failure;
+    TS.emitRestoreSP(unsigned(ECount));
+    return ParseStatus::Success;
+  }
+  if (D == ".label_state" || D == ".copy_state") {
+    int64_t Label;
+    if (ParseCount(Label, "the label") || parseEOL())
+      return ParseStatus::Failure;
+    if (D == ".label_state")
+      TS.emitLabelState(unsigned(Label));
+    else
+      TS.emitCopyState(unsigned(Label));
+    return ParseStatus::Success;
+  }
+  // Unwind directives that this assembler does not write yet. Ignoring them
+  // would give wrong unwind information.
+  if (StringSwitch<bool>(D)
+          .Cases({".savesp", ".savepsp", ".vframe", ".vframesp", ".vframepsp",
+                  ".restorereg", ".spill", ".spillreg", ".spillsp", ".spillpsp",
+                  ".unwabi", ".unwentry", ".personality", ".handlerdata",
+                  ".save.g", ".save.f", ".save.b", ".save.gf", ".altrp"},
+                 true)
+          .Default(false))
+    return Error(Loc,
+                 "'" + D + "' is not supported by the integrated assembler");
   return ParseStatus::NoMatch;
 }
 
