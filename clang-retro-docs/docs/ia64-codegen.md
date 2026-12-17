@@ -125,6 +125,23 @@ speculative advanced loads (`ldfd.sa`, `ldfs.sa`). A check load
   load.
 - `-mllvm -ia64-control-spec=false` disables control speculation.
 
+`IA64IntControlSpec` does the same for integer loads, after register
+allocation (thus no NaT value is spilled with `st8`). It is off by default.
+`-mllvm -ia64-int-control-spec` turns it on.
+
+- It moves up to 4 loads from the top of the likely successor into the
+  block with the branch, as `ld8.sa` (and `ld1.sa`, `ld2.sa`, `ld4.sa`).
+  The successor must have one predecessor. A load moves only if no store,
+  call or instruction with side effects comes before it.
+- The register of the load must be dead at the end of the block and on
+  the other path. If it is not free, the pass uses a free scratch register
+  (r2, r3, r8-r11, r14-r31) and changes the uses to that register.
+- On Itanium 2 an integer load that hits the first-level cache takes 1
+  cycle, and the use of the check load must be in a later instruction
+  group. Thus the move gives no cycles on a cache hit, and it uses one more
+  M slot. It can help when the load misses the cache. Measure it on
+  hardware before you turn it on.
+
 ## Counted loops
 
 The HardwareLoops pass changes an innermost loop with a known iteration

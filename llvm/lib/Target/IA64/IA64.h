@@ -26,12 +26,14 @@ FunctionPass *createIA64BundleOrderPass();
 FunctionPass *createIA64SaveLoopCountPass();
 FunctionPass *createIA64DataSpeculationPass();
 FunctionPass *createIA64CheckLoadFixupPass();
+FunctionPass *createIA64IntControlSpecPass();
 FunctionPass *createIA64BranchHintsPass();
 FunctionPass *createIA64SplitStoreAddressPass();
 FunctionPass *createIA64RegionSchedulePass();
 void initializeIA64DAGToDAGISelLegacyPass(PassRegistry &);
 void initializeIA64DataSpeculationPass(PassRegistry &);
 void initializeIA64CheckLoadFixupPass(PassRegistry &);
+void initializeIA64IntControlSpecPass(PassRegistry &);
 void initializeIA64BranchHintsPass(PassRegistry &);
 void initializeIA64RegionSchedulePass(PassRegistry &);
 

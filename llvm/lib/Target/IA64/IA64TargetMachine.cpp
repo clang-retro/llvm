@@ -41,6 +41,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeIA64Target() {
   initializeIA64DAGToDAGISelLegacyPass(PR);
   initializeIA64DataSpeculationPass(PR);
   initializeIA64CheckLoadFixupPass(PR);
+  initializeIA64IntControlSpecPass(PR);
   initializeIA64BranchHintsPass(PR);
   initializeIA64RegionSchedulePass(PR);
 }
@@ -174,6 +175,7 @@ public:
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
   void addPreRegAlloc() override;
+  void addPreSched2() override;
 };
 } // end anonymous namespace
 
@@ -250,6 +252,13 @@ void IA64PassConfig::addPreRegAlloc() {
   addPass(createIA64DataSpeculationPass());
   // Give the caller its ar.lc back in a function with counted loops.
   addPass(createIA64SaveLoopCountPass());
+}
+
+void IA64PassConfig::addPreSched2() {
+  // Move integer loads above branches as ld.sa. After register allocation,
+  // so that no NaT value is spilled with st8.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createIA64IntControlSpecPass());
 }
 
 void IA64PassConfig::addPreEmitPass() {
