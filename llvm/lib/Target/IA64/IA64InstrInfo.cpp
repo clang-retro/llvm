@@ -214,7 +214,7 @@ static MachineInstr *findInvertibleCompare(MachineBasicBlock &MBB,
   const MachineRegisterInfo &MRI = MBB.getParent()->getRegInfo();
   const TargetRegisterInfo *TRI = MRI.getTargetRegisterInfo();
   if (Pred.isVirtual()) {
-    MachineInstr *Def = MRI.getVRegDef(Pred);
+    MachineInstr *Def = MRI.getUniqueVRegDef(Pred);
     if (!Def || Def->getParent() != &MBB ||
         !invertedCompare(Def->getOpcode()) || !MRI.hasOneNonDBGUse(Pred))
       return nullptr;
@@ -387,7 +387,7 @@ unsigned IA64InstrInfo::insertBranch(
       Register Pred = Cond[0].getReg();
       MachineInstr *Cmp = nullptr;
       if (Pred.isVirtual()) {
-        Cmp = MBB.getParent()->getRegInfo().getVRegDef(Pred);
+        Cmp = MBB.getParent()->getRegInfo().getUniqueVRegDef(Pred);
       } else {
         for (MachineInstr &I : llvm::reverse(MBB)) {
           if (I.isDebugInstr())
@@ -481,7 +481,7 @@ bool IA64InstrInfo::isPredicable(const MachineInstr &MI) const {
 /// register.
 static Register findComplementPred(const MachineRegisterInfo &MRI,
                                    Register P) {
-  MachineInstr *Cmp = MRI.getVRegDef(P);
+  MachineInstr *Cmp = MRI.getUniqueVRegDef(P);
   if (!Cmp || !IA64::getPairFormByPair(Cmp->getOpcode()))
     return Register();
   return Cmp->getOperand(0).getReg() == P ? Cmp->getOperand(1).getReg()
@@ -496,7 +496,7 @@ static Register getComplementPred(const TargetInstrInfo &TII,
                                   MachineRegisterInfo &MRI, Register P) {
   if (Register C = findComplementPred(MRI, P))
     return C;
-  MachineInstr *Cmp = MRI.getVRegDef(P);
+  MachineInstr *Cmp = MRI.getUniqueVRegDef(P);
   const IA64::IA64PairForm *F =
       Cmp ? IA64::getPairFormByBase(Cmp->getOpcode()) : nullptr;
   if (!F)
@@ -674,7 +674,7 @@ bool IA64InstrInfo::canInsertSelect(const MachineBasicBlock &MBB,
 static bool foldSelect(MachineRegisterInfo &MRI, MachineBasicBlock &MBB,
                        Register Dst, Register Val, Register Other,
                        Register P) {
-  MachineInstr *Def = MRI.getVRegDef(Val);
+  MachineInstr *Def = MRI.getUniqueVRegDef(Val);
   if (!P || !Def || Def->getParent() != &MBB)
     return false;
   const IA64::IA64PredForm *F = IA64::getPredFormByPred(Def->getOpcode());
@@ -683,12 +683,13 @@ static bool foldSelect(MachineRegisterInfo &MRI, MachineBasicBlock &MBB,
       !MRI.hasOneNonDBGUse(Val))
     return false;
   MachineOperand &OldMO = Def->getOperand(F->OldIdx);
-  MachineInstr *OldDef = MRI.getVRegDef(OldMO.getReg());
+  MachineInstr *OldDef = MRI.getUniqueVRegDef(OldMO.getReg());
   if (!OldDef || !OldDef->isImplicitDef() ||
       !MRI.hasOneNonDBGUse(OldMO.getReg()))
     return false;
   // Other must be defined before Def.
-  if (MachineInstr *OD = MRI.getVRegDef(Other); OD && OD->getParent() == &MBB) {
+  if (MachineInstr *OD = MRI.getUniqueVRegDef(Other);
+      OD && OD->getParent() == &MBB) {
     MachineBasicBlock::iterator I = MBB.begin();
     while (I != Def->getIterator() && &*I != OD)
       ++I;
@@ -943,11 +944,26 @@ bool IA64InstrInfo::getMemOperandsWithOffsetWidth(
   int Idx = addressOperand(MI.getOpcode(), IncIdx);
   if (Idx < 0 || !MI.hasOneMemOperand())
     return false;
-  const MachineOperand &Base = MI.getOperand(Idx);
-  if (!Base.isReg() && !Base.isFI())
+  const MachineOperand *Base = &MI.getOperand(Idx);
+  if (!Base->isReg() && !Base->isFI())
     return false;
-  BaseOps.push_back(&Base);
   Offset = 0;
+  // IA-64 has no register + offset address. In SSA form, look through an
+  // "adds rB = imm, rA" in the same block, so that a[i] and a[i - 1] get
+  // the same base and different offsets. The pipeliner then knows that the
+  // accesses do not overlap. A post-increment access keeps its own base.
+  const MachineFunction &MF = *MI.getMF();
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  if (!IncIdx && Base->isReg() && Base->getReg().isVirtual() && MRI.isSSA())
+    if (const MachineInstr *Def = MRI.getUniqueVRegDef(Base->getReg()))
+      if (Def->getOpcode() == IA64::ADDS &&
+          Def->getParent() == MI.getParent() && Def->getOperand(1).isReg() &&
+          Def->getOperand(1).getReg().isVirtual() &&
+          Def->getOperand(2).isImm()) {
+        Base = &Def->getOperand(1);
+        Offset = Def->getOperand(2).getImm();
+      }
+  BaseOps.push_back(Base);
   OffsetIsScalable = false;
   Width = (*MI.memoperands_begin())->getSize();
   return true;
@@ -955,6 +971,11 @@ bool IA64InstrInfo::getMemOperandsWithOffsetWidth(
 
 bool IA64InstrInfo::getIncrementValue(const MachineInstr &MI,
                                       int &Value) const {
+  // An "adds r = imm, r" that steps a pointer in a loop.
+  if (MI.getOpcode() == IA64::ADDS && MI.getOperand(2).isImm()) {
+    Value = MI.getOperand(2).getImm();
+    return true;
+  }
   unsigned IncIdx;
   if (addressOperand(MI.getOpcode(), IncIdx) < 0 || !IncIdx ||
       !MI.getOperand(IncIdx).isImm())

@@ -1818,6 +1818,13 @@ void IA64TargetLowering::AdjustInstrPostInstrSelection(
   // The call's only explicit operand (0) is the target: a GlobalAddress (direct
   // call to a known function), an ExternalSymbol (always external), or a
   // register (BRCALL_INDIRECT) - never provably local.
+  // Operand 1 is the returns-twice flag from instruction selection (see
+  // below). Read it and remove it: the call instructions have only the
+  // target as an explicit operand, and the machine verifier rejects an
+  // extra one.
+  bool CallReturnsTwice = MI.getOperand(1).getImm() != 0;
+  MI.removeOperand(1);
+
   const MachineOperand &Target = MI.getOperand(0);
   bool IsLocal = Target.isGlobal() && Target.getGlobal()->isDSOLocal();
   if (!IsLocal)
@@ -1845,7 +1852,8 @@ void IA64TargetLowering::AdjustInstrPostInstrSelection(
   // Whether *this* call site is returns_twice: LowerCall reads it off CLI.CB
   // (the IR call, which carries the attribute whether the callee is direct or
   // - as for BRCALL_INDIRECT - reached through a register with no associated
-  // Function to query here) and threads it through as operand 1, matching how
+  // Function to query here) and threads it through as operand 1 (read and
+  // removed above), matching how
   // AArch64/ARM/RISC-V/Sparc key their own per-call-site returns_twice
   // handling off CLI.CB rather than the calls' resolved GlobalValue.
   //
@@ -1856,7 +1864,6 @@ void IA64TargetLowering::AdjustInstrPostInstrSelection(
   // separately and is skipped by the frame-sizing scan (isPhysRegUsed's
   // SkipRegMaskTest), so it constrains the allocator without inflating the
   // frame.
-  bool CallReturnsTwice = MI.getOperand(1).getImm() != 0;
   if (CallReturnsTwice) {
     MachineFunction &MF = *MI.getMF();
     unsigned NumRegs = MF.getSubtarget().getRegisterInfo()->getNumRegs();

@@ -26,6 +26,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Function.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Transforms/Scalar.h"
@@ -41,6 +42,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeIA64Target() {
   initializeIA64DAGToDAGISelLegacyPass(PR);
   initializeIA64DataSpeculationPass(PR);
   initializeIA64CheckLoadFixupPass(PR);
+  initializeIA64IntControlSpecPass(PR);
   initializeIA64BranchHintsPass(PR);
   initializeIA64RegionSchedulePass(PR);
 }
@@ -174,8 +176,34 @@ public:
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
   void addPreRegAlloc() override;
+  void addPreSched2() override;
 };
 } // end anonymous namespace
+
+static cl::opt<bool> EnableIA64LoopVersioning(
+    "ia64-loop-versioning", cl::Hidden, cl::init(true),
+    cl::desc("Version small loops with a run-time alias check, so that the "
+             "software pipeliner can overlap their iterations"));
+
+/// Add the IA-64 IR passes to the pass pipelines of \p PB, and let opt run
+/// them by name.
+void IA64TargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
+  PB.registerPipelineParsingCallback(
+      [](StringRef Name, FunctionPassManager &FPM,
+         ArrayRef<PassBuilder::PipelineElement>) {
+        if (Name != "ia64-loop-versioning")
+          return false;
+        FPM.addPass(IA64LoopVersioningPass());
+        return true;
+      });
+  // Before the loop vectorizer: the loops are rotated there.
+  PB.registerVectorizerStartEPCallback(
+      [](FunctionPassManager &FPM, OptimizationLevel Level) {
+        if (EnableIA64LoopVersioning &&
+            (Level == OptimizationLevel::O2 || Level == OptimizationLevel::O3))
+          FPM.addPass(IA64LoopVersioningPass());
+      });
+}
 
 TargetTransformInfo
 IA64TargetMachine::getTargetTransformInfo(const Function &F) const {
@@ -250,6 +278,13 @@ void IA64PassConfig::addPreRegAlloc() {
   addPass(createIA64DataSpeculationPass());
   // Give the caller its ar.lc back in a function with counted loops.
   addPass(createIA64SaveLoopCountPass());
+}
+
+void IA64PassConfig::addPreSched2() {
+  // Move integer loads above branches as ld.sa. After register allocation,
+  // so that no NaT value is spilled with st8.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createIA64IntControlSpecPass());
 }
 
 void IA64PassConfig::addPreEmitPass() {

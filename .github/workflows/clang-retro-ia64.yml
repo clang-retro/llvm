@@ -1,4 +1,4 @@
-# Build llc, clang and lld with only the IA-64 back end and run the IA-64
+# Build llc, opt, clang and lld with only the IA-64 back end and run the IA-64
 # tests: llvm/test/CodeGen/IA64, llvm/test/MC/IA64, clang/test/CodeGen/ia64-*.c,
 # clang/test/Driver/ia64-*.c and lld/test/ELF/ia64-*.s.
 #
@@ -89,7 +89,7 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc llvm-mc clang lld FileCheck not count split-file llvm-objcopy llvm-readobj llvm-readelf llvm-objdump llvm-config
+        run: ninja -C build llc opt llvm-mc clang lld FileCheck not count split-file llvm-objcopy llvm-readobj llvm-readelf llvm-objdump llvm-config
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/IA64 llvm/test/MC/IA64
