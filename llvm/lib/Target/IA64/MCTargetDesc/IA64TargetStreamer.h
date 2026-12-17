@@ -60,6 +60,14 @@ public:
   virtual void emitCopyState(unsigned N) {}
   /// Mark the point where sp is restored to its on-entry value: ".restore sp".
   virtual void emitRestoreSP() {}
+
+  /// Start an explicit bundle: "{".
+  virtual void emitBundleBegin() {}
+  /// Set the template of the explicit bundle: ".mii" and the others.
+  /// \p Code is the template code without stops.
+  virtual void emitBundleTemplate(unsigned Code) {}
+  /// End the explicit bundle: "}".
+  virtual void emitBundleEnd() {}
 };
 
 // Textual (.s) output for GNU gas.
@@ -79,6 +87,9 @@ public:
   void emitLabelState(unsigned N) override;
   void emitCopyState(unsigned N) override;
   void emitRestoreSP() override;
+  void emitBundleBegin() override;
+  void emitBundleTemplate(unsigned Code) override;
+  void emitBundleEnd() override;
 };
 
 } // end namespace llvm

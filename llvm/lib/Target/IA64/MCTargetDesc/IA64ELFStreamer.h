@@ -20,6 +20,7 @@
 #include "IA64MCCodeEmitter.h"
 #include "IA64TargetStreamer.h"
 #include "llvm/MC/MCELFStreamer.h"
+#include <optional>
 #include <vector>
 
 namespace llvm {
@@ -34,6 +35,26 @@ class IA64ELFStreamer : public MCELFStreamer {
   std::vector<Pending> Queue;
   /// The subtarget of the kept instructions.
   const MCSubtargetInfo *QueueSTI = nullptr;
+
+  /// True between '{' and '}': the kept instructions make one bundle.
+  bool Explicit = false;
+  /// The template code of the open explicit bundle, or -1.
+  int ExplicitTemplate = -1;
+  /// An explicit bundle after its '}'. It waits for a ';;' that sets the
+  /// stop at its end.
+  struct ClosedBundle {
+    int Template;
+    std::vector<Pending> Items;
+    bool EndStop;
+  };
+  std::optional<ClosedBundle> Closed;
+
+  /// Write one bundle of template \p T with the instructions of \p Work
+  /// that \p Assign gives for each slot (-1 for a nop).
+  void emitBundle(const IA64::BundleTemplate &T, const int Assign[3],
+                  ArrayRef<Pending> Work, const MCSubtargetInfo &STI);
+  /// Write the closed explicit bundle, if there is one.
+  void emitClosedBundle();
 
   /// The code emitter of the assembler, which encodes the slots.
   IA64MCCodeEmitter &getIA64Emitter();
@@ -52,6 +73,18 @@ public:
   /// Encode \p Inst and keep it for the next bundle. A STOP pseudo marks a
   /// stop after the last kept instruction.
   void emitInstruction(const MCInst &Inst, const MCSubtargetInfo &STI) override;
+
+  /// End the instruction group at the end of a section: the closed explicit
+  /// bundle gets a stop at its end. (A sequence that flushBundles writes
+  /// always ends with a stop.)
+  void endGroup();
+
+  /// Start an explicit bundle ('{').
+  void beginExplicitBundle();
+  /// Set the template of the explicit bundle (.mii and the others).
+  void setExplicitTemplate(unsigned Code) { ExplicitTemplate = int(Code); }
+  /// End the explicit bundle ('}').
+  void endExplicitBundle();
 
   /// The overrides below write out the kept instructions first, then do the
   /// operation of MCELFStreamer: each one needs a bundle boundary.
@@ -81,6 +114,10 @@ public:
   IA64TargetELFStreamer(MCStreamer &S, const MCSubtargetInfo &STI);
   /// Write out the instructions that are kept at the end of the file.
   void finish() override;
+  /// Forward the explicit-bundle directives to IA64ELFStreamer.
+  void emitBundleBegin() override;
+  void emitBundleTemplate(unsigned Code) override;
+  void emitBundleEnd() override;
 };
 
 /// Make the IA-64 object streamer.

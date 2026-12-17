@@ -944,3 +944,8 @@ def STOP : PseudoInstIA64<(outs), (ins variable_ops), ";;">;
 // template, the three 41-bit slots, and then a (kind, expression) pair for each
 // fixup. Never printed: the asm path prints the instructions themselves.
 def BUNDLE128 : PseudoInstIA64<(outs), (ins variable_ops), "">;
+
+// One instruction that the assembly parser has encoded already. The operands
+// are the unit (IA64::UnitKind), the slot, the L slot of an L+X instruction,
+// a branch flag, and then a (kind, expression) pair for each fixup.
+def RAWSLOT : PseudoInstIA64<(outs), (ins variable_ops), "">;

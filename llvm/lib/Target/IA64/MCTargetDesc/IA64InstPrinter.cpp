@@ -11,9 +11,11 @@
 //===----------------------------------------------------------------------===//
 
 #include "IA64InstPrinter.h"
+#include "IA64MCTargetDesc.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
@@ -31,6 +33,14 @@ void IA64InstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                 StringRef Annot,
                                 const MCSubtargetInfo & /*STI*/,
                                 raw_ostream &O) {
+  // An instruction from the assembly parser has its encoding only.
+  if (MI->getOpcode() == IA64::RAWSLOT) {
+    O << "\t// slot " << format_hex(MI->getOperand(1).getImm(), 13);
+    if (MI->getOperand(2).getImm())
+      O << ", L slot " << format_hex(MI->getOperand(2).getImm(), 13);
+    printAnnotation(O, Annot);
+    return;
+  }
   printInstruction(MI, Address, O);
   printAnnotation(O, Annot);
 }

@@ -1,5 +1,5 @@
 # Build llc and clang with only the IA-64 back end and run the IA-64 tests:
-# llvm/test/CodeGen/IA64 and clang/test/CodeGen/ia64-*.c.
+# llvm/test/CodeGen/IA64, llvm/test/MC/IA64 and clang/test/CodeGen/ia64-*.c.
 #
 # A pull request runs this workflow only when it changes the IA-64 back end,
 # its tests or the shared files that the back end depends on. A push to main
@@ -11,6 +11,9 @@ on:
     paths:
       - 'llvm/lib/Target/IA64/**'
       - 'llvm/test/CodeGen/IA64/**'
+      - 'llvm/test/MC/IA64/**'
+      - 'llvm/include/llvm/MC/MCAsmInfo.h'
+      - 'llvm/lib/MC/MCParser/AsmLexer.cpp'
       - 'llvm/include/llvm/IR/RuntimeLibcalls*.td'
       - 'llvm/include/llvm/TargetParser/Triple.h'
       - 'llvm/lib/TargetParser/Triple.cpp'
@@ -79,10 +82,10 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc clang FileCheck not count llvm-readobj llvm-config
+        run: ninja -C build llc llvm-mc clang FileCheck not count llvm-readobj llvm-config
       - name: Test
         run: |
-          build/bin/llvm-lit -sv llvm/test/CodeGen/IA64
+          build/bin/llvm-lit -sv llvm/test/CodeGen/IA64 llvm/test/MC/IA64
           build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c
       - run: ccache -s
         if: always()

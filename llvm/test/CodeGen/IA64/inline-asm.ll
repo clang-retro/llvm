@@ -1,4 +1,5 @@
 ; RUN: llc -mtriple=ia64 < %s | FileCheck %s
+; RUN: llc -mtriple=ia64 -filetype=obj < %s -o /dev/null
 
 ; Inline assembly operand constraints. The backend recognises the GCC IA-64
 ; register constraints 'r' (general register) and 'f' (floating-point

@@ -218,6 +218,11 @@ protected:
   /// If true, append '#' to every non-temporary symbol reference.
   bool UseSymbolHashSuffix = false;
 
+  /// True if ";;" ends an instruction group (IA-64). The lexer gives ";;" as
+  /// an identifier at the start of a statement and as the end of a statement
+  /// after an instruction. Defaults to false.
+  bool HasGroupStopToken = false;
+
   /// This is true if data region markers should be printed as
   /// ".data_region/.end_data_region" directives. If false, use "$d/$a" labels
   /// instead.
@@ -633,6 +638,7 @@ public:
   bool supportsNameQuoting() const { return SupportsQuotedNames; }
 
   bool useSymbolHashSuffix() const { return UseSymbolHashSuffix; }
+  bool hasGroupStopToken() const { return HasGroupStopToken; }
 
   bool doesSupportDataRegionDirectives() const {
     return UseDataRegionDirectives;

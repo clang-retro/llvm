@@ -36,7 +36,7 @@ struct IA64EncodedInst {
   /// The L slot of an L+X instruction.
   uint64_t LSlot = 0;
   IA64::UnitKind Unit = IA64::UnitA;
-  /// True for a branch: the streamer ends the bundle after it, because a
+  /// True for a call: the streamer ends the bundle after it, because the
   /// call returns to the next bundle.
   bool IsBranch = false;
   /// Fixups. Their offsets are 0; the streamer sets the bundle and the slot.
@@ -44,7 +44,6 @@ struct IA64EncodedInst {
 };
 
 class IA64MCCodeEmitter : public MCCodeEmitter {
-  const MCInstrInfo &MCII;
   const MCRegisterInfo &MRI;
   MCContext &Ctx;
   /// The first output register (out0) of the frame of the last 'alloc'.
@@ -54,9 +53,8 @@ class IA64MCCodeEmitter : public MCCodeEmitter {
 
 public:
   /// Make an encoder for the registers of \p MRI.
-  IA64MCCodeEmitter(const MCInstrInfo &MCII, const MCRegisterInfo &MRI,
-                    MCContext &Ctx)
-      : MCII(MCII), MRI(MRI), Ctx(Ctx) {}
+  IA64MCCodeEmitter(const MCRegisterInfo &MRI, MCContext &Ctx)
+      : MRI(MRI), Ctx(Ctx) {}
 
   /// Encode \p MI into a slot (or an L+X slot pair).
   IA64EncodedInst encodeSlot(const MCInst &MI) const;
