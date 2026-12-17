@@ -41,6 +41,8 @@ def HasMAX : Predicate<"Subtarget->hasMAX()">,
 
 include "AlphaRegisterInfo.td"
 include "AlphaInstrInfo.td"
+include "AlphaPatterns.td"
+include "AlphaCallingConv.td"
 
 def AlphaInstrInfo : InstrInfo;
 
