@@ -31,7 +31,6 @@ public:
   void emitWinEHHandlerData(SMLoc Loc) override;
   void emitWindowsUnwindTables() override;
   void emitWindowsUnwindTables(WinEH::FrameInfo *Frame) override;
-  void finishImpl() override;
 };
 
 void AArch64WinCOFFStreamer::emitWinEHHandlerData(SMLoc Loc) {
@@ -51,13 +50,6 @@ void AArch64WinCOFFStreamer::emitWindowsUnwindTables() {
   if (!getNumWinFrameInfos())
     return;
   EHStreamer.Emit(*this);
-}
-
-void AArch64WinCOFFStreamer::finishImpl() {
-  emitFrames();
-  emitWindowsUnwindTables();
-
-  MCWinCOFFStreamer::finishImpl();
 }
 } // end anonymous namespace
 

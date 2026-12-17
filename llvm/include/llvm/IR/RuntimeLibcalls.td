@@ -98,6 +98,7 @@ def IsSPARC : LibcallPredicate<[{TT.isSPARC()}]>;
 def IsSPARC32 : LibcallPredicate<[{TT.isSPARC32()}]>;
 def IsSPARC64 : LibcallPredicate<[{TT.isSPARC64()}]>;
 def IsSuperH : LibcallPredicate<[{TT.isSuperH()}]>;
+def IsAlpha : LibcallPredicate<[{TT.getArch() == Triple::alpha}]>;
 def IsSPIRV : LibcallPredicate<[{TT.isSPIRV()}]>;
 
 def IsX86_32 : LibcallPredicate<[{TT.getArch() == Triple::x86}]>;
@@ -5238,6 +5239,20 @@ def SuperHSystemLibrary
                             "libm", "libc", "unwind"]>;
 
 def : LibraryExclusion<"compiler-rt", isSuperH, SuperH_ExcludedCalls>;
+
+//===----------------------------------------------------------------------===//
+// Alpha Runtime Libcalls
+//===----------------------------------------------------------------------===//
+
+// Alpha has no divide instruction. The code calls the usual compiler-rt
+// division helpers (__divsi3, __divdi3 and the others) with the standard
+// calling convention.
+def isAlpha : RuntimeLibcallAvailability<(all_of IsAlpha)>;
+
+def AlphaSystemLibrary
+    : SystemRuntimeLibrary<isAlpha,
+                           ["compiler-rt", "libatomic", "llvm-client-runtime",
+                            "libm", "libc"]>;
 
 //===----------------------------------------------------------------------===//
 // SPIRV Runtime Libcalls

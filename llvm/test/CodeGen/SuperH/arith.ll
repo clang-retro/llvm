@@ -216,7 +216,7 @@ define i64 @smul64(i32 %a, i32 %b) {
 ; SH1-NEXT:    .p2align 2
 ; SH1-NEXT:  ! %bb.1:
 ; SH1-NEXT:  .LCPI8_0:
-; SH1-NEXT:    .long __muldi3
+; SH1-NEXT:    .long ___muldi3
 ;
 ; SH3-LABEL: smul64:
 ; SH3:       ! %bb.0:
@@ -251,7 +251,7 @@ define i32 @mulhu(i32 %a, i32 %b) {
 ; SH1-NEXT:    .p2align 2
 ; SH1-NEXT:  ! %bb.1:
 ; SH1-NEXT:  .LCPI9_0:
-; SH1-NEXT:    .long __muldi3
+; SH1-NEXT:    .long ___muldi3
 ;
 ; SH3-LABEL: mulhu:
 ; SH3:       ! %bb.0:
@@ -279,7 +279,7 @@ define i32 @sdiv(i32 %a, i32 %b) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI10_0:
-; CHECK-NEXT:    .long __sdivsi3
+; CHECK-NEXT:    .long ___sdivsi3
 ;
 ; SH1-LABEL: sdiv:
 ; SH1:       ! %bb.0:
@@ -293,7 +293,7 @@ define i32 @sdiv(i32 %a, i32 %b) {
 ; SH1-NEXT:    .p2align 2
 ; SH1-NEXT:  ! %bb.1:
 ; SH1-NEXT:  .LCPI10_0:
-; SH1-NEXT:    .long __sdivsi3
+; SH1-NEXT:    .long ___sdivsi3
 ;
 ; SH3-LABEL: sdiv:
 ; SH3:       ! %bb.0:
@@ -307,7 +307,7 @@ define i32 @sdiv(i32 %a, i32 %b) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI10_0:
-; SH3-NEXT:    .long __sdivsi3
+; SH3-NEXT:    .long ___sdivsi3
   %r = sdiv i32 %a, %b
   ret i32 %r
 }
@@ -334,7 +334,7 @@ define i32 @urem(i32 %a, i32 %b) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI11_0:
-; CHECK-NEXT:    .long __udivsi3
+; CHECK-NEXT:    .long ___udivsi3
 ;
 ; SH1-LABEL: urem:
 ; SH1:       ! %bb.0:
@@ -368,7 +368,7 @@ define i32 @urem(i32 %a, i32 %b) {
 ; SH1-NEXT:    .p2align 2
 ; SH1-NEXT:  ! %bb.1:
 ; SH1-NEXT:  .LCPI11_0:
-; SH1-NEXT:    .long __udivsi3
+; SH1-NEXT:    .long ___udivsi3
 ;
 ; SH3-LABEL: urem:
 ; SH3:       ! %bb.0:
@@ -391,7 +391,7 @@ define i32 @urem(i32 %a, i32 %b) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI11_0:
-; SH3-NEXT:    .long __udivsi3
+; SH3-NEXT:    .long ___udivsi3
   %r = urem i32 %a, %b
   ret i32 %r
 }
@@ -610,7 +610,7 @@ define i32 @shlv(i32 %a, i32 %b) {
 ; SH1-NEXT:    .p2align 2
 ; SH1-NEXT:  ! %bb.1:
 ; SH1-NEXT:  .LCPI19_0:
-; SH1-NEXT:    .long __ashlsi3
+; SH1-NEXT:    .long ___ashlsi3
 ;
 ; SH3-LABEL: shlv:
 ; SH3:       ! %bb.0:
@@ -641,7 +641,7 @@ define i32 @lshrv(i32 %a, i32 %b) {
 ; SH1-NEXT:    .p2align 2
 ; SH1-NEXT:  ! %bb.1:
 ; SH1-NEXT:  .LCPI20_0:
-; SH1-NEXT:    .long __lshrsi3
+; SH1-NEXT:    .long ___lshrsi3
 ;
 ; SH3-LABEL: lshrv:
 ; SH3:       ! %bb.0:
@@ -673,7 +673,7 @@ define i32 @ashrv(i32 %a, i32 %b) {
 ; SH1-NEXT:    .p2align 2
 ; SH1-NEXT:  ! %bb.1:
 ; SH1-NEXT:  .LCPI21_0:
-; SH1-NEXT:    .long __ashrsi3
+; SH1-NEXT:    .long ___ashrsi3
 ;
 ; SH3-LABEL: ashrv:
 ; SH3:       ! %bb.0:

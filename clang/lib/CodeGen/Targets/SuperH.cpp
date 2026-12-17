@@ -45,7 +45,8 @@ class SuperHABIInfo : public DefaultABIInfo {
 protected:
   bool HasFPU;    ///< The CPU has an FPU (SH-2E and up).
   bool HasDouble; ///< double goes in the double registers.
-  bool IsSH4;     ///< SH-4 rules for the stack arguments.
+  bool IsSH4;     ///< The CPU is an SH-4 (little-endian complex floats).
+  bool SH4Stack;  ///< SH-4 rules for the stack arguments (SH-4 and SH-2A).
   bool LittleEndian;
 
 public:
@@ -54,6 +55,7 @@ public:
       : DefaultABIInfo(CGT), HasFPU(CGT.getTarget().hasFeature("fpu")),
         HasDouble(CGT.getTarget().hasFeature("fpu-double")),
         IsSH4(CGT.getTarget().hasFeature("sh4")),
+        SH4Stack(IsSH4 || CGT.getTarget().hasFeature("sh2a")),
         LittleEndian(CGT.getTarget().isLittleEndian()) {}
 
   /// Classifies the result and the arguments.
@@ -157,7 +159,9 @@ ABIArgInfo SuperHABIInfo::classifyReturnType(QualType Ty) const {
     if (Bytes <= 8)
       return ABIArgInfo::getDirect(
           llvm::IntegerType::get(getVMContext(), llvm::alignTo(Bytes, 4) * 8));
-    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace());
+    // GCC gives a 16-byte complex value a mode (DCmode or CDImode), not
+    // BLKmode, so it returns the value in r0 to r3.
+    return ABIArgInfo::getDirect();
   }
 
   if (isAggregateTypeForABI(Ty)) {
@@ -309,8 +313,9 @@ Address SuperHABIInfo::emitStructVAArg(CodeGenFunction &CGF, Address VAListAddr,
   }
 
   CGF.EmitBlock(OnStack);
-  if (!PassAsFloat && Size > 4 && !IsSH4) {
-    // Before SH-4, a large value on the stack ends the integer area.
+  if (!PassAsFloat && Size > 4 && !SH4Stack) {
+    // Before SH-4 (but not on the SH-2A), a large value on the stack ends
+    // the integer area.
     B.CreateStore(B.CreateLoad(NextOLimit), NextO);
   }
   llvm::Value *S = B.CreateLoad(NextStack, "stack");

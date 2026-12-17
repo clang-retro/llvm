@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "SuperHInstPrinter.h"
+#include "SuperHMCTargetDesc.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
@@ -18,6 +19,15 @@ using namespace llvm;
 
 #define DEBUG_TYPE "asm-printer"
 
+// The generated alias printer names the register classes with the target
+// name.
+namespace llvm {
+namespace SuperH {
+using namespace SH;
+} // namespace SuperH
+} // namespace llvm
+
+#define PRINT_ALIAS_INSTR
 #include "SuperHGenAsmWriter.inc"
 
 void SuperHInstPrinter::printRegName(raw_ostream &OS, MCRegister Reg) {
@@ -27,7 +37,8 @@ void SuperHInstPrinter::printRegName(raw_ostream &OS, MCRegister Reg) {
 void SuperHInstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                   StringRef Annot, const MCSubtargetInfo &STI,
                                   raw_ostream &O) {
-  printInstruction(MI, Address, O);
+  if (!printAliasInstr(MI, Address, O))
+    printInstruction(MI, Address, O);
   printAnnotation(O, Annot);
 }
 

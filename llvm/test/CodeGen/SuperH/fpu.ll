@@ -622,7 +622,7 @@ define double @dadd(double %a, double %b) {
 ; SONLY-NEXT:    .p2align 2
 ; SONLY-NEXT:  ! %bb.1:
 ; SONLY-NEXT:  .LCPI12_0:
-; SONLY-NEXT:    .long __adddf3
+; SONLY-NEXT:    .long ___adddf3
 ;
 ; SH4A-LABEL: dadd:
 ; SH4A:       ! %bb.0:
@@ -643,7 +643,7 @@ define double @dadd(double %a, double %b) {
 ; SH3E-NEXT:    .p2align 2
 ; SH3E-NEXT:  ! %bb.1:
 ; SH3E-NEXT:  .LCPI12_0:
-; SH3E-NEXT:    .long __adddf3
+; SH3E-NEXT:    .long ___adddf3
   %r = fadd double %a, %b
   ret double %r
 }
@@ -685,7 +685,7 @@ define double @dmul(double %a, double %b) {
 ; SONLY-NEXT:    .p2align 2
 ; SONLY-NEXT:  ! %bb.1:
 ; SONLY-NEXT:  .LCPI13_0:
-; SONLY-NEXT:    .long __muldf3
+; SONLY-NEXT:    .long ___muldf3
 ;
 ; SH4A-LABEL: dmul:
 ; SH4A:       ! %bb.0:
@@ -706,7 +706,7 @@ define double @dmul(double %a, double %b) {
 ; SH3E-NEXT:    .p2align 2
 ; SH3E-NEXT:  ! %bb.1:
 ; SH3E-NEXT:  .LCPI13_0:
-; SH3E-NEXT:    .long __muldf3
+; SH3E-NEXT:    .long ___muldf3
   %r = fmul double %a, %b
   ret double %r
 }
@@ -746,7 +746,7 @@ define double @fpext(float %a) {
 ; SONLY-NEXT:    .p2align 2
 ; SONLY-NEXT:  ! %bb.1:
 ; SONLY-NEXT:  .LCPI14_0:
-; SONLY-NEXT:    .long __extendsfdf2
+; SONLY-NEXT:    .long ___extendsfdf2
 ;
 ; SH4A-LABEL: fpext:
 ; SH4A:       ! %bb.0:
@@ -766,7 +766,7 @@ define double @fpext(float %a) {
 ; SH3E-NEXT:    .p2align 2
 ; SH3E-NEXT:  ! %bb.1:
 ; SH3E-NEXT:  .LCPI14_0:
-; SH3E-NEXT:    .long __extendsfdf2
+; SH3E-NEXT:    .long ___extendsfdf2
   %r = fpext float %a to double
   ret double %r
 }
@@ -806,7 +806,7 @@ define float @fptrunc(double %a) {
 ; SONLY-NEXT:    .p2align 2
 ; SONLY-NEXT:  ! %bb.1:
 ; SONLY-NEXT:  .LCPI15_0:
-; SONLY-NEXT:    .long __truncdfsf2
+; SONLY-NEXT:    .long ___truncdfsf2
 ;
 ; SH4A-LABEL: fptrunc:
 ; SH4A:       ! %bb.0:
@@ -826,7 +826,7 @@ define float @fptrunc(double %a) {
 ; SH3E-NEXT:    .p2align 2
 ; SH3E-NEXT:  ! %bb.1:
 ; SH3E-NEXT:  .LCPI15_0:
-; SH3E-NEXT:    .long __truncdfsf2
+; SH3E-NEXT:    .long ___truncdfsf2
   %r = fptrunc double %a to float
   ret float %r
 }
@@ -867,7 +867,7 @@ define i32 @dcmp(double %a, double %b) {
 ; SONLY-NEXT:    .p2align 2
 ; SONLY-NEXT:  ! %bb.1:
 ; SONLY-NEXT:  .LCPI16_0:
-; SONLY-NEXT:    .long __gtdf2
+; SONLY-NEXT:    .long ___gtdf2
 ;
 ; SH4A-LABEL: dcmp:
 ; SH4A:       ! %bb.0:
@@ -888,7 +888,7 @@ define i32 @dcmp(double %a, double %b) {
 ; SH3E-NEXT:    .p2align 2
 ; SH3E-NEXT:  ! %bb.1:
 ; SH3E-NEXT:  .LCPI16_0:
-; SH3E-NEXT:    .long __gtdf2
+; SH3E-NEXT:    .long ___gtdf2
   %c = fcmp ogt double %a, %b
   %r = zext i1 %c to i32
   ret i32 %r
@@ -1044,11 +1044,11 @@ define float @mixed(float %a, double %b) {
 ; SONLY-NEXT:    .p2align 2
 ; SONLY-NEXT:  ! %bb.1:
 ; SONLY-NEXT:  .LCPI19_0:
-; SONLY-NEXT:    .long __extendsfdf2
+; SONLY-NEXT:    .long ___extendsfdf2
 ; SONLY-NEXT:  .LCPI19_1:
-; SONLY-NEXT:    .long __adddf3
+; SONLY-NEXT:    .long ___adddf3
 ; SONLY-NEXT:  .LCPI19_2:
-; SONLY-NEXT:    .long __truncdfsf2
+; SONLY-NEXT:    .long ___truncdfsf2
 ;
 ; SH4A-LABEL: mixed:
 ; SH4A:       ! %bb.0:
@@ -1093,11 +1093,11 @@ define float @mixed(float %a, double %b) {
 ; SH3E-NEXT:    .p2align 2
 ; SH3E-NEXT:  ! %bb.1:
 ; SH3E-NEXT:  .LCPI19_0:
-; SH3E-NEXT:    .long __extendsfdf2
+; SH3E-NEXT:    .long ___extendsfdf2
 ; SH3E-NEXT:  .LCPI19_1:
-; SH3E-NEXT:    .long __adddf3
+; SH3E-NEXT:    .long ___adddf3
 ; SH3E-NEXT:  .LCPI19_2:
-; SH3E-NEXT:    .long __truncdfsf2
+; SH3E-NEXT:    .long ___truncdfsf2
   %x = fpext float %a to double
   %y = fadd double %x, %b
   %z = fptrunc double %y to float

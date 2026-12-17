@@ -653,6 +653,9 @@ def get_run_handler(triple):
         "thumbv7s-apple-darwin": (scrub_asm_arm_eabi, ASM_FUNCTION_THUMBS_DARWIN_RE),
         "thumbv7-apple-darwin": (scrub_asm_arm_eabi, ASM_FUNCTION_THUMB_DARWIN_RE),
         "thumbv7-apple-ios": (scrub_asm_arm_eabi, ASM_FUNCTION_ARM_IOS_RE),
+        # Alpha comments start with '#', and the COFF output ends each
+        # function with "# -- End function", as on X86.
+        "alpha": (scrub_asm_mips, ASM_FUNCTION_X86_RE),
         "m68k": (scrub_asm_m68k, ASM_FUNCTION_M68K_RE),
         "mips": (scrub_asm_mips, ASM_FUNCTION_MIPS_RE),
         "mos": (scrub_asm_mos, ASM_FUNCTION_MOS_RE),

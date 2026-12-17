@@ -131,9 +131,17 @@ public:
                             const MachineFunction &MF) const override;
 
   /// Return the pipeliner information of a counted loop (ar.lc and
-  /// br.cloop), or null for any other loop.
+  /// br.cloop) or of a while loop, or null for any other loop.
   std::unique_ptr<PipelinerLoopInfo>
   analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const override;
+
+  /// Return the pipeliner information of the while loop \p LoopBB that ends
+  /// with the branch \p Br back to the loop, or null.
+  std::unique_ptr<PipelinerLoopInfo> analyzeWhileLoop(MachineBasicBlock &LoopBB,
+                                                      MachineInstr &Br) const;
+
+  /// Return the speculative form (ld.s) of the load \p Opc, or 0.
+  static unsigned getSpeculativeLoadOpcode(unsigned Opc);
 
   /// Get the base and offset of the address of the load or store \p MI.
   /// IA-64 has no address offset. In SSA form, an "adds" of the address

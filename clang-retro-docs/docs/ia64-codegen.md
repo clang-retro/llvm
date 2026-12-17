@@ -16,6 +16,11 @@ exceptions that the architecture permits in one instruction group:
   register.
 - A move to `ar.pfs`, then `br.ret`.
 
+The exception for a compare applies only to a branch unit instruction.
+`chk.s` is not one, and `mov pr = r` and `mov pr.rot` are not compares.
+`mov r = pr` reads all the predicates and `mov pr = r` writes all of
+them, so the pass also finds these dependencies.
+
 Debug values and other meta instructions make no code, so they do not
 add stops. Thus `-g` does not change the instructions or the stops.
 
@@ -163,7 +168,8 @@ needs no compare and no add for its exit test.
 
 At `-O1` and higher, the MachinePipeliner pass runs on the counted loops.
 It puts the work of more than one iteration in the loop body (the
-kernel).
+kernel). It also runs on while loops, which use `br.wtop` and speculative
+loads: refer to [IA-64 while loops](ia64-while-loops.md).
 
 ### Kernel-only loops with rotating registers
 

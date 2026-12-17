@@ -119,19 +119,21 @@ def : InstRW<[WriteIA64MM], (instregex
   "^(SHL|SHRU|SHRS|POPCNT|MIX[124][LR])(_P)?$",
   "^(PADD|PSUB|PAVG|PCMP[124]|PMIN|PMAX|PMPY|PSAD|PSHL|PSHR|MUX)")>;
 def : InstRW<[WriteIA64MovL], (instregex "^MOVL")>;
-def : InstRW<[WriteIA64Load], (instregex "^LD[1248](_A|_SA|_P)?$")>;
+def : InstRW<[WriteIA64Load], (instregex "^LD[1248](_A|_SA|_S|_P)?$")>;
 def : InstRW<[WriteIA64FLoad],
-             (instregex "^LDF(4|8|E|_FILL)(_A|_SA|_P)?$", "^LDF8I$")>;
+             (instregex "^LDF(4|8|E|_FILL)(_A|_SA|_S|_P)?$", "^LDF8I$")>;
 def : InstRW<[WriteIA64LdC], (instregex "^LDF?[1248]_C$")>;
 def : InstRW<[WriteIA64Store], (instregex "^ST[1248](_P)?$",
                                           "^STF(4|8|E|_SPILL)(_P)?$",
                                           "^STF8I$")>;
 // Post-increment forms: the new address is ready after one cycle.
-def : InstRW<[WriteIA64Load, WriteIA64ALU], (instregex "^LD[1248]_POST(_P)?$")>;
-def : InstRW<[WriteIA64FLoad, WriteIA64ALU], (instregex "^LDF[48]_POST(_P)?$")>;
+def : InstRW<[WriteIA64Load, WriteIA64ALU], (instregex "^LD[1248](_S)?_POST(_P)?$")>;
+def : InstRW<[WriteIA64FLoad, WriteIA64ALU], (instregex "^LDF[48](_S)?_POST(_P)?$")>;
 def : InstRW<[WriteIA64Store], (instregex "^STF?[1248]_POST(_P)?$")>;
 def : InstRW<[WriteIA64Atomic], (instregex "^CMPXCHG")>;
 def : InstRW<[WriteIA64Store], (instregex "^LFETCH")>;
+// chk.s uses an M port. It does not wait: it only reads the NaT bit.
+def : InstRW<[WriteIA64Store], (instregex "^CHK_S_[GF]R$")>;
 def : InstRW<[WriteIA64GetF], (instregex "^GETF")>;
 def : InstRW<[WriteIA64SetF], (instregex "^SETF")>;
 def : InstRW<[WriteIA64FMA], (instregex

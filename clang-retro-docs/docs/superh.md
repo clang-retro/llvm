@@ -1,11 +1,12 @@
-# SuperH (SH-1 to SH-4A)
+# SuperH (SH-1 to SH-4A and SH-2A)
 
 The fork has a back end for the Hitachi and Renesas SuperH architecture
 (`llvm/lib/Target/SuperH`). The back end is experimental. To build it, use
 `-DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=SuperH`.
 
 The SH-4 is the CPU of the Sega Dreamcast and of many Windows CE devices.
-The SH-3 is the CPU of earlier Windows CE devices.
+The SH-3 is the CPU of earlier Windows CE devices. The SH-2A is a
+microcontroller CPU with 32-bit instructions and a double-precision FPU.
 For Windows CE on SuperH, see [Windows CE on SuperH](superh-wince.md).
 
 The first version came from the
@@ -39,10 +40,15 @@ clang accepts the GCC options:
 | `-m4-single-only` | SH-4. `double` is 32 bits. |
 | `-m4-nofpu` | SH-4. No FPU. |
 | `-m4a`, `-m4a-single`, `-m4a-single-only`, `-m4a-nofpu` | The same for the SH-4A. |
+| `-m2a`, `-m2a-single`, `-m2a-single-only`, `-m2a-nofpu` | The same for the SH-2A. GCC permits only big endian for the SH-2A. |
 | `-mb`, `-ml` | Big endian, little endian. |
 
-`-mcpu=` also accepts `sh7091` (Dreamcast), `sh7750`, `sh7751` and
-`sh7780`.
+On a triple with no OS (for example `sh4-unknown-elf`), C names get a `_`
+prefix, as with GCC `sh-elf`. Refer to
+[SuperH code generation](superh-codegen.md#symbol-names).
+
+`-mcpu=` also accepts `sh2a-nofpu`, `sh7091` (Dreamcast), `sh7750`,
+`sh7751` and `sh7780`.
 
 ## Use
 
@@ -56,17 +62,18 @@ SuperH ABI.
 
 ## Status
 
-- The assembler and the disassembler accept all the SH-1 to SH-4A
-  instructions. They give the same bytes and text as GNU binutils for all
-  65,536 encodings on each CPU.
+- The assembler and the disassembler accept all the SH-1 to SH-4A and
+  SH-2A instructions. They give the same bytes and text as GNU binutils for
+  all 65,536 16-bit encodings on each CPU, and for 786,432 32-bit SH-2A
+  encodings.
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and
   `va_arg`. Programs built with clang and GCC objects run correctly in
-  `qemu-sh4`.
+  `qemu-sh4` (SH-4, SH-4A) and in the GNU SuperH simulator (SH-2A).
 - Position-independent code (`-fPIC`) is not supported yet. Use
   `-fno-pic`.
 - The SH-1 and SH-2 shifts by a variable count and the divisions need
-  run-time functions from `libgcc`.
+  run-time functions from `libgcc`. The SH-2A has instructions for them.
 
 ## More information
 

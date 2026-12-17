@@ -333,7 +333,8 @@ MOSLegalizerInfo::MOSLegalizerInfo(const MOSSubtarget &STI) {
                                G_INTRINSIC_ROUND,
                                G_INTRINSIC_TRUNC,
                                G_INTRINSIC_ROUNDEVEN,
-                               G_FSINCOS})
+                               G_FSINCOS,
+                               G_FMODF})
       .libcallFor({S32, S64})
       .unsupported();
 

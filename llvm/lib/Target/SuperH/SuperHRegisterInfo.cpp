@@ -83,41 +83,59 @@ Register SuperHRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
   return getFrameLowering(MF)->hasFP(MF) ? SH::R14 : SH::R15;
 }
 
-/// Return the largest displacement of an @(disp,rn) form, or -1 if the
-/// instruction has no displacement operand.
-static int getMaxDisp(unsigned Opc) {
-  switch (Opc) {
-  case SH::MOVL_LDD:
-  case SH::MOVL_STD:
-    return 60;
-  case SH::MOVW_LDD:
-  case SH::MOVW_STD:
-    return 30;
-  case SH::MOVB_LDD:
-  case SH::MOVB_STD:
-    return 15;
-  default:
-    return -1;
-  }
-}
+namespace {
+/// The facts about an @(disp,rn) load or store that frame index
+/// elimination needs.
+struct DispForm {
+  /// The largest displacement, or -1 if the instruction has no
+  /// displacement operand.
+  int MaxDisp = -1;
+  /// The access size: the displacement is a multiple of it.
+  unsigned Scale = 1;
+  /// The SH-2A form with a 12-bit displacement, or 0.
+  unsigned Long = 0;
+  /// The @rn form, or 0 if there is none (movu.b, movu.w).
+  unsigned RegForm = 0;
+};
+} // namespace
 
-/// Return the @rn form of an @(disp,rn) load or store.
-static unsigned getRegisterForm(unsigned Opc) {
+/// Return the displacement facts of \p Opc.
+static DispForm getDispForm(unsigned Opc) {
   switch (Opc) {
   case SH::MOVL_LDD:
-    return SH::MOVL_LD;
+    return {60, 4, SH::MOVL_LDD12, SH::MOVL_LD};
   case SH::MOVL_STD:
-    return SH::MOVL_ST;
+    return {60, 4, SH::MOVL_STD12, SH::MOVL_ST};
   case SH::MOVW_LDD:
-    return SH::MOVW_LD;
+    return {30, 2, SH::MOVW_LDD12, SH::MOVW_LD};
   case SH::MOVW_STD:
-    return SH::MOVW_ST;
+    return {30, 2, SH::MOVW_STD12, SH::MOVW_ST};
   case SH::MOVB_LDD:
-    return SH::MOVB_LD;
+    return {15, 1, SH::MOVB_LDD12, SH::MOVB_LD};
   case SH::MOVB_STD:
-    return SH::MOVB_ST;
+    return {15, 1, SH::MOVB_STD12, SH::MOVB_ST};
+  case SH::MOVL_LDD12:
+    return {4095 * 4, 4, 0, SH::MOVL_LD};
+  case SH::MOVL_STD12:
+    return {4095 * 4, 4, 0, SH::MOVL_ST};
+  case SH::MOVW_LDD12:
+    return {4095 * 2, 2, 0, SH::MOVW_LD};
+  case SH::MOVW_STD12:
+    return {4095 * 2, 2, 0, SH::MOVW_ST};
+  case SH::MOVB_LDD12:
+    return {4095, 1, 0, SH::MOVB_LD};
+  case SH::MOVB_STD12:
+    return {4095, 1, 0, SH::MOVB_ST};
+  case SH::MOVUW_LDD12:
+    return {4095 * 2, 2, 0, 0};
+  case SH::MOVUB_LDD12:
+    return {4095, 1, 0, 0};
+  case SH::FMOVS_LDD12:
+    return {4095 * 4, 4, 0, SH::FMOVS_LD};
+  case SH::FMOVS_STD12:
+    return {4095 * 4, 4, 0, SH::FMOVS_ST};
   default:
-    llvm_unreachable("not a displacement form");
+    return {};
   }
 }
 
@@ -157,20 +175,34 @@ bool SuperHRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     return Tmp;
   };
 
-  int MaxDisp = getMaxDisp(Opc);
-  if (MaxDisp >= 0) {
+  DispForm Form = getDispForm(Opc);
+  if (Form.MaxDisp >= 0) {
     MachineOperand &DispMO = MI.getOperand(FIOperandNum + 1);
     Offset += DispMO.getImm();
-    unsigned Scale = MaxDisp == 60 ? 4 : MaxDisp == 30 ? 2 : 1;
-    if (Offset >= 0 && Offset <= MaxDisp && Offset % Scale == 0) {
+    auto Fits = [&](int64_t Max) {
+      return Offset >= 0 && Offset <= Max && Offset % Form.Scale == 0;
+    };
+    // On the SH-2A, a 16-bit form whose displacement is too large becomes
+    // the 32-bit form with a 12-bit displacement. The operands are the
+    // same.
+    if (!Fits(Form.MaxDisp) && Form.Long && STI.hasSH2A() &&
+        Fits(int64_t(Form.MaxDisp / 15) * 4095)) {
+      MI.setDesc(TII.get(Form.Long));
+      Form.MaxDisp = Form.MaxDisp / 15 * 4095;
+    }
+    if (Fits(Form.MaxDisp)) {
       MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false);
       DispMO.setImm(Offset);
       return false;
     }
     Register Tmp = MakeAddress(Offset);
     MI.getOperand(FIOperandNum).ChangeToRegister(Tmp, false, false, true);
-    MI.removeOperand(FIOperandNum + 1);
-    MI.setDesc(TII.get(getRegisterForm(Opc)));
+    if (Form.RegForm) {
+      MI.removeOperand(FIOperandNum + 1);
+      MI.setDesc(TII.get(Form.RegForm));
+    } else {
+      DispMO.setImm(0);
+    }
     return false;
   }
 

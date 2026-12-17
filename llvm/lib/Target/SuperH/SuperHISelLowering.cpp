@@ -101,8 +101,9 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
   for (auto Op : {ISD::ADDC, ISD::ADDE, ISD::SUBC, ISD::SUBE})
     setOperationAction(Op, MVT::i32, Legal);
 
-  // Multiply and divide. The divisions call __sdivsi3 and __udivsi3; a
-  // remainder is a division, a multiply and a subtract, as GCC does.
+  // Multiply and divide. The divisions call __sdivsi3 and __udivsi3, except
+  // on the SH-2A; a remainder is a division, a multiply and a subtract, as
+  // GCC does.
   if (STI.hasSH2()) {
     setOperationAction(ISD::MUL, MVT::i32, Legal);
     setOperationAction(ISD::MULHS, MVT::i32, Legal);
@@ -116,8 +117,10 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::SMUL_LOHI, MVT::i32, Expand);
     setOperationAction(ISD::UMUL_LOHI, MVT::i32, Expand);
   }
-  setOperationAction(ISD::SDIV, MVT::i32, Expand);
-  setOperationAction(ISD::UDIV, MVT::i32, Expand);
+  // The SH-2A has divs and divu, as GCC uses them.
+  const auto DivAction = STI.hasSH2A() ? Legal : Expand;
+  setOperationAction(ISD::SDIV, MVT::i32, DivAction);
+  setOperationAction(ISD::UDIV, MVT::i32, DivAction);
   setOperationAction(ISD::SREM, MVT::i32, Custom);
   setOperationAction(ISD::UREM, MVT::i32, Custom);
   setOperationAction(ISD::SDIVREM, MVT::i32, Expand);
@@ -156,7 +159,8 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::FP_TO_UINT, MVT::i32, Expand);
     setOperationAction(ISD::UINT_TO_FP, MVT::i32, Expand);
   }
-  if (isTypeLegal(MVT::f32) && !Subtarget.hasSH3())
+  // fsqrt is on the SH-3E, the SH-4 and the SH-2A, but not on the SH-2E.
+  if (isTypeLegal(MVT::f32) && !Subtarget.hasDynShift())
     setOperationAction(ISD::FSQRT, MVT::f32, Expand);
   if (isTypeLegal(MVT::f64)) {
     setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
@@ -615,10 +619,11 @@ SDValue SuperHTargetLowering::lowerMUL(SDValue Op, SelectionDAG &DAG) const {
 }
 
 /// Shifts. A shift by a constant is legal (the instruction selector picks
-/// the instructions). A variable shift is legal on the SH-3 (shad, shld).
+/// the instructions). A variable shift is legal on the SH-3 and the SH-2A
+/// (shad, shld).
 /// On the SH-1 and SH-2 it calls __ashlsi3, __lshrsi3 or __ashrsi3.
 SDValue SuperHTargetLowering::lowerShift(SDValue Op, SelectionDAG &DAG) const {
-  if (isa<ConstantSDNode>(Op.getOperand(1)) || Subtarget.hasSH3())
+  if (isa<ConstantSDNode>(Op.getOperand(1)) || Subtarget.hasDynShift())
     return Op;
   RTLIB::Libcall LC = Op.getOpcode() == ISD::SHL   ? RTLIB::SHL_I32
                       : Op.getOpcode() == ISD::SRL ? RTLIB::SRL_I32
@@ -776,8 +781,11 @@ void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
     return;
   }
   const bool HasFPU = Subtarget.hasFPRegs();
-  const bool IsSH4 = Subtarget.hasSH4();
-  const bool SwapSingles = IsSH4 && Subtarget.isLittleEndian();
+  // GCC uses the SH-4 rules for the stack arguments on the SH-4 and on the
+  // SH-2A (TARGET_SH4 || TARGET_SH2A). It swaps the singles only on a
+  // little-endian SH-4.
+  const bool IsSH4 = Subtarget.hasSH4() || Subtarget.hasSH2A();
+  const bool SwapSingles = Subtarget.hasSH4() && Subtarget.isLittleEndian();
   unsigned IntCount = 0, FPCount = 0;
 
   for (unsigned I = 0, E = VTs.size(); I != E;) {

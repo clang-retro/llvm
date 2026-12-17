@@ -138,3 +138,10 @@ class PALForm<dag outs, dag ins, string asmstr>
 
   let Inst{25-0} = func;
 }
+
+/// A pseudo-instruction that the assembler cannot see.
+class Pseudo<dag outs, dag ins, string asmstr, list<dag> pattern>
+    : AlphaInst<0, outs, ins, asmstr, pattern> {
+  let isPseudo = 1;
+  let isCodeGenOnly = 1;
+}

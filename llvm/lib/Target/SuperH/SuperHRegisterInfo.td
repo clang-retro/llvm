@@ -72,6 +72,8 @@ def SR : SHReg<0, "sr">, DwarfRegNum<[22]>;
 
 def GBR : SHReg<0, "gbr">, DwarfRegNum<[18]>;
 def VBR : SHReg<0, "vbr">, DwarfRegNum<[19]>;
+// The jump table base register of the SH-2A (jsr/n @@(disp,tbr)).
+def TBR : SHReg<0, "tbr">;
 def SSR : SHReg<0, "ssr">;
 def SPC : SHReg<0, "spc">;
 def SGR : SHReg<0, "sgr">;

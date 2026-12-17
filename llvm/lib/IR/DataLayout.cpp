@@ -679,6 +679,9 @@ Error DataLayout::parseSpecification(
     case 'a':
       ManglingMode = MM_XCOFF;
       break;
+    case '_':
+      ManglingMode = MM_ELFUnderscore;
+      break;
     }
     break;
   default:

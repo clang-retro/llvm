@@ -1,6 +1,7 @@
 # Build the LLVM tools with only the experimental DEC Alpha back end and run
-# the Alpha tests: llvm/test/MC/Alpha, llvm/test/MC/Disassembler/Alpha and
-# the Alpha COFF tests of the object tools.
+# the Alpha tests: llvm/test/CodeGen/Alpha, llvm/test/MC/Alpha,
+# llvm/test/MC/Disassembler/Alpha and the Alpha COFF tests of the object
+# tools.
 #
 # A pull request runs this workflow only when it changes the Alpha back end,
 # its tests or the shared files that they depend on. A push to main always
@@ -11,10 +12,12 @@ on:
   pull_request:
     paths:
       - 'llvm/lib/Target/Alpha/**'
+      - 'llvm/test/CodeGen/Alpha/**'
       - 'llvm/test/MC/Alpha/**'
       - 'llvm/test/MC/Disassembler/Alpha/**'
       - 'llvm/test/tools/llvm-readobj/COFF/alpha-*'
       - 'llvm/include/llvm/BinaryFormat/COFF.h'
+      - 'llvm/include/llvm/IR/RuntimeLibcalls.td'
       - 'llvm/include/llvm/TargetParser/Triple.h'
       - 'llvm/lib/TargetParser/Triple.cpp'
       - 'llvm/lib/TargetParser/TargetDataLayout.cpp'
@@ -73,7 +76,8 @@ jobs:
         run: ninja -C build llc llvm-mc llvm-readobj llvm-objdump obj2yaml yaml2obj llvm-dlltool FileCheck not count split-file llvm-config
       - name: Test
         run: |
-          build/bin/llvm-lit -sv llvm/test/MC/Alpha llvm/test/MC/Disassembler/Alpha \
+          build/bin/llvm-lit -sv llvm/test/CodeGen/Alpha llvm/test/MC/Alpha \
+            llvm/test/MC/Disassembler/Alpha \
             llvm/test/tools/llvm-readobj/COFF/alpha-relocs.yaml \
             llvm/test/tools/llvm-dlltool/machine-opt.def
       - run: ccache -s

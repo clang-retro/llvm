@@ -415,6 +415,12 @@ void MCWinCOFFStreamer::finalizeCGProfileEntry(const MCSymbolRefExpr *&SRE) {
 }
 
 void MCWinCOFFStreamer::finishImpl() {
+  // Every COFF target writes its DWARF frames (.eh_frame) and its Windows
+  // unwind tables here. A target that has no tables of one kind writes
+  // nothing for it.
+  emitFrames();
+  emitWindowsUnwindTables();
+
   getContext().getCVContext().finish();
   MCAssembler &Asm = getAssembler();
   if (Asm.getWriter().getEmitAddrsigSection()) {

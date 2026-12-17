@@ -784,6 +784,14 @@ let mayLoad = 1, Constraints = "$base = $base_wb" in {
     (ins GR:$base, s9imm:$inc), "ldfs $dst = [$base], $inc">, isM;
   def LDF8_POST : AForm<0x03, 0x0b, (outs FP:$dst, GR:$base_wb),
     (ins GR:$base, s9imm:$inc), "ldfd $dst = [$base], $inc">, isM;
+  // The speculative forms (ld.s): see LD1_S.
+  foreach Sz = ["1", "2", "4", "8"] in
+  def LD#Sz#_S_POST : AForm<0x03, 0x0b, (outs GR:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ld"#Sz#".s $dst = [$base], $inc">, isM;
+  def LDF4_S_POST : AForm<0x03, 0x0b, (outs FP:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ldfs.s $dst = [$base], $inc">, isM;
+  def LDF8_S_POST : AForm<0x03, 0x0b, (outs FP:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ldfd.s $dst = [$base], $inc">, isM;
 }
 let mayStore = 1, Constraints = "$base = $base_wb" in {
   foreach Sz = ["1", "2", "4", "8"] in
@@ -840,6 +848,17 @@ let mayLoad = 1 in {
     "ldfs.sa $dst = [$srcPtr]">, isM;
   def LDF8_SA : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
     "ldfd.sa $dst = [$srcPtr]">, isM;
+  // Speculative loads (ld.s). The speculative stage of a pipelined while
+  // loop uses them (IA64RotatingExpander): the stage runs before the loop
+  // knows that its iteration exists. A fault is deferred: the load writes
+  // NaT (NaTVal in an FP register), and a chk.s finds it in the next stage.
+  foreach Sz = ["1", "2", "4", "8"] in
+    def LD#Sz#_S : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+      "ld"#Sz#".s $dst = [$srcPtr]">, isM;
+  def LDF4_S : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfs.s $dst = [$srcPtr]">, isM;
+  def LDF8_S : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfd.s $dst = [$srcPtr]">, isM;
   let Constraints = "$dst = $prev" in {
     def LD1_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
       "ld1.c.clr $dst = [$srcPtr]">, isM;
@@ -1177,6 +1196,21 @@ let isTerminator = 1, isBranch = 1 in {
       Defs = !listconcat([AR_LC, AR_EC], RotatingPRs, RotatingFRs) in
   def BR_CTOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.ctop.sptk $dst">, isB;
+  // '(qp) br.wtop TBB': the branch of a pipelined while loop. qp is the
+  // loop condition of this iteration. If qp is 1, or else while ar.ec is
+  // more than one (and then decrement ar.ec), clear p63, rotate the
+  // registers and branch. At the end, decrement ar.ec, clear p63 and rotate
+  // without a branch.
+  let Uses = [AR_EC], Defs = !listconcat([AR_EC], RotatingPRs, RotatingFRs) in
+  def BR_WTOP : RawForm<0x03, 0xb0, (outs), (ins QPR:$qp, i64imm:$dst),
+    "($qp) br.wtop.sptk $dst">, isB;
+  // '(qp) chk.s r, TBB': if r is NaT (an FP register: NaTVal), branch to the
+  // recovery code at TBB. The first stage of a pipelined while loop after
+  // the speculative stage checks the values of the speculative stage.
+  def CHK_S_GR : RawForm<0x03, 0xb0, (outs), (ins QPR:$qp, GR:$src, i64imm:$dst),
+    "($qp) chk.s.m $src, $dst">, isM;
+  def CHK_S_FR : RawForm<0x03, 0xb0, (outs), (ins QPR:$qp, FP:$src, i64imm:$dst),
+    "($qp) chk.s $src, $dst">, isM;
   // BRCOND_NOTCALL with the other branch hints: static not taken, dynamic
   // taken, dynamic not taken. IA64BranchHints puts them in place of
   // BRCOND_NOTCALL (static taken) from the branch probabilities, after all
@@ -1294,15 +1328,17 @@ def getPredFormByPred : SearchIndex {
 
 /// Make NAME_P from instruction Name. Kind is 0 for an instruction that does
 /// not access memory, 1 for a load and 2 for a store.
-multiclass PredForm<string Name, int Kind> {
+multiclass PredForm<string Name, int Kind, bit QPRDst = 0> {
   defvar B = !cast<Instruction>(Name);
   defvar NumDefs = !size(B.OutOperandList);
   defvar Dst = !if(NumDefs, "$" # !getdagname(B.OutOperandList, 0), "");
   defvar HasOld = !and(!ne(NumDefs, 0), !eq(!find(B.Constraints, Dst), -1));
-  def _P : InstIA64<0, B.OutOperandList,
+  // A compare can also write a rotating predicate (QPRDst): the loop
+  // condition of a pipelined while loop goes to p16.
+  defvar Outs = !if(QPRDst, (outs QPR:$dst), B.OutOperandList);
+  def _P : InstIA64<0, Outs,
       !con(!if(HasOld,
-               !dag(ins, [!getdagarg<DAGOperand>(B.OutOperandList, 0)],
-                    ["old"]),
+               !dag(ins, [!getdagarg<DAGOperand>(Outs, 0)], ["old"]),
                (ins)),
            B.InOperandList, (ins QPR:$qp)),
       "($qp) " # B.AsmString> {
@@ -1329,16 +1365,6 @@ foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
              "MOV", "MOVL", "MOVLIMM64", "MOVL_GA", "MOVSIMM14", "MOVSIMM22",
              "MIX1L", "MIX1R", "MIX2L", "MIX2R", "MIX4L", "MIX4R", "POPCNT",
              "GETFD", "GETFSIG", "GETFSIGD", "SETFD", "SETFSIG", "SETFSIGD",
-             "CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
-             "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
-             "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
-             "CMPEQ_AND", "CMPNE_AND", "CMPEQI_AND", "CMPNEI_AND",
-             "CMPGTZ_AND", "CMPLEZ_AND", "CMPGEZ_AND", "CMPLTZ_AND",
-             "CMPEQ_OR", "CMPNE_OR", "CMPEQI_OR", "CMPNEI_OR",
-             "CMPGTZ_OR", "CMPLEZ_OR", "CMPGEZ_OR", "CMPLTZ_OR",
-             "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
-             "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
-             "FCMPUNORD",
              "FADD", "FADDD", "FADDS", "FSUB", "FSUBD", "FSUBS",
              "FMPY", "FMPYD", "FMPYS", "FMA", "FMAD", "FMAS",
              "FMS", "FMSD", "FMSS", "FNMA", "FNMAD", "FNMAS",
@@ -1347,6 +1373,17 @@ foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
              "FCVTFXUTRUNC", "FCVTFXUTRUNCS1", "FCVTXF", "FCVTXUF",
              "FCVTXUFS1", "XMAHD", "XMAHUD", "XMAL", "XMALD"] in
   defm I : PredForm<I, 0>;
+foreach I = ["CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
+             "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
+             "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
+             "CMPEQ_AND", "CMPNE_AND", "CMPEQI_AND", "CMPNEI_AND",
+             "CMPGTZ_AND", "CMPLEZ_AND", "CMPGEZ_AND", "CMPLTZ_AND",
+             "CMPEQ_OR", "CMPNE_OR", "CMPEQI_OR", "CMPNEI_OR",
+             "CMPGTZ_OR", "CMPLEZ_OR", "CMPGEZ_OR", "CMPLTZ_OR",
+             "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
+             "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
+             "FCMPUNORD"] in
+  defm I : PredForm<I, 0, 1>;
 foreach I = ["LD1", "LD2", "LD4", "LD8", "LDF4", "LDF8", "LDFE",
              "LD1_POST", "LD2_POST", "LD4_POST", "LD8_POST", "LDF4_POST",
              "LDF8_POST"] in
