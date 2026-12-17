@@ -577,6 +577,7 @@ set(LLVM_ALL_EXPERIMENTAL_TARGETS
   M68k
   PISA
   Xtensa
+  SuperH
 )
 
 # List of targets with JIT support:

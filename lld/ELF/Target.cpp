@@ -89,6 +89,8 @@ void elf::setTarget(Ctx &ctx) {
     return setIA64TargetInfo(ctx);
   case EM_S390:
     return setSystemZTargetInfo(ctx);
+  case EM_SH:
+    return setSuperHTargetInfo(ctx);
   case EM_X86_64:
     return setX86_64TargetInfo(ctx);
   case EM_Z80:

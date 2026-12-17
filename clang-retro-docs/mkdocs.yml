@@ -32,6 +32,7 @@ nav:
   - IA-64 integrated assembler: ia64-assembler.md
   - IA-64 dependency checks: ia64-dependency-checks.md
   - IA-64 in lld: ia64-lld.md
+  - SuperH (SH-3, SH-4): superh.md
   - Z80 and 8080: z80.md
   - Tools: tools.md
   - Building: building.md

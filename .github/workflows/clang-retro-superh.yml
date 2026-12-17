@@ -1,0 +1,92 @@
+# Build llc, clang and lld with only the SuperH back end and run the SuperH
+# tests: llvm/test/CodeGen/SuperH, llvm/test/MC/SuperH,
+# clang/test/CodeGen/superh-*.c, clang/test/Driver/superh-*.c and
+# lld/test/ELF/superh-*.s.
+#
+# A pull request runs this workflow only when it changes the SuperH back end,
+# the SuperH linker, their tests or the shared files that they depend on. A
+# push to main always runs it. ccache keeps the build of an unchanged LLVM short.
+name: clang-retro SuperH tests
+
+on:
+  pull_request:
+    paths:
+      - 'llvm/lib/Target/SuperH/**'
+      - 'llvm/test/CodeGen/SuperH/**'
+      - 'llvm/test/MC/SuperH/**'
+      - 'llvm/include/llvm/TargetParser/SuperHTargetParser.h'
+      - 'llvm/lib/TargetParser/SuperHTargetParser.cpp'
+      - 'llvm/include/llvm/IR/RuntimeLibcalls*.td'
+      - 'llvm/include/llvm/TargetParser/Triple.h'
+      - 'llvm/lib/TargetParser/Triple.cpp'
+      - 'llvm/lib/TargetParser/TargetDataLayout.cpp'
+      - 'llvm/lib/CodeGen/SelectionDAG/**'
+      - 'llvm/include/llvm/BinaryFormat/ELF.h'
+      - 'llvm/include/llvm/BinaryFormat/ELFRelocs/SuperH.def'
+      - 'llvm/lib/Object/ELF.cpp'
+      - 'llvm/lib/MC/ELFObjectWriter.cpp'
+      - 'compiler-rt/lib/builtins/superh/**'
+      - 'clang/lib/Basic/Targets/SuperH.*'
+      - 'clang/lib/CodeGen/Targets/SuperH.cpp'
+      - 'clang/test/CodeGen/superh-*'
+      - 'clang/test/Driver/superh-*'
+      - 'lld/ELF/Arch/SuperH.cpp'
+      - 'lld/test/ELF/superh-*'
+      - '.github/workflows/clang-retro-superh.yml'
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.docs/**', 'mkdocs.yml', 'clang-retro-docs/**', 'LICENSE*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  superh:
+    name: SuperH lit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build ccache clang lld
+          pip install --user 'cmake>=3.31'
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-superh-${{ github.sha }}
+          restore-keys: ccache-superh-
+      - name: Configure
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD= \
+            -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=SuperH \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
+            -DCLANG_ENABLE_CIR=OFF \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_USE_LINKER=lld \
+            -DLLVM_CCACHE_BUILD=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF
+      - name: Build
+        run: ninja -C build llc llvm-mc clang lld FileCheck not count split-file llvm-objcopy llvm-readobj llvm-readelf llvm-objdump llvm-config
+      - name: Test
+        run: |
+          build/bin/llvm-lit -sv llvm/test/CodeGen/SuperH llvm/test/MC/SuperH
+          build/bin/llvm-lit -sv clang/test/CodeGen/superh-*.c clang/test/Driver/superh-*.c
+      - run: ccache -s
+        if: always()
