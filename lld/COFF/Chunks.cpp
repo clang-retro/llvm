@@ -38,8 +38,8 @@ SectionChunk::SectionChunk(ObjFile *f, const coff_section *h, Kind k)
   // Initialize relocs.
   if (file) {
     setRelocs(file->getCOFFObj()->getRelocations(header));
-    if (file->getMachineType() == R4000)
-      readMipsPairs();
+    if (file->getMachineType() == R4000 || file->getMachineType() == ALPHA)
+      readRefHiPairs();
   }
 
   // Initialize sectionName.
@@ -65,14 +65,31 @@ SectionChunk::SectionChunk(ObjFile *f, const coff_section *h, Kind k)
     live = true;
 }
 
-// Moves the displacements of the MIPS IMAGE_REL_MIPS_PAIR entries to
-// ObjFile::mipsPairDisplacements. Each PAIR entry then refers to the symbol
+// Returns the type of the PAIR relocation for the machine of `file`.
+// Windows NT on MIPS and on Alpha both use a REFHI entry followed by a
+// PAIR entry that holds the low half of the addend.
+static uint16_t getPairType(const ObjFile *file) {
+  return file->getMachineType() == ALPHA ? uint16_t(IMAGE_REL_ALPHA_PAIR)
+                                         : uint16_t(IMAGE_REL_MIPS_PAIR);
+}
+
+// Returns true if `type` is a relocation that a PAIR entry can follow on
+// the machine of `file`.
+static bool isRefHiType(const ObjFile *file, uint16_t type) {
+  if (file->getMachineType() == ALPHA)
+    return type == IMAGE_REL_ALPHA_REFHI || type == IMAGE_REL_ALPHA_SECRELHI;
+  return type == IMAGE_REL_MIPS_REFHI || type == IMAGE_REL_MIPS_SECRELHI;
+}
+
+// Moves the displacements of the PAIR entries (MIPS and Alpha) to
+// ObjFile::pairDisplacements. Each PAIR entry then refers to the symbol
 // of the REFHI entry before it, so that the code that reads the symbols of
 // the relocations (GC, ICF, PDB) sees only real symbol indexes.
-void SectionChunk::readMipsPairs() {
+void SectionChunk::readRefHiPairs() {
+  const uint16_t pairType = getPairType(file);
   ArrayRef<coff_relocation> rels = getRelocs();
-  if (llvm::none_of(rels, [](const coff_relocation &r) {
-        return r.Type == IMAGE_REL_MIPS_PAIR;
+  if (llvm::none_of(rels, [=](const coff_relocation &r) {
+        return r.Type == pairType;
       }))
     return;
   MutableArrayRef<coff_relocation> newRels(
@@ -80,13 +97,12 @@ void SectionChunk::readMipsPairs() {
   memcpy(newRels.data(), rels.data(), rels.size() * sizeof(coff_relocation));
   for (size_t i = 0, e = newRels.size(); i != e; ++i) {
     coff_relocation &r = newRels[i];
-    if (r.Type != IMAGE_REL_MIPS_PAIR)
+    if (r.Type != pairType)
       continue;
-    file->mipsPairDisplacements[{this, uint32_t(r.VirtualAddress)}] =
+    file->pairDisplacements[{this, uint32_t(r.VirtualAddress)}] =
         static_cast<int16_t>(r.SymbolTableIndex);
-    if (i == 0 || (newRels[i - 1].Type != IMAGE_REL_MIPS_REFHI &&
-                   newRels[i - 1].Type != IMAGE_REL_MIPS_SECRELHI)) {
-      error("IMAGE_REL_MIPS_PAIR does not follow IMAGE_REL_MIPS_REFHI in " +
+    if (i == 0 || !isRefHiType(file, newRels[i - 1].Type)) {
+      error("PAIR relocation does not follow a REFHI relocation in " +
             toString(file));
       r.SymbolTableIndex = 0;
       continue;
@@ -498,6 +514,59 @@ void SectionChunk::applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os,
   }
 }
 
+// Adds the word displacement from the instruction after `off` to `target`
+// to the 21-bit branch field of the Alpha instruction at `off`. The field
+// can already hold an addend.
+static void applyAlphaBranch(uint8_t *off, int64_t target, uint64_t p) {
+  int64_t v = target - int64_t(p) - 4;
+  if (v & 3)
+    error("misaligned Alpha branch target");
+  uint32_t insn = read32le(off);
+  int64_t disp = SignExtend64<21>(insn & 0x1FFFFF) + (v >> 2);
+  if (!isInt<21>(disp))
+    error("Alpha branch target is out of range");
+  write32le(off, (insn & ~0x1FFFFFu) | (uint32_t(disp) & 0x1FFFFF));
+}
+
+// Applies the Windows NT Alpha relocations. A 32-bit address is sign
+// extended to 64 bits in a REFQUAD field. applyRelocation() handles REFHI,
+// because it needs the PAIR entry.
+void SectionChunk::applyRelAlpha(uint8_t *off, uint16_t type,
+                                 OutputSection *os, uint64_t s, uint64_t p,
+                                 uint64_t imageBase) const {
+  switch (type) {
+  case IMAGE_REL_ALPHA_ABSOLUTE:
+  case IMAGE_REL_ALPHA_PAIR:
+  case IMAGE_REL_ALPHA_HINT:
+    // Nothing to do. The JSR hint is only a prediction for the processor.
+    break;
+  case IMAGE_REL_ALPHA_REFLONG:
+    add32(off, s + imageBase);
+    break;
+  case IMAGE_REL_ALPHA_REFQUAD:
+    write64le(off, read64le(off) + SignExtend64<32>(s + imageBase));
+    break;
+  case IMAGE_REL_ALPHA_BRADDR:
+    applyAlphaBranch(off, s, p);
+    break;
+  case IMAGE_REL_ALPHA_REFLO:
+    add16(off, s + imageBase);
+    break;
+  case IMAGE_REL_ALPHA_REFLONGNB:
+    add32(off, s);
+    break;
+  case IMAGE_REL_ALPHA_SECTION:
+    applySecIdx(off, os, file->symtab.ctx.outputSections.size());
+    break;
+  case IMAGE_REL_ALPHA_SECREL:
+    applySecRel(this, off, os, s);
+    break;
+  default:
+    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
+          toString(file));
+  }
+}
+
 /// Return the RVA of the TOC base (".TOC.") of a Windows NT PowerPC image.
 static uint64_t getPPCTOCBase(const COFFLinkerContext &ctx) {
   if (auto *d = dyn_cast_or_null<Defined>(ctx.ppcTOC))
@@ -678,7 +747,8 @@ void SectionChunk::applyRelocation(uint8_t *off,
   // Compute the RVA of the relocation for relative relocations.
   uint64_t p = rva + rel.VirtualAddress;
   uint64_t imageBase = ctx.config.imageBase;
-  switch (getArch()) {
+  const Triple::ArchType arch = getArch();
+  switch (arch) {
   case Triple::x86_64:
     applyRelX64(off, rel.Type, os, s, p, imageBase);
     break;
@@ -695,14 +765,19 @@ void SectionChunk::applyRelocation(uint8_t *off,
     applyRelARM64(off, rel.Type, os, s, p, imageBase);
     break;
   case Triple::mipsel:
-    if (rel.Type == IMAGE_REL_MIPS_REFHI) {
+  case Triple::alpha:
+    if (rel.Type == (arch == Triple::alpha ? uint16_t(IMAGE_REL_ALPHA_REFHI)
+                                           : uint16_t(IMAGE_REL_MIPS_REFHI))) {
       // The value is (in-place high half << 16) + the signed displacement in
-      // the next IMAGE_REL_MIPS_PAIR entry. Write the high half with the
-      // carry adjustment for the sign-extended low half.
-      write16le(off, getMipsRefHiValue(rel, off, s + imageBase) >> 16);
+      // the next PAIR entry. Write the high half with the carry adjustment
+      // for the sign-extended low half.
+      write16le(off, getRefHiValue(rel, off, s + imageBase) >> 16);
       break;
     }
-    applyRelMIPS(off, rel.Type, os, s, p, imageBase);
+    if (arch == Triple::alpha)
+      applyRelAlpha(off, rel.Type, os, s, p, imageBase);
+    else
+      applyRelMIPS(off, rel.Type, os, s, p, imageBase);
     break;
   case Triple::ppcle:
     applyRelPPC(off, rel.Type, os, s, p, imageBase);
@@ -718,28 +793,28 @@ void SectionChunk::applyRelocation(uint8_t *off,
   }
 }
 
-// Returns the PAIR displacement of a REFHI relocation. The PAIR entry
-// must come immediately after the REFHI entry in the relocation table.
-int16_t
-SectionChunk::getMipsPairDisplacement(const coff_relocation &rel) const {
+// Returns the PAIR displacement of a REFHI relocation (MIPS or Alpha). The
+// PAIR entry must come immediately after the REFHI entry in the relocation
+// table.
+int16_t SectionChunk::getPairDisplacement(const coff_relocation &rel) const {
   const coff_relocation *next = &rel + 1;
-  if (next >= relocsData + relocsSize || next->Type != IMAGE_REL_MIPS_PAIR) {
-    error("IMAGE_REL_MIPS_REFHI is not followed by IMAGE_REL_MIPS_PAIR in " +
+  if (next >= relocsData + relocsSize || next->Type != getPairType(file)) {
+    error("REFHI relocation is not followed by a PAIR relocation in " +
           toString(file));
     return 0;
   }
-  return file->mipsPairDisplacements.lookup({this, rel.VirtualAddress});
+  return file->pairDisplacements.lookup({this, rel.VirtualAddress});
 }
 
 // Returns the full 32-bit address of a REFHI relocation plus 0x8000. Its
-// high 16 bits are the operand of the LUI instruction. `loc` points to the
-// high half of the addend in the input section. `target` is the address of
-// the symbol.
-uint32_t SectionChunk::getMipsRefHiValue(const coff_relocation &rel,
-                                         const uint8_t *loc,
-                                         uint64_t target) const {
+// high 16 bits are the operand of the MIPS LUI or the Alpha LDAH
+// instruction. `loc` points to the high half of the addend in the input
+// section. `target` is the address of the symbol.
+uint32_t SectionChunk::getRefHiValue(const coff_relocation &rel,
+                                     const uint8_t *loc,
+                                     uint64_t target) const {
   uint32_t addend =
-      (uint32_t(read16le(loc)) << 16) + int32_t(getMipsPairDisplacement(rel));
+      (uint32_t(read16le(loc)) << 16) + int32_t(getPairDisplacement(rel));
   return uint32_t(target) + addend + 0x8000;
 }
 
@@ -754,8 +829,8 @@ void SectionChunk::sortRelocations() {
   MutableArrayRef<coff_relocation> newRelocs(
       bAlloc().Allocate<coff_relocation>(relocsSize), relocsSize);
   memcpy(newRelocs.data(), relocsData, relocsSize * sizeof(coff_relocation));
-  // Keep the order of entries at the same address, because a MIPS
-  // IMAGE_REL_MIPS_PAIR entry must stay after its REFHI entry.
+  // Keep the order of entries at the same address, because a MIPS or
+  // Alpha PAIR entry must stay after its REFHI entry.
   llvm::stable_sort(newRelocs, cmpByVa);
   setRelocs(newRelocs);
 }
@@ -846,6 +921,17 @@ static uint8_t getBaserelType(const coff_relocation &rel,
     if ((rel.Type & IMAGE_REL_PPC_TYPEMASK) == IMAGE_REL_PPC_ADDR32)
       return IMAGE_REL_BASED_HIGHLOW;
     return IMAGE_REL_BASED_ABSOLUTE;
+  case Triple::alpha:
+    // A REFQUAD field holds a sign-extended 32-bit address. The image stays
+    // in the low 2 GiB, so the high half does not change and a HIGHLOW
+    // entry on the low half is sufficient.
+    if (rel.Type == IMAGE_REL_ALPHA_REFLONG ||
+        rel.Type == IMAGE_REL_ALPHA_REFQUAD)
+      return IMAGE_REL_BASED_HIGHLOW;
+    if (rel.Type == IMAGE_REL_ALPHA_REFHI)
+      return IMAGE_REL_BASED_HIGHADJ;
+    // As on MIPS, REFLO needs no base relocation, and BRADDR is relative.
+    return IMAGE_REL_BASED_ABSOLUTE;
   default:
     llvm_unreachable("unknown machine type");
   }
@@ -866,7 +952,7 @@ void SectionChunk::getBaserels(std::vector<Baserel> *res) {
     if (ty == IMAGE_REL_BASED_HIGHADJ) {
       // The loader needs the low 16 bits of the full address for the carry.
       const uint8_t *loc = getContents().data() + rel.VirtualAddress;
-      uint32_t v = getMipsRefHiValue(rel, loc,
+      uint32_t v = getRefHiValue(rel, loc,
                                      cast<Defined>(target)->getRVA() +
                                          file->symtab.ctx.config.imageBase) -
                    0x8000;
@@ -970,6 +1056,15 @@ static int getRuntimePseudoRelocSize(uint16_t type, Triple::ArchType arch) {
   case Triple::mipsel:
     switch (type) {
     case IMAGE_REL_MIPS_REFWORD:
+      return 32;
+    default:
+      return 0;
+    }
+  case Triple::alpha:
+    switch (type) {
+    case IMAGE_REL_ALPHA_REFQUAD:
+      return 64;
+    case IMAGE_REL_ALPHA_REFLONG:
       return 32;
     default:
       return 0;
@@ -1175,16 +1270,18 @@ void ImportThunkChunkARM::writeTo(uint8_t *buf) const {
   applyMOV32T(buf, impSymbol->getRVA() + ctx.config.imageBase);
 }
 
-// Adds the base relocation for the LUI and LW pair of the MIPS thunk.
-void ImportThunkChunkMIPS::getBaserels(std::vector<Baserel> *res) {
+// Adds the base relocation for the high and low halves of the IAT entry
+// address in the first two instructions of the thunk.
+void ImportThunkChunkHiLo::getBaserels(std::vector<Baserel> *res) {
   uint32_t v = impSymbol->getRVA() + ctx.config.imageBase;
   res->emplace_back(getRVA(), IMAGE_REL_BASED_HIGHADJ, uint16_t(v));
 }
 
-// Writes the MIPS thunk with the IAT entry address in LUI and LW.
-void ImportThunkChunkMIPS::writeTo(uint8_t *buf) const {
+// Writes the thunk with the IAT entry address in the 16-bit fields of the
+// first two instructions (MIPS LUI and LW, Alpha LDAH and LDL).
+void ImportThunkChunkHiLo::writeTo(uint8_t *buf) const {
   uint32_t v = impSymbol->getRVA() + ctx.config.imageBase;
-  memcpy(buf, importThunkMIPS, sizeof(importThunkMIPS));
+  memcpy(buf, code.data(), code.size());
   write16le(buf, (v + 0x8000) >> 16);
   write16le(buf + 4, v & 0xffff);
 }
@@ -1354,6 +1451,8 @@ uint16_t getAddr32NBRelocType(MachineTypes machine) {
     return IMAGE_REL_PPC_ADDR32NB;
   case R4000:
     return IMAGE_REL_MIPS_REFWORDNB;
+  case ALPHA:
+    return IMAGE_REL_ALPHA_REFLONGNB;
   default:
     llvm_unreachable("unsupported image machine");
   }

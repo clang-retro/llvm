@@ -2893,9 +2893,9 @@ void Writer::sortExceptionTable(const ChunkRange &exceptionTable) {
   ctx.pdataSortMaps.push_back(std::move(map));
 }
 
-// The entries of a MIPS function table hold virtual addresses, so they have
-// base relocations. The sort moves the entries but not the base relocations.
-// Thus every entry must have its relocations on the same fields (normally
+// The entries of a MIPS, Alpha or PowerPC function table hold virtual
+// addresses, so they have base relocations. The sort moves the entries but
+// not the base relocations. Thus every entry must have its relocations on the same fields (normally
 // BeginAddress, EndAddress and PrologEndAddress, and the two handler fields
 // when they are not 0). Report the tables for which this is not true.
 void Writer::checkRiscExceptionTable() {
@@ -2908,10 +2908,12 @@ void Writer::checkRiscExceptionTable() {
     if (!sc || sc->getSize() % entrySize != 0)
       continue;
     SmallVector<uint8_t, 8> masks(sc->getSize() / entrySize, 0);
-    // The 32-bit absolute relocation: REFWORD on MIPS, ADDR32 on PowerPC.
-    const uint16_t absType = ctx.config.machine == R4000
-                                 ? uint16_t(IMAGE_REL_MIPS_REFWORD)
-                                 : uint16_t(IMAGE_REL_PPC_ADDR32);
+    // The 32-bit absolute relocation: REFWORD on MIPS, REFLONG on Alpha,
+    // ADDR32 on PowerPC.
+    const uint16_t absType =
+        ctx.config.machine == R4000   ? uint16_t(IMAGE_REL_MIPS_REFWORD)
+        : ctx.config.machine == ALPHA ? uint16_t(IMAGE_REL_ALPHA_REFLONG)
+                                      : uint16_t(IMAGE_REL_PPC_ADDR32);
     for (const coff_relocation &rel : sc->getRelocs())
       if ((rel.Type & 0xff) == absType &&
           rel.VirtualAddress < sc->getSize())
@@ -2945,7 +2947,7 @@ void Writer::sortExceptionTables() {
 
     auto sortKey() const { return std::tie(begin, unwind); }
   };
-  // Windows NT on MIPS and PowerPC: five words. The addresses are virtual
+  // Windows NT on MIPS, Alpha and PowerPC: five words. The addresses are virtual
   // addresses, so the order by address is the order by RVA.
   struct EntryRisc {
     ulittle32_t begin, end, handler, handlerData, prologEnd;
@@ -2971,6 +2973,7 @@ void Writer::sortExceptionTables() {
     sortExceptionTable<EntryArm>(pdata);
     break;
   case R4000:
+  case ALPHA:
   case IMAGE_FILE_MACHINE_POWERPC:
     checkRiscExceptionTable();
     sortExceptionTable<EntryRisc>(pdata);

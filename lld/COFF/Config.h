@@ -47,6 +47,7 @@ static const auto ARMNT = llvm::COFF::IMAGE_FILE_MACHINE_ARMNT;
 static const auto ARMCE = llvm::COFF::IMAGE_FILE_MACHINE_ARM;
 static const auto I386 = llvm::COFF::IMAGE_FILE_MACHINE_I386;
 static const auto R4000 = llvm::COFF::IMAGE_FILE_MACHINE_R4000;
+static const auto ALPHA = llvm::COFF::IMAGE_FILE_MACHINE_ALPHA;
 
 enum class ExportSource {
   Unset,

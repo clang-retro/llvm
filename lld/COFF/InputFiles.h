@@ -233,12 +233,12 @@ public:
   std::optional<llvm::DILineInfo> getDILineInfo(uint32_t offset,
                                                 uint32_t sectionIndex);
 
-  // The displacements of the MIPS IMAGE_REL_MIPS_PAIR relocations, by
+  // The displacements of the PAIR relocations (MIPS and Alpha), by
   // section chunk and address. The SymbolTableIndex field of a PAIR entry
   // holds a displacement, not a symbol index. SectionChunk moves the value
   // here and puts the symbol of the REFHI entry in its place.
   llvm::DenseMap<std::pair<const SectionChunk *, uint32_t>, int16_t>
-      mipsPairDisplacements;
+      pairDisplacements;
 
 private:
   const coff_section* getSection(uint32_t i);

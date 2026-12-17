@@ -1,7 +1,7 @@
 # Build the LLVM tools with only the experimental DEC Alpha back end and run
 # the Alpha tests: llvm/test/CodeGen/Alpha, llvm/test/MC/Alpha,
-# llvm/test/MC/Disassembler/Alpha and the Alpha COFF tests of the object
-# tools.
+# llvm/test/MC/Disassembler/Alpha, the Alpha COFF tests of the object
+# tools and the Alpha tests of the lld COFF linker (lld/test/COFF/alpha-*).
 #
 # A pull request runs this workflow only when it changes the Alpha back end,
 # its tests or the shared files that they depend on. A push to main always
@@ -24,6 +24,13 @@ on:
       - 'llvm/lib/MC/WinCOFFObjectWriter.cpp'
       - 'llvm/lib/Object/COFFObjectFile.cpp'
       - 'llvm/lib/ObjectYAML/COFFYAML.cpp'
+      - 'llvm/lib/Object/COFFImportFile.cpp'
+      - 'lld/COFF/**'
+      - 'lld/MinGW/**'
+      - 'lld/Common/DriverDispatcher.cpp'
+      - 'lld/test/COFF/alpha-*'
+      - 'lld/test/MinGW/driver.test'
+      - 'lld/test/lit.cfg.py'
       - '.github/workflows/clang-retro-alpha.yml'
   push:
     branches: [main]
@@ -67,18 +74,20 @@ jobs:
             -DLLVM_ENABLE_ASSERTIONS=ON \
             -DLLVM_TARGETS_TO_BUILD= \
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Alpha \
+            -DLLVM_ENABLE_PROJECTS=lld \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DLLVM_USE_LINKER=lld \
             -DLLVM_CCACHE_BUILD=ON \
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc llvm-mc llvm-readobj llvm-objdump obj2yaml yaml2obj llvm-dlltool FileCheck not count split-file llvm-config
+        run: ninja -C build llc llvm-mc llvm-readobj llvm-objdump obj2yaml yaml2obj llvm-dlltool llvm-lib lld FileCheck not count split-file llvm-config
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/Alpha llvm/test/MC/Alpha \
             llvm/test/MC/Disassembler/Alpha \
             llvm/test/tools/llvm-readobj/COFF/alpha-relocs.yaml \
             llvm/test/tools/llvm-dlltool/machine-opt.def
+          build/bin/llvm-lit -sv lld/test/COFF/alpha-*.s lld/test/MinGW/driver.test
       - run: ccache -s
         if: always()
