@@ -24,8 +24,13 @@
 //   - B has a free slot, and the instruction can start before B ends.
 // The instruction then runs in parallel with the work of B and costs
 // nothing on the other path. The scheduler and the bundler then see the
-// larger block. Control speculation of loads (ld.s and chk.s) extends this
-// pass later.
+// larger block.
+//
+// Control speculation: an FP load of S that comes before all stores, calls
+// and instructions with side effects of S starts in B as a speculative
+// advanced load (ldfd.sa). The load stays in S as a check load (ldfd.c.clr).
+// If the early load deferred a fault or a store changed the memory, the
+// ALAT has no entry, and the check load loads again.
 //
 //===----------------------------------------------------------------------===//
 
@@ -36,6 +41,7 @@
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineBranchProbabilityInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineLoopInfo.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/CodeGen/TargetSchedule.h"
@@ -47,6 +53,7 @@ using namespace llvm;
 #define DEBUG_TYPE "ia64-region-sched"
 
 STATISTIC(NumMoved, "Number of instructions moved up into a branch block");
+STATISTIC(NumSpeculated, "Number of FP loads moved up as ld.sa");
 
 static cl::opt<bool> EnableRegionSched(
     "ia64-region-sched", cl::Hidden, cl::init(true),
@@ -57,7 +64,16 @@ static cl::opt<unsigned> MaxMovedPerEdge(
     "ia64-region-sched-max", cl::Hidden, cl::init(8),
     cl::desc("The most instructions to move up from one successor"));
 
+static cl::opt<bool> EnableControlSpec(
+    "ia64-control-spec", cl::Hidden, cl::init(true),
+    cl::desc("Move FP loads of a successor up into the branch block as "
+             "speculative advanced loads (ldfd.sa)"));
+
 namespace {
+/// The most loads that one block can start with ld.sa. The Itanium 2 ALAT
+/// has 32 entries, and IA64DataSpeculation uses some of them.
+constexpr unsigned MaxSpeculatedPerBlock = 8;
+
 /// The issue width of Itanium 2: two bundles of three slots each cycle.
 constexpr unsigned IssueWidth = 6;
 
@@ -103,6 +119,12 @@ private:
   bool isSafeToSpeculate(const MachineInstr &MI) const;
   /// Move instructions of \p S up into \p B. Return true if one moved.
   bool moveUp(MachineBasicBlock &B, MachineBasicBlock &S);
+  /// Start the FP load \p MI of S in B with ld.sa, before \p InsertPt, and
+  /// make \p MI its check load. Return true if it did.
+  bool speculateLoad(MachineInstr &MI, MachineBasicBlock &B,
+                     MachineBasicBlock::iterator InsertPt);
+  /// The number of loads that the current block starts with ld.sa.
+  unsigned Speculated = 0;
 };
 } // end anonymous namespace
 
@@ -193,12 +215,23 @@ bool IA64RegionSchedule::isSafeToSpeculate(const MachineInstr &MI) const {
 bool IA64RegionSchedule::moveUp(MachineBasicBlock &B, MachineBasicBlock &S) {
   bool Changed = false;
   unsigned Moved = 0;
+  bool LoadsMayMove = EnableControlSpec;
   MachineBasicBlock::iterator InsertPt = B.getFirstTerminator();
   for (MachineBasicBlock::iterator I = S.getFirstNonPHI(), E = S.end();
        I != E && Moved < MaxMovedPerEdge && Count < Length * IssueWidth;) {
     MachineInstr &MI = *I++;
     if (MI.isTerminator())
       break;
+    // A load after a store, a call or an instruction with side effects in S
+    // must stay after it.
+    if (MI.mayStore() || MI.isCall() || MI.hasUnmodeledSideEffects() ||
+        MI.isInlineAsm())
+      LoadsMayMove = false;
+    if (LoadsMayMove && speculateLoad(MI, B, InsertPt)) {
+      ++Count;
+      Changed = true;
+      continue;
+    }
     if (!isSafeToSpeculate(MI))
       continue;
     unsigned Start = earliestStart(MI, S);
@@ -216,6 +249,35 @@ bool IA64RegionSchedule::moveUp(MachineBasicBlock &B, MachineBasicBlock &S) {
     Changed = true;
   }
   return Changed;
+}
+
+bool IA64RegionSchedule::speculateLoad(MachineInstr &MI, MachineBasicBlock &B,
+                                       MachineBasicBlock::iterator InsertPt) {
+  const IA64SpecLoad *Ops = findSpecLoadByPlain(MI.getOpcode());
+  // Only FP loads: their spill (stf.spill) and copies keep a deferred fault
+  // (NaTVal). An integer spill (st8) of a NaT register faults.
+  if (!Ops || !Ops->IsFP || Speculated >= MaxSpeculatedPerBlock ||
+      !MI.hasOneMemOperand() || MI.hasOrderedMemoryRef() ||
+      Count >= Length * IssueWidth)
+    return false;
+  Register Dst = MI.getOperand(0).getReg();
+  if (!Dst.isVirtual() || earliestStart(MI, *MI.getParent()) >= Length)
+    return false;
+  LLVM_DEBUG(dbgs() << "Start in " << printMBBReference(B)
+                    << " with ld.sa: " << MI);
+  Register Spec = MRI->createVirtualRegister(MRI->getRegClass(Dst));
+  BuildMI(B, InsertPt, MI.getDebugLoc(), TII->get(Ops->SpecAdvanced), Spec)
+      .add(MI.getOperand(1))
+      .cloneMemRefs(MI);
+  // The check load keeps the value if the ALAT entry is there, else it
+  // loads again. A deferred fault writes no ALAT entry.
+  MI.setDesc(TII->get(Ops->Check));
+  MI.insert(MI.operands_begin() + 1,
+            MachineOperand::CreateReg(Spec, /*isDef=*/false));
+  MRI->clearKillFlags(MI.getOperand(2).getReg());
+  ++Speculated;
+  ++NumSpeculated;
+  return true;
 }
 
 bool IA64RegionSchedule::runOnMachineFunction(MachineFunction &MF) {
@@ -250,6 +312,7 @@ bool IA64RegionSchedule::runOnMachineFunction(MachineFunction &MF) {
                                  MBPI.getEdgeProbability(&B, Succs[0]))
       std::swap(Succs[0], Succs[1]);
     measure(B);
+    Speculated = 0;
     for (MachineBasicBlock *S : Succs)
       Changed |= moveUp(B, *S);
   }

@@ -149,6 +149,18 @@ public:
   bool isPostIncrement(const MachineInstr &MI) const override;
 };
 
+/// The speculative forms of a plain load: the advanced load (ld.a), the
+/// speculative advanced load (ld.sa) and the check load (ld.c.clr).
+struct IA64SpecLoad {
+  unsigned Plain, Advanced, SpecAdvanced, Check;
+  bool IsFP;
+};
+
+/// Return the speculative forms of the plain load \p Opc, or null.
+const IA64SpecLoad *findSpecLoadByPlain(unsigned Opc);
+/// Return the speculative forms of the check load \p Opc, or null.
+const IA64SpecLoad *findSpecLoadByCheck(unsigned Opc);
+
 } // end namespace llvm
 
 #endif // LLVM_LIB_TARGET_IA64_IA64INSTRINFO_H

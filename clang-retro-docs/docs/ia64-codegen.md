@@ -102,6 +102,29 @@ register allocation.
   8 instructions move from one successor.
 - `-mllvm -ia64-region-sched=false` disables the pass.
 
+### Control speculation
+
+The pass also moves FP loads of the successor up into the block, as
+speculative advanced loads (`ldfd.sa`, `ldfs.sa`). A check load
+(`ldfd.c.clr`) stays where the load was.
+
+- A fault of `ld.sa` is deferred: the load writes NaTVal and makes no ALAT
+  entry. The check load then loads again, and the fault occurs only on the
+  path that needs the value.
+- A store between the two loads that writes the same address removes the
+  ALAT entry. Thus the check load also loads again.
+- Only the load moves. The instructions that use the value stay after the
+  check load.
+- A load moves only if no store, call or instruction with side effects
+  comes before it in the successor. Not more than 8 loads in one block.
+- Only FP loads move. An FP spill (`stf.spill`) keeps NaTVal, but an
+  integer spill (`st8`) of a NaT register causes a fault.
+- `IA64CheckLoadFixup` finds the `ld.sa` in the block before the check
+  (through blocks that have one predecessor). If the register allocator
+  changed the register between the two loads, the check becomes a plain
+  load.
+- `-mllvm -ia64-control-spec=false` disables control speculation.
+
 ## Counted loops
 
 The HardwareLoops pass changes an innermost loop with a known iteration

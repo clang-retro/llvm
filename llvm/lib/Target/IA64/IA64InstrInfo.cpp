@@ -982,3 +982,27 @@ IA64InstrInfo::analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const {
       return nullptr;
   return std::make_unique<IA64PipelinerLoopInfo>(&*I, *this);
 }
+
+/// The speculative forms of each plain load.
+static constexpr IA64SpecLoad SpecLoads[] = {
+    {IA64::LD1, IA64::LD1_A, IA64::LD1_SA, IA64::LD1_C, false},
+    {IA64::LD2, IA64::LD2_A, IA64::LD2_SA, IA64::LD2_C, false},
+    {IA64::LD4, IA64::LD4_A, IA64::LD4_SA, IA64::LD4_C, false},
+    {IA64::LD8, IA64::LD8_A, IA64::LD8_SA, IA64::LD8_C, false},
+    {IA64::LDF4, IA64::LDF4_A, IA64::LDF4_SA, IA64::LDF4_C, true},
+    {IA64::LDF8, IA64::LDF8_A, IA64::LDF8_SA, IA64::LDF8_C, true},
+};
+
+const IA64SpecLoad *llvm::findSpecLoadByPlain(unsigned Opc) {
+  for (const IA64SpecLoad &S : SpecLoads)
+    if (S.Plain == Opc)
+      return &S;
+  return nullptr;
+}
+
+const IA64SpecLoad *llvm::findSpecLoadByCheck(unsigned Opc) {
+  for (const IA64SpecLoad &S : SpecLoads)
+    if (S.Check == Opc)
+      return &S;
+  return nullptr;
+}

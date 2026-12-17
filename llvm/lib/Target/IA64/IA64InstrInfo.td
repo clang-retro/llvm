@@ -790,6 +790,17 @@ let mayLoad = 1 in {
     "ldfs.a $dst = [$srcPtr]">, isM;
   def LDF8_A : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
     "ldfd.a $dst = [$srcPtr]">, isM;
+  // Speculative advanced loads (ld.sa). IA64RegionSchedule moves a load
+  // above a branch with ld.sa. A fault is deferred: the load writes NaT and
+  // no ALAT entry, so the check load loads again where the load was, and
+  // the fault occurs only on the path that needs the load.
+  foreach Sz = ["1", "2", "4", "8"] in
+    def LD#Sz#_SA : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+      "ld"#Sz#".sa $dst = [$srcPtr]">, isM;
+  def LDF4_SA : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfs.sa $dst = [$srcPtr]">, isM;
+  def LDF8_SA : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfd.sa $dst = [$srcPtr]">, isM;
   let Constraints = "$dst = $prev" in {
     def LD1_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
       "ld1.c.clr $dst = [$srcPtr]">, isM;

@@ -48,3 +48,29 @@ exit:
   %r = phi i64 [0, %entry], [%x, %then]
   ret i64 %r
 }
+
+; An FP load of a successor starts in the branch block as ldfd.sa (control
+; speculation). The check load stays where the load was. A NULL pointer
+; defers the fault, and the check loads again only on the path that needs
+; the value.
+; CHECK-LABEL: spec#:
+; CHECK:       ldfd.sa [[F:f[0-9]+]] = [r32]
+; CHECK:       br.cond
+; CHECK:       ldfd.c.clr [[F]] = [r32]
+; OFF-LABEL:   spec#:
+; OFF-NOT:     ldfd.sa
+define double @spec(ptr %p) {
+entry:
+  %c = icmp eq ptr %p, null
+  br i1 %c, label %null, label %load
+null:
+  call void @sink(i64 3)
+  br label %exit
+load:
+  %x = load double, ptr %p
+  %y = fadd double %x, 1.0
+  br label %exit
+exit:
+  %r = phi double [0.5, %null], [%y, %load]
+  ret double %r
+}
