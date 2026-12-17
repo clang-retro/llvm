@@ -68,8 +68,36 @@ static MachineBasicBlock::iterator markInstructions(
   return I;
 }
 
-/// Allocate the frame (in two steps for a split frame), mark the saves of
-/// the callee-saved registers as part of the prologue, then set fp.
+/// The page size of Windows NT on the Alpha.
+static constexpr uint64_t PageSize = 8192;
+
+/// Touch each page of a frame of StackSize bytes below sp, from the top
+/// page down, before the prologue moves sp. Windows NT commits the stack
+/// one guard page at a time, so a frame that is larger than a page must
+/// not skip the guard page. The probes use at as the address, so the
+/// unwinder does not see them as saves.
+static void emitStackProbes(MachineBasicBlock &MBB,
+                            MachineBasicBlock::iterator MBBI,
+                            const DebugLoc &DL, const AlphaInstrInfo &TII,
+                            uint64_t StackSize) {
+  Register Base = Alpha::R30;
+  for (uint64_t Page = 1; Page * PageSize < StackSize; ++Page) {
+    BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDA), Alpha::R28)
+        .addImm(-int64_t(PageSize))
+        .addReg(Base)
+        .setMIFlag(MachineInstr::FrameSetup);
+    BuildMI(MBB, MBBI, DL, TII.get(Alpha::STQ))
+        .addReg(Alpha::R31)
+        .addImm(0)
+        .addReg(Alpha::R28)
+        .setMIFlag(MachineInstr::FrameSetup);
+    Base = Alpha::R28;
+  }
+}
+
+/// Probe the pages of a large frame, allocate the frame (in two steps for
+/// a split frame), mark the saves of the callee-saved registers as part of
+/// the prologue, then set fp.
 void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
                                       MachineBasicBlock &MBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -82,6 +110,7 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   if (StackSize == 0 && !hasFP(MF))
     return;
 
+  emitStackProbes(MBB, MBBI, DL, TII, StackSize);
   bool Split = isSplitFrame(MF);
   uint64_t First = Split ? getCalleeSavedAreaSize(MF) : StackSize;
   if (First != 0)

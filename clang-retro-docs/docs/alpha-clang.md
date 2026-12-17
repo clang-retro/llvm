@@ -40,7 +40,7 @@ extensions.
 | Macro | When |
 | --- | --- |
 | `__alpha`, `__alpha__` | Always |
-| `_WIN32` | Always |
+| `_WIN32` | Always. Windows NT on the Alpha is 32-bit Windows, so clang does not define `_WIN64`, `WIN64` or `__MINGW64__`. |
 | `_ALPHA_` | `-gnu` environment |
 | `_M_ALPHA` (value 1) | `-msvc` environment |
 | `__alpha_ev4__`, `__alpha_ev5__`, `__alpha_ev6__` | The family of the CPU |

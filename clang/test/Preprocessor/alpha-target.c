@@ -1,9 +1,11 @@
 // REQUIRES: alpha-registered-target
 // RUN: %clang_cc1 -E -dM -triple alpha-pc-windows-gnu -ffreestanding < /dev/null \
 // RUN:   | FileCheck %s --check-prefixes=COMMON,MINGW,EV4 \
-// RUN:     --implicit-check-not=__alpha_bwx__ --implicit-check-not=__SIZEOF_INT128__
+// RUN:     --implicit-check-not=__alpha_bwx__ --implicit-check-not=__SIZEOF_INT128__ \
+// RUN:     --implicit-check-not=WIN64 --implicit-check-not=__MINGW64__
 // RUN: %clang_cc1 -E -dM -triple alpha-pc-windows-msvc -ffreestanding < /dev/null \
-// RUN:   | FileCheck %s --check-prefixes=COMMON,MSVC,EV4
+// RUN:   | FileCheck %s --check-prefixes=COMMON,MSVC,EV4 \
+// RUN:     --implicit-check-not=WIN64
 // RUN: %clang_cc1 -E -dM -triple alpha-pc-windows-gnu -target-cpu ev56 -ffreestanding < /dev/null \
 // RUN:   | FileCheck %s --check-prefixes=EV56 --implicit-check-not=__alpha_fix__
 // RUN: %clang_cc1 -E -dM -triple alpha-pc-windows-gnu -target-cpu ev67 -ffreestanding < /dev/null \

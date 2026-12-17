@@ -83,6 +83,17 @@ The second step (`ldah` and `lda`) moves `sp` by the remainder. Thus each
 save has a 16-bit displacement from `sp`, as the Windows NT unwinder
 requires. The epilogue does the steps in the opposite order.
 
+Windows NT commits the stack one page (8 KB) at a time, through a guard
+page. Thus a frame that is larger than one page touches each page before
+the prologue moves `sp`. For each page, the prologue does
+`lda at, -8192(base)` and `stq zero, 0(at)`, from the top page down. The
+base is `sp` for the first page and `at` for the next pages. The unwinder
+does not read these instructions, because their base register is not
+`sp`.
+
+`stacksave` and `stackrestore` (for example, the scope of a C
+variable-length array) copy `sp` to a register and back.
+
 ## Function tables
 
 Each function gets an entry in `.pdata` for the Windows NT unwinder. The
@@ -243,5 +254,7 @@ can name the registers in the same way.
 These items are not complete:
 
 - Branch relaxation for conditional branches farther than 4 MB.
+- Stack probes for variable-sized objects. A variable-sized object that is
+  larger than one page (8 KB) can skip the guard page.
 - CodeView debug information. A COFF object gets the compiler information
   with the CPU type Alpha (0x30), but no line or type records.

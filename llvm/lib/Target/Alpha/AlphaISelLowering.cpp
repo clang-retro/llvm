@@ -64,9 +64,11 @@ AlphaTargetLowering::AlphaTargetLowering(const TargetMachine &TM,
                       ISD::ConstantPool, ISD::JumpTable, ISD::BlockAddress},
                      PtrVT, Custom);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
-  setOperationAction(
-      {ISD::DYNAMIC_STACKALLOC, ISD::STACKSAVE, ISD::STACKRESTORE},
-      {MVT::i32, MVT::i64}, Expand);
+  // Variable-size objects. The legalizer looks up STACKSAVE and
+  // STACKRESTORE with MVT::Other, and DYNAMIC_STACKALLOC with the pointer
+  // type.
+  setOperationAction(ISD::DYNAMIC_STACKALLOC, {MVT::i32, MVT::i64}, Expand);
+  setOperationAction({ISD::STACKSAVE, ISD::STACKRESTORE}, MVT::Other, Expand);
   setOperationAction({ISD::VAARG, ISD::VACOPY, ISD::VAEND}, MVT::Other, Expand);
 
   for (MVT VT : {MVT::i32, MVT::i64}) {

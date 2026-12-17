@@ -15,7 +15,8 @@ lld-link -machine:alpha -subsystem:console,4.0 -entry:start \
 ```
 
 The default image base is 0x400000 for an executable and 0x10000000 for a
-DLL.
+DLL. The default section alignment is 8 KB (`SectionAlignment` 0x2000),
+the page size of the Alpha. Use `-align` to set a different alignment.
 
 ## Relocations
 
