@@ -13,6 +13,32 @@
 #ifndef LLVM_LIB_TARGET_IA64_MCTARGETDESC_IA64MCTARGETDESC_H
 #define LLVM_LIB_TARGET_IA64_MCTARGETDESC_IA64MCTARGETDESC_H
 
+#include <cstdint>
+#include <memory>
+
+namespace llvm {
+class MCAsmBackend;
+class MCCodeEmitter;
+class MCContext;
+class MCInstrInfo;
+class MCObjectTargetWriter;
+class MCRegisterInfo;
+class MCSubtargetInfo;
+class MCTargetOptions;
+class Target;
+
+/// Make the IA-64 code emitter (object output).
+MCCodeEmitter *createIA64MCCodeEmitter(const MCInstrInfo &MCII, MCContext &Ctx);
+
+/// Make the IA-64 assembler backend (fixups and no-op fill).
+MCAsmBackend *createIA64AsmBackend(const Target &T, const MCSubtargetInfo &STI,
+                                   const MCRegisterInfo &MRI,
+                                   const MCTargetOptions &Options);
+
+/// Make the IA-64 ELF object writer.
+std::unique_ptr<MCObjectTargetWriter> createIA64ELFObjectWriter(uint8_t OSABI);
+} // namespace llvm
+
 // Defines symbolic names for IA64 registers. This defines a mapping from
 // register name to register number.
 #define GET_REGINFO_ENUM

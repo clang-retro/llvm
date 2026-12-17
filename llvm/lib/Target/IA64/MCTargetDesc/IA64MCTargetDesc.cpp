@@ -17,19 +17,24 @@
 // This registers the full MC component set for the asm-output path: MCAsmInfo
 // (replacing the pre-removal IA64TargetAsmInfo), MCInstrInfo (the instruction
 // table also backs IA64InstrInfo's generated constructor), MCRegisterInfo,
-// MCInstPrinter and MCSubtargetInfo. The object-emission components
-// (MCCodeEmitter / MCAsmBackend / ELFObjectWriter) are not implemented yet.
+// MCInstPrinter and MCSubtargetInfo, and the object-output path:
+// MCCodeEmitter, MCAsmBackend, the bundling ELF streamer and its target
+// streamer.
 //
 //===----------------------------------------------------------------------===//
 
 #include "IA64MCTargetDesc.h"
+#include "IA64ELFStreamer.h"
 #include "IA64InstPrinter.h"
 #include "IA64MCAsmInfo.h"
 #include "IA64TargetStreamer.h"
 #include "TargetInfo/IA64TargetInfo.h"
+#include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAsmInfo.h"
+#include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCInstPrinter.h"
 #include "llvm/MC/MCInstrInfo.h"
+#include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
@@ -76,13 +81,28 @@ static MCInstPrinter *createIA64MCInstPrinter(const Triple & /*T*/,
   return new IA64InstPrinter(MAI, MII, MRI);
 }
 
-// The asm streamer carries the IA-64 unwind directives. There is no object
-// streamer (the backend has no integrated assembler), so the null streamer just
-// uses the no-op base class.
+// The asm streamer carries the IA-64 unwind directives. The object target
+// streamer writes out the last bundles and sets the ELF flags. The null
+// streamer uses the no-op base class.
 static MCTargetStreamer *createIA64AsmTargetStreamer(MCStreamer &S,
                                                      formatted_raw_ostream &OS,
                                                      MCInstPrinter *) {
   return new IA64TargetAsmStreamer(S, OS);
+}
+
+/// Make the target streamer of the object path.
+static MCTargetStreamer *
+createIA64ObjectTargetStreamer(MCStreamer &S, const MCSubtargetInfo &STI) {
+  return new IA64TargetELFStreamer(S, STI);
+}
+
+static MCStreamer *
+createIA64MCObjectStreamer(const Triple &T, MCContext &Ctx,
+                           std::unique_ptr<MCAsmBackend> &&MAB,
+                           std::unique_ptr<MCObjectWriter> &&OW,
+                           std::unique_ptr<MCCodeEmitter> &&Emitter) {
+  return createIA64ELFStreamer(Ctx, std::move(MAB), std::move(OW),
+                               std::move(Emitter));
 }
 
 static MCTargetStreamer *createIA64NullTargetStreamer(MCStreamer &S) {
@@ -112,6 +132,13 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeIA64TargetMC() {
   // Register the target streamer that emits the IA-64 unwind directives.
   TargetRegistry::RegisterAsmTargetStreamer(T, createIA64AsmTargetStreamer);
   TargetRegistry::RegisterNullTargetStreamer(T, createIA64NullTargetStreamer);
+
+  // Register the object-output components.
+  TargetRegistry::RegisterMCCodeEmitter(T, createIA64MCCodeEmitter);
+  TargetRegistry::RegisterMCAsmBackend(T, createIA64AsmBackend);
+  TargetRegistry::RegisterELFStreamer(T, createIA64MCObjectStreamer);
+  TargetRegistry::RegisterObjectTargetStreamer(T,
+                                               createIA64ObjectTargetStreamer);
 
   // Register the MC subtarget info.
   TargetRegistry::RegisterMCSubtargetInfo(T, createIA64MCSubtargetInfo);

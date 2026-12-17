@@ -1,5 +1,9 @@
 add_llvm_component_library(LLVMIA64Desc
+  IA64AsmBackend.cpp
+  IA64ELFObjectWriter.cpp
+  IA64ELFStreamer.cpp
   IA64InstPrinter.cpp
+  IA64MCCodeEmitter.cpp
   IA64MCAsmInfo.cpp
   IA64MCTargetDesc.cpp
   IA64TargetStreamer.cpp

@@ -82,7 +82,10 @@ char IA64AsmPrinter::ID = 0;
 
 void IA64AsmPrinter::emitStartOfAsmFile(Module & /*M*/) {
   // The IA-64 assembly preamble expected by GNU gas, matching the pre-removal
-  // output. (lsb should be msb on HP-UX; we only support 64-bit.)
+  // output. (lsb should be msb on HP-UX; we only support 64-bit.) The object
+  // streamer needs none of it: IA64TargetELFStreamer sets the ELF flags.
+  if (!OutStreamer->hasRawTextSupport())
+    return;
   OutStreamer->emitRawText(StringRef("\t.psr\tlsb"));
   OutStreamer->emitRawText(StringRef("\t.radix\tC"));
   OutStreamer->emitRawText(StringRef("\t.psr\tabi64"));

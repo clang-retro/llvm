@@ -372,14 +372,14 @@ def out7 : GR<7, "out7">, DwarfRegNum<[127]>;
 // Application Registers
 
 // "previous function state" application register
-def AR_PFS : GR<0, "ar.pfs">, DwarfRegNum<[331]>;
+def AR_PFS : GR<64, "ar.pfs">, DwarfRegNum<[331]>;
 
 // "compare and exchange compare value" application register (ar.ccv, AR[32]):
 // cmpxchg reads its comparand from here. Not a member of any allocatable class
 // (so it is implicitly reserved); written by MOV_TO_AR_CCV and read by the
 // CMPXCHG* instructions as an implicit physreg, which is enough for the bundler
 // to force the required stop between them.
-def AR_CCV : GR<0, "ar.ccv">, DwarfRegNum<[332]>;
+def AR_CCV : GR<32, "ar.ccv">, DwarfRegNum<[332]>;
 
 // Return Pointer
 // Note: This is an assembler alias of b0 (branch registr 0).
@@ -387,7 +387,7 @@ def rp : GR<0, "rp">, DwarfRegNum<[-1]>;
 
 // Branch Register 6
 // Used for computing indirect branch target.
-def B6 : GR<0, "b6">, DwarfRegNum<[326]>;
+def B6 : GR<6, "b6">, DwarfRegNum<[326]>;
 
 // Register Class Definitions.
 
