@@ -26,6 +26,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Function.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include <optional>
 
@@ -199,10 +200,18 @@ bool IA64PassConfig::addInstSelector() {
   return false;
 }
 
+static cl::opt<bool>
+    EnableIA64Pipeliner("ia64-pipeliner", cl::Hidden, cl::init(true),
+                        cl::desc("Software pipeline the IA-64 counted loops"));
+
 void IA64PassConfig::addPreRegAlloc() {
+  if (getOptLevel() == CodeGenOptLevel::None)
+    return;
+  // Software pipelining of the counted loops (br.cloop).
+  if (EnableIA64Pipeliner)
+    addPass(&MachinePipelinerID);
   // Give the caller its ar.lc back in a function with counted loops.
-  if (getOptLevel() != CodeGenOptLevel::None)
-    addPass(createIA64SaveLoopCountPass());
+  addPass(createIA64SaveLoopCountPass());
 }
 
 void IA64PassConfig::addPreEmitPass() {

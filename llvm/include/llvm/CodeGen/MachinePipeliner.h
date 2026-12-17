@@ -124,7 +124,11 @@ public:
       Distance = 1;
       std::swap(Src, Dst);
       auto Reg = Pred.getReg();
+      // Keep a latency above 1 that a target DAG mutation gave the edge (the
+      // IA-64 target gives it the latency of the writer of the value).
+      unsigned Latency = std::max(1u, Pred.getLatency());
       Pred = SDep(Src, SDep::Kind::Data, Reg);
+      Pred.setLatency(Latency);
     }
   }
 

@@ -131,6 +131,47 @@ bool IA64BundlingPass::isAllowedRAW(const MachineInstr &MI, Register Reg,
 bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
   bool Changed = false;
 
+  // The pending writes come from the block before, on the fall-through path.
+  // If that block does not fall through into this one, no path brings them:
+  // every path comes in through a taken branch, which ends the group.
+  MachineBasicBlock *Prev = MBB.getPrevNode();
+  if (!Prev || !Prev->isSuccessor(&MBB) || !Prev->canFallThrough()) {
+    PendingRegWrites.clear();
+    RSEWrite = false;
+  }
+
+  // A taken branch ends an instruction group. So in a block that a branch
+  // goes to (a loop header, for example), a stop at the top of the block
+  // costs nothing on the paths that come in through a branch. When a write
+  // from the block before (on the fall-through path) conflicts with an
+  // instruction in this block, the stop goes at the top. Else it would split
+  // a group in the block on every path, such as each iteration of a loop.
+  bool IsBranchTarget =
+      llvm::any_of(MBB.predecessors(), [&](const MachineBasicBlock *P) {
+        return P != MBB.getPrevNode();
+      });
+  bool StopInBlock = false;
+  // The writes of this block since its last stop, and its alloc.
+  DenseMap<unsigned, WriterKind> BlockWrites;
+  bool BlockRSEWrite = false;
+
+  // True if \p MI reads or writes a register in \p Writes (that is, not yet
+  // separated from its writer by a stop), or is a call after an alloc.
+  auto Conflicts = [&](const MachineInstr &MI,
+                       const DenseMap<unsigned, WriterKind> &Writes, bool RSE) {
+    if (RSE && MI.isCall())
+      return true;
+    for (const MachineOperand &MO : MI.operands()) {
+      if (!MO.isReg() || !MO.getReg())
+        continue;
+      auto It = Writes.find(MO.getReg());
+      if (It != Writes.end() &&
+          (MO.isDef() || !isAllowedRAW(MI, MO.getReg(), It->second)))
+        return true;
+    }
+    return false;
+  };
+
   for (MachineBasicBlock::iterator I = MBB.begin(); I != MBB.end();) {
     MachineInstr &MI = *I;
     ++I;
@@ -149,43 +190,44 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
         BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(IA64::STOP));
       BuildMI(MBB, I, MI.getDebugLoc(), TII->get(IA64::STOP));
       PendingRegWrites.clear();
-      RSEWrite = false;
+      BlockWrites.clear();
+      RSEWrite = BlockRSEWrite = false;
+      StopInBlock = true;
       StopBitsAdded += 2;
       Changed = true;
       continue;
     }
 
-    // Does this instruction read or write any register that is pending a
-    // write (i.e. not yet separated from its writer by a stop)?
-    bool Conflict = RSEWrite && MI.isCall();
-    for (const MachineOperand &MO : MI.operands()) {
-      if (Conflict)
-        break;
-      if (!MO.isReg() || !MO.getReg())
-        continue;
-      auto It = PendingRegWrites.find(MO.getReg());
-      if (It == PendingRegWrites.end())
-        continue;
-      Conflict = MO.isDef() || !isAllowedRAW(MI, MO.getReg(), It->second);
-    }
-
-    if (Conflict) {
-      // Conflict (or the forced stop after an alloc): insert a stop before this
-      // instruction and reset the pending set to this instruction's writes.
-      BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(IA64::STOP));
-      PendingRegWrites.clear();
+    if (Conflicts(MI, PendingRegWrites, RSEWrite)) {
+      if (IsBranchTarget && !StopInBlock &&
+          !Conflicts(MI, BlockWrites, BlockRSEWrite)) {
+        // The conflict is with the block before: put the stop at the top.
+        BuildMI(MBB, MBB.begin(), MI.getDebugLoc(), TII->get(IA64::STOP));
+        PendingRegWrites = BlockWrites;
+        RSEWrite = BlockRSEWrite;
+      } else {
+        // Insert a stop before this instruction and reset the pending set to
+        // this instruction's writes.
+        BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(IA64::STOP));
+        PendingRegWrites.clear();
+        BlockWrites.clear();
+        RSEWrite = BlockRSEWrite = false;
+      }
+      StopInBlock = true;
       Changed = true;
-      RSEWrite = false;
       ++StopBitsAdded;
     }
     // Accumulate this instruction's writes.
     for (const MachineOperand &MO : MI.operands())
-      if (MO.isReg() && MO.isDef() && MO.getReg())
-        PendingRegWrites[MO.getReg()] = writerKind(MI, MO.getReg());
+      if (MO.isReg() && MO.isDef() && MO.getReg()) {
+        WriterKind K = writerKind(MI, MO.getReg());
+        PendingRegWrites[MO.getReg()] = K;
+        BlockWrites[MO.getReg()] = K;
+      }
 
     // An alloc writes into the RSE and has to be separated from calls.
     if (MI.getOpcode() == IA64::ALLOC)
-      RSEWrite = true;
+      RSEWrite = BlockRSEWrite = true;
   }
 
   return Changed;

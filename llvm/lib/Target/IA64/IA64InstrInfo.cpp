@@ -13,7 +13,9 @@
 #include "IA64InstrInfo.h"
 #include "IA64Subtarget.h"
 #include "MCTargetDesc/IA64MCTargetDesc.h"
+#include "llvm/CodeGen/LiveIntervals.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachinePipeliner.h"
 
 using namespace llvm;
 
@@ -159,21 +161,26 @@ static bool isUncondBranchOpcode(unsigned Opc) {
   return Opc == IA64::BR_NOTCALL || Opc == IA64::BRL_NOTCALL;
 }
 
+/// True if \p Opc is a branch on ar.lc: 'br.cloop TBB' or 'br.cexit TBB'.
+static bool isLoopBranchOpcode(unsigned Opc) {
+  return Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT;
+}
+
 /// True if \p Opc is a conditional direct branch: '($qp) br.cond TBB',
-/// '($qp) brl.cond TBB' or 'br.cloop TBB'.
+/// '($qp) brl.cond TBB', 'br.cloop TBB' or 'br.cexit TBB'.
 static bool isCondBranchOpcode(unsigned Opc) {
   return Opc == IA64::BRCOND_NOTCALL || Opc == IA64::BRLCOND_NOTCALL ||
-         Opc == IA64::BR_CLOOP;
+         isLoopBranchOpcode(Opc);
 }
 
 /// Get the target and the condition of a conditional branch. The condition
 /// of br.cond is its qualifying predicate register (operand 0; the target is
-/// operand 1). The condition of br.cloop is the immediate IA64::BR_CLOOP,
-/// because it branches on ar.lc (the target is operand 0).
+/// operand 1). The condition of br.cloop and br.cexit is their opcode as an
+/// immediate, because they branch on ar.lc (the target is operand 0).
 static void parseCondBranch(MachineInstr *LastInst, MachineBasicBlock *&TBB,
                             SmallVectorImpl<MachineOperand> &Cond) {
-  if (LastInst->getOpcode() == IA64::BR_CLOOP) {
-    Cond.push_back(MachineOperand::CreateImm(IA64::BR_CLOOP));
+  if (isLoopBranchOpcode(LastInst->getOpcode())) {
+    Cond.push_back(MachineOperand::CreateImm(LastInst->getOpcode()));
     TBB = LastInst->getOperand(0).getMBB();
     return;
   }
@@ -283,10 +290,11 @@ unsigned IA64InstrInfo::insertBranch(
     return 1;
   }
 
-  // Conditional branch: 'br.cloop TBB' or '($qp) br.cond TBB'.
+  // Conditional branch: 'br.cloop TBB', 'br.cexit TBB' or '($qp) br.cond
+  // TBB'.
   if (Cond[0].isImm()) {
-    assert(Cond[0].getImm() == IA64::BR_CLOOP && "unknown branch condition");
-    BuildMI(&MBB, DL, get(IA64::BR_CLOOP)).addMBB(TBB);
+    assert(isLoopBranchOpcode(Cond[0].getImm()) && "unknown branch condition");
+    BuildMI(&MBB, DL, get(Cond[0].getImm())).addMBB(TBB);
   } else {
     BuildMI(&MBB, DL, get(IA64::BRCOND_NOTCALL)).add(Cond[0]).addMBB(TBB);
   }
@@ -317,4 +325,95 @@ bool IA64InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
       MI.getFlag(MachineInstr::FrameDestroy))
     return true;
   return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
+}
+
+namespace {
+/// The software pipeliner information of a counted loop. The loop ends with
+/// br.cloop, and a mov to ar.lc in the preheader sets the count minus one.
+/// Each prologue tests the count with br.cexit: it branches to the epilogue
+/// if ar.lc is zero, else it decrements ar.lc. So the kernel runs once less
+/// for each prologue, and the trip count needs no other change.
+class IA64PipelinerLoopInfo : public TargetInstrInfo::PipelinerLoopInfo {
+  /// The br.cloop at the end of the loop.
+  MachineInstr *EndLoop;
+
+public:
+  /// Make the information of a loop that ends with \p EndLoop.
+  explicit IA64PipelinerLoopInfo(MachineInstr *EndLoop) : EndLoop(EndLoop) {}
+
+  /// Do not schedule the loop branch: it stays at the end of the kernel.
+  bool shouldIgnoreForPipelining(const MachineInstr *MI) const override {
+    return MI == EndLoop;
+  }
+
+  /// The count is only known at run time: br.cexit branches to the epilogue
+  /// when no iteration is left, and takes one iteration from ar.lc when one
+  /// is left.
+  std::optional<bool> createTripCountGreaterCondition(
+      int TC, MachineBasicBlock &MBB,
+      SmallVectorImpl<MachineOperand> &Cond) override {
+    Cond.push_back(MachineOperand::CreateImm(IA64::BR_CEXIT));
+    return std::nullopt;
+  }
+
+  /// Use the schedule only if no value lives longer than the initiation
+  /// interval. The expander has no rotating registers: such a value needs a
+  /// copy at the end of the kernel, and the copy waits for the latency of
+  /// its writer (6 cycles for an FP load). Such a kernel is slower than the
+  /// loop without pipelining.
+  bool shouldUseSchedule(SwingSchedulerDAG &SSD, SMSchedule &SMS) override {
+    int II = SMS.getInitiationInterval();
+    // The cycle of SU in the flat schedule, or -1 if it is not scheduled.
+    auto CycleOf = [&](SUnit *SU) {
+      int Stage = SMS.stageScheduled(SU);
+      return Stage < 0 ? -1 : Stage * II + int(SMS.cycleScheduled(SU));
+    };
+    for (SUnit &SU : SSD.SUnits) {
+      MachineInstr *MI = SU.getInstr();
+      int Def = CycleOf(&SU);
+      if (!MI || MI->isPHI() || Def < 0)
+        continue;
+      for (const SDep &Succ : SU.Succs) {
+        if (Succ.getKind() != SDep::Data)
+          continue;
+        SUnit *User = Succ.getSUnit();
+        if (!User->getInstr()->isPHI()) {
+          int Use = CycleOf(User);
+          if (Use >= 0 && Use - Def > II)
+            return false;
+          continue;
+        }
+        // A value for the next iteration: its users read the PHI there.
+        for (const SDep &PhiSucc : User->Succs) {
+          int Use = CycleOf(PhiSucc.getSUnit());
+          if (PhiSucc.getKind() == SDep::Data && Use >= 0 &&
+              Use + II - Def > II)
+            return false;
+        }
+      }
+    }
+    return true;
+  }
+
+  /// br.cexit in each prologue already took its iteration from ar.lc.
+  void adjustTripCount(int TripCountAdjust) override {}
+
+  /// The mov to ar.lc stays in the old preheader, before the prologues.
+  void setPreheader(MachineBasicBlock *NewPreheader) override {}
+};
+} // end anonymous namespace
+
+std::unique_ptr<TargetInstrInfo::PipelinerLoopInfo>
+IA64InstrInfo::analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const {
+  MachineBasicBlock::iterator I = LoopBB->getFirstTerminator();
+  if (I == LoopBB->end() || I->getOpcode() != IA64::BR_CLOOP ||
+      I->getOperand(0).getMBB() != LoopBB)
+    return nullptr;
+  // The loop must not change ar.lc itself, other than with its br.cloop.
+  for (const MachineInstr &MI : *LoopBB)
+    if (&MI != &*I && (MI.readsRegister(IA64::AR_LC, nullptr) ||
+                       MI.modifiesRegister(IA64::AR_LC, nullptr) ||
+                       MI.isCall() || MI.isInlineAsm()))
+      return nullptr;
+  return std::make_unique<IA64PipelinerLoopInfo>(&*I);
 }

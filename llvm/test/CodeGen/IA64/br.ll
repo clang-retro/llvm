@@ -25,11 +25,10 @@ define void @cond_br(i64 %a, i64 %b) {
 ; CHECK-NEXT:    adds out0 = 1, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
 ; CHECK-NEXT:  .LBB0_2: // %else
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 2, r0
 ; CHECK-NEXT:  .LBB0_3: // %exit
-; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    br.call.sptk rp = sink#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32
@@ -113,11 +112,10 @@ define void @indirect_br(ptr %addr) {
 ; CHECK-NEXT:    adds out0 = 10, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB2_2
 ; CHECK-NEXT:  .LBB2_3: // %b
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 20, r0
 ; CHECK-NEXT:  .LBB2_2: // %a
-; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    br.call.sptk rp = sink#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32

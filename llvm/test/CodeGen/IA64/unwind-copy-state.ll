@@ -44,8 +44,8 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:  .LBB0_1: // %a
 ; CHECK-NEXT:    adds out0 = 11, r0
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r32 = r1
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = ext1#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32

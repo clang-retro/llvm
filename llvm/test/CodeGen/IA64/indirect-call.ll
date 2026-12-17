@@ -49,7 +49,6 @@ define i64 @call_fp_ret(ptr %fp, i64 %a) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r34
 ; CHECK-NEXT:    alloc r34 = ar.pfs,0,4,1,0
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r35
 ; CHECK-NEXT:    mov r35 = rp
 ; CHECK-NEXT:    .fframe 32
@@ -84,7 +83,6 @@ define ptr @func_addr() {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r32
 ; CHECK-NEXT:    alloc r32 = ar.pfs,0,1,0,0
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    addl r3 = @ltoff(@fptr(target#)), r1
 ; CHECK-NEXT:    ;;

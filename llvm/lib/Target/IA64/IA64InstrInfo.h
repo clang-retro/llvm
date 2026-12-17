@@ -73,6 +73,11 @@ public:
   bool isSchedulingBoundary(const MachineInstr &MI,
                             const MachineBasicBlock *MBB,
                             const MachineFunction &MF) const override;
+
+  /// Return the pipeliner information of a counted loop (ar.lc and
+  /// br.cloop), or null for any other loop.
+  std::unique_ptr<PipelinerLoopInfo>
+  analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const override;
 };
 
 } // end namespace llvm
