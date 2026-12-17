@@ -749,6 +749,11 @@ static cl::opt<bool> EnableRotatingRegs(
     cl::desc("Make kernel-only software-pipelined loops with the rotating "
              "registers of IA-64"));
 
+static cl::opt<bool> EnableWhileLoops(
+    "ia64-pipeline-while-loops", cl::Hidden, cl::init(true),
+    cl::desc("Software-pipeline while loops with br.wtop and speculative "
+             "stages"));
+
 namespace {
 /// The software pipeliner information of a counted loop. The loop ends with
 /// br.cloop, and a mov to ar.lc in the preheader sets the count minus one.
@@ -757,10 +762,15 @@ namespace {
 /// to the epilogue). So the kernel runs once less for each prologue, and
 /// the trip count needs no other change. If it can, the loop becomes a
 /// kernel-only loop with rotating registers (IA64RotatingExpander).
+///
+/// A while loop ends with a br.cond back to the loop on the result of a
+/// compare in the loop. Only IA64RotatingExpander can expand it (br.wtop).
 class IA64PipelinerLoopInfo : public TargetInstrInfo::PipelinerLoopInfo {
-  /// The br.cloop at the end of the loop.
+  /// The br.cloop (or for a while loop the br.cond) at the end of the loop.
   MachineInstr *EndLoop;
   const IA64InstrInfo &TII;
+  /// True for a while loop.
+  bool IsWhile;
   /// The initiation interval of the schedule, if the loop can be a
   /// kernel-only loop with rotating registers, else 0.
   int RotatingII = 0;
@@ -768,13 +778,15 @@ class IA64PipelinerLoopInfo : public TargetInstrInfo::PipelinerLoopInfo {
   int GenericMaxStages = -1;
 
 public:
-  /// Make the information of a loop that ends with \p EndLoop.
-  IA64PipelinerLoopInfo(MachineInstr *EndLoop, const IA64InstrInfo &TII)
-      : EndLoop(EndLoop), TII(TII) {}
+  /// Make the information of a loop that ends with \p EndLoop. \p IsWhile
+  /// is true for a while loop.
+  IA64PipelinerLoopInfo(MachineInstr *EndLoop, const IA64InstrInfo &TII,
+                        bool IsWhile)
+      : EndLoop(EndLoop), TII(TII), IsWhile(IsWhile) {}
 
-  /// Do not schedule the loop branch: it stays at the end of the kernel.
+  /// Do not schedule the loop branches: they stay at the end of the kernel.
   bool shouldIgnoreForPipelining(const MachineInstr *MI) const override {
-    return MI == EndLoop;
+    return MI->isTerminator();
   }
 
   /// The count is only known at run time: go to the epilogue when no
@@ -807,7 +819,7 @@ public:
   bool shouldUseSchedule(SwingSchedulerDAG &SSD, SMSchedule &SMS) override {
     int II = SMS.getInitiationInterval();
     RotatingII = 0;
-    if (EnableRotatingRegs) {
+    if (EnableRotatingRegs || IsWhile) {
       DenseMap<MachineInstr *, IA64RotatingExpander::Slot> Slots;
       unsigned Order = 0;
       int NumStages = SMS.getMaxStageCount() + 1;
@@ -820,12 +832,15 @@ public:
           Slots[SU->getInstr()] = {SMS.stageScheduled(SU),
                                    int(SMS.cycleScheduled(SU)), Order++};
       IA64RotatingExpander R(*EndLoop->getParent(), *EndLoop, TII, II,
-                             NumStages, std::move(Slots));
+                             NumStages, std::move(Slots), IsWhile);
       if (R.analyze()) {
         RotatingII = II;
         return true;
       }
     }
+    // The generic expander cannot make a while loop.
+    if (IsWhile)
+      return false;
     // The generic expander makes a prologue and an epilogue for each stage.
     if (GenericMaxStages > -1 && int(SMS.getMaxStageCount()) > GenericMaxStages)
       return false;
@@ -864,10 +879,12 @@ public:
   /// Make a kernel-only loop with rotating registers if shouldUseSchedule
   /// found that it can. Examine the final schedule \p MS again: its order in
   /// a cycle can be different.
+  /// A while loop that the expander rejects now stays as it is: the generic
+  /// expander cannot make it.
   bool expandSchedule(ModuloSchedule &MS, LiveIntervals &LIS,
                       MachineDominatorTree *MDT) override {
     if (!RotatingII)
-      return false;
+      return IsWhile;
     DenseMap<MachineInstr *, IA64RotatingExpander::Slot> Slots;
     unsigned Order = 0;
     int First = MS.getFirstCycle();
@@ -877,9 +894,9 @@ public:
                    Order++};
     }
     IA64RotatingExpander R(*EndLoop->getParent(), *EndLoop, TII, RotatingII,
-                           MS.getNumStages(), std::move(Slots));
+                           MS.getNumStages(), std::move(Slots), IsWhile);
     if (!R.analyze())
-      return false;
+      return IsWhile;
     R.expand(LIS, MDT);
     return true;
   }
@@ -992,6 +1009,9 @@ bool IA64InstrInfo::isPostIncrement(const MachineInstr &MI) const {
 std::unique_ptr<TargetInstrInfo::PipelinerLoopInfo>
 IA64InstrInfo::analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const {
   MachineBasicBlock::iterator I = LoopBB->getFirstTerminator();
+  if (I != LoopBB->end() && I->getOpcode() == IA64::BRCOND_NOTCALL &&
+      I->getOperand(1).getMBB() == LoopBB)
+    return analyzeWhileLoop(*LoopBB, *I);
   if (I == LoopBB->end() || I->getOpcode() != IA64::BR_CLOOP ||
       I->getOperand(0).getMBB() != LoopBB)
     return nullptr;
@@ -1001,7 +1021,72 @@ IA64InstrInfo::analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const {
                        MI.modifiesRegister(IA64::AR_LC, nullptr) ||
                        MI.isCall() || MI.isInlineAsm()))
       return nullptr;
-  return std::make_unique<IA64PipelinerLoopInfo>(&*I, *this);
+  return std::make_unique<IA64PipelinerLoopInfo>(&*I, *this, false);
+}
+
+/// Return the pipeliner information of the while loop \p LoopBB that ends
+/// with the branch \p Br back to the loop, or null. The branch condition
+/// must be the result of a compare in the loop that only the branch reads.
+std::unique_ptr<TargetInstrInfo::PipelinerLoopInfo>
+IA64InstrInfo::analyzeWhileLoop(MachineBasicBlock &LoopBB,
+                                MachineInstr &Br) const {
+  if (!EnableWhileLoops || !EnableRotatingRegs)
+    return nullptr;
+
+  const MachineRegisterInfo &MRI = LoopBB.getParent()->getRegInfo();
+  Register P = Br.getOperand(0).getReg();
+  if (!P.isVirtual() || !MRI.hasOneNonDBGUse(P))
+    return nullptr;
+
+  const MachineInstr *Cmp = MRI.getUniqueVRegDef(P);
+  unsigned OldIdx;
+  // A plain compare: one result, and no old value (a parallel compare
+  // reads its target).
+  if (!Cmp || Cmp->getParent() != &LoopBB || Cmp->getNumExplicitDefs() != 1 ||
+      Cmp->getOperand(0).isTied() || !getPredicatedOpcode(*Cmp, OldIdx))
+    return nullptr;
+
+  // ar.ec belongs to br.wtop. After br.cond, only a branch to the exit.
+  for (const MachineInstr &MI : LoopBB) {
+    if (MI.readsRegister(IA64::AR_EC, nullptr) ||
+        MI.modifiesRegister(IA64::AR_EC, nullptr) || MI.isCall() ||
+        MI.isInlineAsm())
+      return nullptr;
+    if (MI.isTerminator() && &MI != &Br && !MI.isUnconditionalBranch())
+      return nullptr;
+  }
+  return std::make_unique<IA64PipelinerLoopInfo>(&Br, *this, true);
+}
+
+unsigned IA64InstrInfo::getSpeculativeLoadOpcode(unsigned Opc) {
+  switch (Opc) {
+  case IA64::LD1:
+    return IA64::LD1_S;
+  case IA64::LD2:
+    return IA64::LD2_S;
+  case IA64::LD4:
+    return IA64::LD4_S;
+  case IA64::LD8:
+    return IA64::LD8_S;
+  case IA64::LDF4:
+    return IA64::LDF4_S;
+  case IA64::LDF8:
+    return IA64::LDF8_S;
+  case IA64::LD1_POST:
+    return IA64::LD1_S_POST;
+  case IA64::LD2_POST:
+    return IA64::LD2_S_POST;
+  case IA64::LD4_POST:
+    return IA64::LD4_S_POST;
+  case IA64::LD8_POST:
+    return IA64::LD8_S_POST;
+  case IA64::LDF4_POST:
+    return IA64::LDF4_S_POST;
+  case IA64::LDF8_POST:
+    return IA64::LDF8_S_POST;
+  default:
+    return 0;
+  }
 }
 
 /// The speculative forms of each plain load.

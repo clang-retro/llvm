@@ -68,6 +68,8 @@ enum FieldKind : uint8_t {
   DepPos,  // dep.z position, as 63 - pos in bits 20-25.
   Len,     // extr/dep.z length - 1, bits 27-32.
   Tgt21,   // IP-relative branch target (B1, B3).
+  Tgt21M,  // IP-relative target of chk.s.m (M20).
+  Tgt21F,  // IP-relative target of chk.s for an FP register (M21).
   Tgt60,   // IP-relative long branch target (X3, X4).
 };
 
@@ -310,6 +312,12 @@ const EncInfo EncTable[] = {
     E(LD8_SA, 0x083c0000000, M, R1, R3),
     E(LDF4_SA, 0x0c380000000, M, Fr1, R3),
     E(LDF8_SA, 0x0c3c0000000, M, Fr1, R3),
+    E(LD1_S, 0x08100000000, M, R1, R3),
+    E(LD2_S, 0x08140000000, M, R1, R3),
+    E(LD4_S, 0x08180000000, M, R1, R3),
+    E(LD8_S, 0x081c0000000, M, R1, R3),
+    E(LDF4_S, 0x0c180000000, M, Fr1, R3),
+    E(LDF8_S, 0x0c1c0000000, M, Fr1, R3),
     E(LDF4_A, 0x0c280000000, M, Fr1, R3),
     E(LDF8_A, 0x0c2c0000000, M, Fr1, R3),
     E(LD1_C, 0x08800000000, M, R1, Skip, R3),
@@ -343,6 +351,14 @@ const EncInfo EncTable[] = {
     E(LD8_POST, 0x0a0c0000000, M, R1, Skip, R3, Imm9b),
     E(LDF4_POST, 0x0e080000000, M, Fr1, Skip, R3, Imm9b),
     E(LDF8_POST, 0x0e0c0000000, M, Fr1, Skip, R3, Imm9b),
+    E(LD1_S_POST, 0x0a100000000, M, R1, Skip, R3, Imm9b),
+    E(LD2_S_POST, 0x0a140000000, M, R1, Skip, R3, Imm9b),
+    E(LD4_S_POST, 0x0a180000000, M, R1, Skip, R3, Imm9b),
+    E(LD8_S_POST, 0x0a1c0000000, M, R1, Skip, R3, Imm9b),
+    E(LDF4_S_POST, 0x0e180000000, M, Fr1, Skip, R3, Imm9b),
+    E(LDF8_S_POST, 0x0e1c0000000, M, Fr1, Skip, R3, Imm9b),
+    E(CHK_S_GR, 0x02200000000, M, QP, R2, Tgt21M),  // M20.
+    E(CHK_S_FR, 0x02600000000, M, QP, Fr2, Tgt21F), // M21.
     E(ST1_POST, 0x0ac00000000, M, Skip, R3, R2, Imm9a),
     E(ST2_POST, 0x0ac40000000, M, Skip, R3, R2, Imm9a),
     E(ST4_POST, 0x0ac80000000, M, Skip, R3, R2, Imm9a),
@@ -441,6 +457,7 @@ const EncInfo EncTable[] = {
     // 2 .dptk, 3 .dpnt.
     E(BR_CEXIT, B1Cond | (6 << 6) | WhSpnt, B, Tgt21), // B2, btype 6.
     E(BR_CTOP, B1Cond | (7 << 6), B, Tgt21),           // B2, btype 7.
+    E(BR_WTOP, B1Cond | (3 << 6), B, QP, Tgt21),       // B2, btype 3.
     E(CLRRRB, 0x00020000000, B, End),                  // B8.
     E(BRCOND_NOTCALL_SPNT, B1Cond | WhSpnt, B, QP, Tgt21),
     E(BRCOND_NOTCALL_DPTK, B1Cond | WhDptk, B, QP, Tgt21),
@@ -499,8 +516,8 @@ bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
     return false;
   Out.Unit = Info->Unit;
   Out.IsBranch = Info->IsBranch;
-  Out.LastSlot =
-      Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT || Opc == IA64::BR_CTOP;
+  Out.LastSlot = Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT ||
+                 Opc == IA64::BR_CTOP || Opc == IA64::BR_WTOP;
   return true;
 }
 
@@ -730,6 +747,12 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
       break;
     case Tgt21:
       addFixup(MO.getExpr(), IA64::fixup_ia64_pcrel21b);
+      break;
+    case Tgt21M:
+      addFixup(MO.getExpr(), IA64::fixup_ia64_pcrel21m);
+      break;
+    case Tgt21F:
+      addFixup(MO.getExpr(), IA64::fixup_ia64_pcrel21f);
       break;
     case Tgt60:
       addFixup(MO.getExpr(), IA64::fixup_ia64_pcrel60b);

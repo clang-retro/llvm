@@ -123,7 +123,13 @@ FunctionPass *llvm::createIA64BundlingPass() { return new IA64BundlingPass(); }
 
 IA64BundlingPass::WriterKind
 IA64BundlingPass::writerKind(const MachineInstr &MI, Register Reg) const {
-  if (IA64::PRRegClass.contains(Reg)) {
+  // Only a compare, tbit or tnat writes its predicate target explicitly.
+  // 'mov pr = ...' and 'mov pr.rot = ...' write the predicates implicitly,
+  // and a branch cannot read their result in the same group.
+  if (IA64::QPRRegClass.contains(Reg) &&
+      llvm::any_of(MI.explicit_operands(), [Reg](const MachineOperand &MO) {
+        return MO.isReg() && MO.isDef() && MO.getReg() == Reg;
+      })) {
     switch (IA64::getParCmpType(MI.getDesc())) {
     case IA64::ParCmpAnd:
       return ParAndWriter;
@@ -150,7 +156,11 @@ IA64BundlingPass::writerKind(const MachineInstr &MI, Register Reg) const {
 
 bool IA64BundlingPass::isAllowedRAW(const MachineInstr &MI, Register Reg,
                                     WriterKind K) {
-  bool IsBranch = MI.isBranch() || MI.isCall() || MI.isReturn();
+  // chk.s is an M-unit check, not a B-unit branch: the ISA does not let it
+  // read a predicate from a compare in the same group.
+  bool IsBranch = (MI.isBranch() || MI.isCall() || MI.isReturn()) &&
+                  MI.getOpcode() != IA64::CHK_S_GR &&
+                  MI.getOpcode() != IA64::CHK_S_FR;
   switch (K) {
   case IntPredWriter:
   case ParAndWriter:
@@ -176,7 +186,7 @@ unsigned IA64BundlingPass::qualifyingPred(const MachineInstr &MI) {
 
 void IA64BundlingPass::updateMutex(const MachineInstr &MI) {
   for (const MachineOperand &MO : MI.defs()) {
-    if (!MO.isReg() || !IA64::PRRegClass.contains(MO.getReg()))
+    if (!MO.isReg() || !IA64::QPRRegClass.contains(MO.getReg()))
       continue;
     unsigned R = MO.getReg().id();
     auto It = Mutex.find(R);
@@ -240,6 +250,13 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
                        bool RSE) {
     if (RSE && MI.isCall())
       return true;
+    // 'mov rN = pr' reads all the predicates, which its operands do not
+    // show.
+    if (MI.getOpcode() == IA64::SPILL_ALL_PREDICATES_TO_GR &&
+        llvm::any_of(Writes, [](const auto &W) {
+          return IA64::QPRRegClass.contains(W.first);
+        }))
+      return true;
     unsigned QP = qualifyingPred(MI);
     // The writer kind that lets a parallel compare write its target again.
     IA64::ParCmpType PT = IA64::getParCmpType(MI.getDesc());
@@ -252,9 +269,11 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
       // The old value of a predicated form is not read.
       if (QP && MO.isUse() && MO.isTied())
         continue;
-      // br.ctop renames the rotating registers after its group: a write of a
-      // rotating register in the same group goes to the old name.
-      if (MO.isDef() && MO.isImplicit() && MI.getOpcode() == IA64::BR_CTOP)
+      // br.ctop and br.wtop rename the rotating registers after their group:
+      // a write of a rotating register in the same group goes to the old
+      // name.
+      if (MO.isDef() && MO.isImplicit() &&
+          (MI.getOpcode() == IA64::BR_CTOP || MI.getOpcode() == IA64::BR_WTOP))
         continue;
       auto It = Writes.find(MO.getReg());
       if (It == Writes.end())
@@ -333,6 +352,13 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
           W.QP = 0;
         PendingRegWrites[MO.getReg()] = W;
         BlockWrites[MO.getReg()] = W;
+      }
+    // 'mov pr = rN' writes all the predicates, which its operands do not
+    // show.
+    if (MI.getOpcode() == IA64::FILL_ALL_PREDICATES_FROM_GR)
+      for (MCPhysReg R : IA64::QPRRegClass) {
+        PendingRegWrites[R] = {PlainWriter, QP};
+        BlockWrites[R] = {PlainWriter, QP};
       }
     updateMutex(MI);
 
