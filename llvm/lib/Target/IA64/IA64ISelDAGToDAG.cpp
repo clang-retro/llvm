@@ -59,7 +59,118 @@ private:
   /// Select an llvm.loop.decrement that no br.cloop took: read ar.lc,
   /// compare it with zero, and write ar.lc - 1 back.
   void selectLoopDecrement(SDNode *N);
+  /// Select a POST_INC load as "ld r1 = [r3], inc" (and sxt for a
+  /// sign-extending load).
+  void selectPostIncLoad(LoadSDNode *LD);
+  void selectPrefetch(SDNode *N);
+  /// Select a POST_INC store as "st [r3] = r2, inc".
+  void selectPostIncStore(StoreSDNode *ST);
 };
+
+/// Select ISD::PREFETCH as one of the eight lfetch forms. Operands: (chain,
+/// address, rw, locality, cache type). A write (rw 1) uses .excl. The
+/// locality 3, 2, 1, 0 maps to no hint, .nt1, .nt2 and .nta. An instruction
+/// prefetch (cache type 0) has no IA-64 instruction, so the node is removed.
+void IA64DAGToDAGISel::selectPrefetch(SDNode *N) {
+  SDValue Chain = N->getOperand(0);
+  if (N->getConstantOperandVal(4) == 0) {
+    ReplaceUses(SDValue(N, 0), Chain);
+    CurDAG->RemoveDeadNode(N);
+    return;
+  }
+  static const unsigned Opc[2][4] = {
+      {IA64::LFETCH_NTA, IA64::LFETCH_NT2, IA64::LFETCH_NT1, IA64::LFETCH},
+      {IA64::LFETCH_EXCL_NTA, IA64::LFETCH_EXCL_NT2, IA64::LFETCH_EXCL_NT1,
+       IA64::LFETCH_EXCL}};
+  unsigned RW = N->getConstantOperandVal(2) ? 1 : 0;
+  unsigned Loc = std::min<uint64_t>(N->getConstantOperandVal(3), 3);
+  CurDAG->SelectNodeTo(N, Opc[RW][Loc], MVT::Other, N->getOperand(1), Chain);
+}
+
+/// Select a POST_INC load. Its results are the value, the new address and
+/// the chain; the machine node has the same results.
+void IA64DAGToDAGISel::selectPostIncLoad(LoadSDNode *LD) {
+  SDLoc DL(LD);
+  unsigned Opc;
+  switch (LD->getMemoryVT().getSimpleVT().SimpleTy) {
+  case MVT::i8:
+    Opc = IA64::LD1_POST;
+    break;
+  case MVT::i16:
+    Opc = IA64::LD2_POST;
+    break;
+  case MVT::i32:
+    Opc = IA64::LD4_POST;
+    break;
+  case MVT::i64:
+    Opc = IA64::LD8_POST;
+    break;
+  case MVT::f32:
+    Opc = IA64::LDF4_POST;
+    break;
+  case MVT::f64:
+    Opc = IA64::LDF8_POST;
+    break;
+  default:
+    report_fatal_error("IA64: cannot select a post-increment load");
+  }
+  int64_t Inc = cast<ConstantSDNode>(LD->getOffset())->getSExtValue();
+  EVT ValVT = LD->getValueType(0);
+  MachineSDNode *Ld = CurDAG->getMachineNode(
+      Opc, DL, ValVT, MVT::i64, MVT::Other, LD->getBasePtr(),
+      CurDAG->getSignedTargetConstant(Inc, DL, MVT::i64), LD->getChain());
+  CurDAG->setNodeMemRefs(Ld, {LD->getMemOperand()});
+  SDValue Val(Ld, 0);
+  if (LD->getExtensionType() == ISD::SEXTLOAD) {
+    unsigned SxtOpc = LD->getMemoryVT() == MVT::i8    ? IA64::SXT1
+                      : LD->getMemoryVT() == MVT::i16 ? IA64::SXT2
+                                                      : IA64::SXT4;
+    Val = SDValue(CurDAG->getMachineNode(SxtOpc, DL, MVT::i64, Val), 0);
+  }
+  ReplaceUses(SDValue(LD, 0), Val);
+  ReplaceUses(SDValue(LD, 1), SDValue(Ld, 1));
+  ReplaceUses(SDValue(LD, 2), SDValue(Ld, 2));
+  CurDAG->RemoveDeadNode(LD);
+}
+
+/// Select a POST_INC store. Its results are the new address and the chain.
+void IA64DAGToDAGISel::selectPostIncStore(StoreSDNode *ST) {
+  SDLoc DL(ST);
+  SDValue Value = ST->getValue();
+  unsigned Opc;
+  switch (ST->getMemoryVT().getSimpleVT().SimpleTy) {
+  case MVT::i8:
+    Opc = IA64::ST1_POST;
+    break;
+  case MVT::i16:
+    Opc = IA64::ST2_POST;
+    break;
+  case MVT::i32:
+    Opc = IA64::ST4_POST;
+    break;
+  case MVT::i64:
+    Opc = IA64::ST8_POST;
+    break;
+  case MVT::f32:
+    Opc = Value.getValueType() == MVT::f32 ? IA64::STF4_POST : 0;
+    break;
+  case MVT::f64:
+    Opc = Value.getValueType() == MVT::f64 ? IA64::STF8_POST : 0;
+    break;
+  default:
+    Opc = 0;
+  }
+  if (!Opc)
+    report_fatal_error("IA64: cannot select a post-increment store");
+  int64_t Inc = cast<ConstantSDNode>(ST->getOffset())->getSExtValue();
+  SDValue Ops[] = {ST->getBasePtr(), Value,
+                   CurDAG->getSignedTargetConstant(Inc, DL, MVT::i64),
+                   ST->getChain()};
+  MachineSDNode *St =
+      CurDAG->getMachineNode(Opc, DL, MVT::i64, MVT::Other, Ops);
+  CurDAG->setNodeMemRefs(St, {ST->getMemOperand()});
+  ReplaceNode(ST, St);
+}
 
 /// Return true if \p V is the i1 result of llvm.loop.decrement.
 static bool isLoopDecrement(SDValue V) {
@@ -203,6 +314,10 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
     CurDAG->SelectNodeTo(N, IA64::BR_NOTCALL, MVT::Other, Target, Chain);
     return;
   }
+
+  case ISD::PREFETCH:
+    selectPrefetch(N);
+    return;
 
   case ISD::INTRINSIC_VOID:
     if (N->getConstantOperandVal(1) == Intrinsic::set_loop_iterations) {
@@ -362,6 +477,10 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
     // materialized by the FrameIndex case above and resolved by
     // eliminateFrameIndex.
     LoadSDNode *LD = cast<LoadSDNode>(N);
+    if (LD->getAddressingMode() == ISD::POST_INC) {
+      selectPostIncLoad(LD);
+      return;
+    }
     SDValue Chain = LD->getChain();
     SDValue Address = LD->getBasePtr();
     SDLoc dl(N);
@@ -449,6 +568,10 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
     // by the value type; a truncating store picks ST1/2/4 (or STF4) by the
     // memory type. The address register is handled as for loads above.
     StoreSDNode *ST = cast<StoreSDNode>(N);
+    if (ST->getAddressingMode() == ISD::POST_INC) {
+      selectPostIncStore(ST);
+      return;
+    }
     SDValue Chain = ST->getChain();
     SDValue Value = ST->getValue();
     SDValue Address = ST->getBasePtr();

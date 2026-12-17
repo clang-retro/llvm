@@ -27,6 +27,7 @@ nav:
   - 68k: m68k.md
   - PowerPC: powerpc.md
   - IA-64 (Itanium): ia64.md
+  - IA-64 code generation: ia64-codegen.md
   - IA-64 integrated assembler: ia64-assembler.md
   - IA-64 dependency checks: ia64-dependency-checks.md
   - IA-64 in lld: ia64-lld.md

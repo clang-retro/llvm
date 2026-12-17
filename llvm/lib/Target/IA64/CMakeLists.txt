@@ -12,12 +12,14 @@ llvm_tablegen(IA64GenCallingConv.inc -gen-callingconv)
 llvm_tablegen(IA64GenDAGISel.inc -gen-dag-isel)
 llvm_tablegen(IA64GenAsmWriter.inc -gen-asm-writer)
 llvm_tablegen(IA64GenSubtargetInfo.inc -gen-subtarget)
+llvm_tablegen(IA64GenSearchableTables.inc -gen-searchable-tables)
 llvm_tablegen(IA64GenSDNodeInfo.inc -gen-sd-node-info -sdnode-namespace=IA64ISD)
 
 add_public_tablegen_target(IA64CommonTableGen)
 
 add_llvm_target(IA64CodeGen
   IA64AsmPrinter.cpp
+  IA64BranchHints.cpp
   IA64BundleOrder.cpp
   IA64Bundling.cpp
   IA64FrameLowering.cpp

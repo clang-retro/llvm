@@ -55,6 +55,8 @@ enum FieldKind : uint8_t {
   QP,      // Qualifying predicate, bits 0-5.
   AR3,     // Application register, bits 20-26.
   Imm8,    // Signed 8-bit immediate (A3, A8).
+  Imm9a,   // Signed 9-bit increment of a store (M5): bits 6-12, 27, 36.
+  Imm9b,   // Signed 9-bit increment of a load (M3): bits 13-19, 27, 36.
   Imm14,   // Signed 14-bit immediate or expression (A4).
   Imm22,   // Signed 22-bit immediate or expression (A5).
   Imm64,   // 64-bit immediate or expression (X2).
@@ -84,14 +86,17 @@ constexpr uint64_t A1Add = 0x10000000000, A4Adds = 0x10800000000,
                    A5Addl = 0x12000000000, A6Eq = 0x1c000000000,
                    A6Lt = 0x18000000000, A6Ltu = 0x1a000000000,
                    A6EqUnc = 0x1c000001000, A6EqOr = 0x1a200000000,
-                   A8Eq = 0x1c800000000, F4Eq = 0x08000000000,
+                   A8Eq = 0x1c800000000, A8Lt = 0x18800000000,
+                   A8Ltu = 0x1a800000000, F4Eq = 0x08000000000,
                    F4Lt = 0x09000000000, F4Le = 0x08200000000,
                    F4Unord = 0x09200000000, F9MergeS = 0x00080000000,
                    F9MergeNS = 0x00088000000, I11Extr = 0x0a400000000,
                    I12DepZ = 0x0a600000000, I21MovToB = 0x00e00100000,
                    I22MovFromB = 0x00188000000, B3Call = 0x0a000000000,
                    B1Cond = 0x08000000000, X3Brl = 0x18000000000,
-                   X4BrlCall = 0x1a000000000, X2Movl = 0x0c000000000;
+                   X4BrlCall = 0x1a000000000, X2Movl = 0x0c000000000,
+                   WhSpnt = 1ULL << 33, WhDptk = 2ULL << 33,
+                   WhDpnt = 3ULL << 33;
 
 #define E(OPC, BASE, UNIT, ...)                                                \
   {                                                                            \
@@ -147,6 +152,14 @@ const EncInfo EncTable[] = {
     E(CMPLEU, A6Ltu, A, P2, R3, R2),
     E(CMPGEU, A6Ltu, A, P2, R2, R3),
     E(BCMPEQ, A6Eq, A, P1, P2, R2, R3),
+    // A8: compare an 8-bit immediate with r3. ne, ge and geu put the target
+    // in the second predicate field.
+    E(CMPEQI, A8Eq, A, P1, Imm8, R3),
+    E(CMPNEI, A8Eq, A, P2, Imm8, R3),
+    E(CMPLTI, A8Lt, A, P1, Imm8, R3),
+    E(CMPGEI, A8Lt, A, P2, Imm8, R3),
+    E(CMPLTUI, A8Ltu, A, P1, Imm8, R3),
+    E(CMPGEUI, A8Ltu, A, P2, Imm8, R3),
     E(PCMPEQUNCR0R0, A6EqUnc, A, P1, QP),
     E(TPCMPEQR0R0, A6Eq, A, P1, Skip, QP),
     E(TPCMPNER0R0, A6Eq, A, P2, Skip, QP),
@@ -217,6 +230,29 @@ const EncInfo EncTable[] = {
     E(ST8, 0x08cc0000000, M, R3, R2),
     E(STF4, 0x0cc80000000, M, R3, Fr2),
     E(STF8, 0x0ccc0000000, M, R3, Fr2),
+    // lfetch (M13): the hint in bits 28-29, .excl in x6 bit 30.
+    E(LFETCH, 0x0cb00000000, M, R3),
+    E(LFETCH_NT1, 0x0cb10000000, M, R3),
+    E(LFETCH_NT2, 0x0cb20000000, M, R3),
+    E(LFETCH_NTA, 0x0cb30000000, M, R3),
+    E(LFETCH_EXCL, 0x0cb40000000, M, R3),
+    E(LFETCH_EXCL_NT1, 0x0cb50000000, M, R3),
+    E(LFETCH_EXCL_NT2, 0x0cb60000000, M, R3),
+    E(LFETCH_EXCL_NTA, 0x0cb70000000, M, R3),
+    // Post-increment forms: opcode 5 (integer) or 7 (FP), the same x6. The
+    // first result (the new address) is tied to the address input.
+    E(LD1_POST, 0x0a000000000, M, R1, Skip, R3, Imm9b),
+    E(LD2_POST, 0x0a040000000, M, R1, Skip, R3, Imm9b),
+    E(LD4_POST, 0x0a080000000, M, R1, Skip, R3, Imm9b),
+    E(LD8_POST, 0x0a0c0000000, M, R1, Skip, R3, Imm9b),
+    E(LDF4_POST, 0x0e080000000, M, Fr1, Skip, R3, Imm9b),
+    E(LDF8_POST, 0x0e0c0000000, M, Fr1, Skip, R3, Imm9b),
+    E(ST1_POST, 0x0ac00000000, M, Skip, R3, R2, Imm9a),
+    E(ST2_POST, 0x0ac40000000, M, Skip, R3, R2, Imm9a),
+    E(ST4_POST, 0x0ac80000000, M, Skip, R3, R2, Imm9a),
+    E(ST8_POST, 0x0acc0000000, M, Skip, R3, R2, Imm9a),
+    E(STF4_POST, 0x0ec80000000, M, Skip, R3, Fr2, Imm9a),
+    E(STF8_POST, 0x0ecc0000000, M, Skip, R3, Fr2, Imm9a),
     E(STFE, 0x0cc00000000, M, R3, Fr2),
     E(STF_SPILL, 0x0cec0000000, M, R3, Fr2),
     E(CMPXCHG1, 0x08008000000, M, R1, R3, R2),
@@ -305,7 +341,12 @@ const EncInfo EncTable[] = {
     E(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
     E(BR_NOTCALL, B1Cond, B, Tgt21),
     E(BR_CLOOP, B1Cond | (5 << 6), B, Tgt21), // B2, btype 5.
-    E(BR_CEXIT, B1Cond | (6 << 6), B, Tgt21), // B2, btype 6.
+    // The branch hint is the wh field, bits 33-34: 0 .sptk, 1 .spnt,
+    // 2 .dptk, 3 .dpnt.
+    E(BR_CEXIT, B1Cond | (6 << 6) | WhSpnt, B, Tgt21), // B2, btype 6.
+    E(BRCOND_NOTCALL_SPNT, B1Cond | WhSpnt, B, QP, Tgt21),
+    E(BRCOND_NOTCALL_DPTK, B1Cond | WhDptk, B, QP, Tgt21),
+    E(BRCOND_NOTCALL_DPNT, B1Cond | WhDpnt, B, QP, Tgt21),
     E(BRL_NOTCALL, X3Brl, LX, Tgt60),
     E(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
     CALL(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),
@@ -336,6 +377,12 @@ bool isFPReg(MCRegister Reg) { return Reg >= IA64::F0 && Reg <= IA64::F127; }
 bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
                              SlotNeed &Out) {
   Out = SlotNeed();
+  // A predicated form or a compare with two targets uses the unit of its
+  // base instruction.
+  if (const IA64PredForm *P = getPredFormByPred(Opc))
+    Opc = P->Base;
+  else if (const IA64PairForm *P = getPairFormByPair(Opc))
+    Opc = P->Base;
   if (Opc == IA64::ALLOC) {
     Out.Unit = UnitM;
     return true;
@@ -380,6 +427,37 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
       Out.Fixups.push_back({MI.getOperand(I + 1).getExpr(),
                             MCFixupKind(MI.getOperand(I).getImm())});
     return Out;
+  }
+
+  // A predicated form (IA64PredForms): encode its base instruction, without
+  // the old value of the result (operand OldIdx) and the predicate (the last
+  // operand). Then put the predicate in the qualifying predicate field. An
+  // L+X instruction has this field in the X slot, which is Out.Slot.
+  if (const IA64::IA64PredForm *P = IA64::getPredFormByPred(Opc)) {
+    MCInst Base;
+    Base.setOpcode(P->Base);
+    unsigned NumOps = MI.getNumOperands();
+    for (unsigned I = 0; I + 1 < NumOps; ++I)
+      if (!P->OldIdx || I != P->OldIdx)
+        Base.addOperand(MI.getOperand(I));
+    IA64EncodedInst Enc = encodeSlot(Base);
+    Enc.Slot |= field(regNum(MI.getOperand(NumOps - 1).getReg()), 0, 6);
+    return Enc;
+  }
+
+  // A compare with two targets (IA64PairForms): encode the one-target
+  // compare without the second target (operand 1). Then put the second
+  // target in the predicate field that the one-target compare does not use.
+  if (const IA64::IA64PairForm *P = IA64::getPairFormByPair(Opc)) {
+    MCInst Base;
+    Base.setOpcode(P->Base);
+    for (unsigned I = 0, E = MI.getNumOperands(); I != E; ++I)
+      if (I != 1)
+        Base.addOperand(MI.getOperand(I));
+    IA64EncodedInst Enc = encodeSlot(Base);
+    bool FirstInP1 = lookup(P->Base)->Ops[0] == P1;
+    Enc.Slot |= field(regNum(MI.getOperand(1).getReg()), FirstInP1 ? 27 : 6, 6);
+    return Enc;
   }
 
   // The unit and the slot rules come from getSlotNeed, which the code
@@ -486,6 +564,13 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
     case Imm8:
       V |= encodeImm8(MO.getImm());
       break;
+    case Imm9a:
+    case Imm9b: {
+      uint64_t Imm = uint64_t(MO.getImm()) & 0x1ff;
+      V |= field(Imm & 0x7f, K == Imm9a ? 6 : 13, 7) |
+           field((Imm >> 7) & 1, 27, 1) | field(Imm >> 8, 36, 1);
+      break;
+    }
     case Imm14:
       if (MO.isImm())
         V |= encodeImm14(MO.getImm());
