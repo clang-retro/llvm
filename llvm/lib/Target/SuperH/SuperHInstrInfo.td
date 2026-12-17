@@ -7,7 +7,7 @@
 //===----------------------------------------------------------------------===//
 //
 // This file gives the SH-1, SH-2, SH-2E, SH-3, SH-3E, SH-4 and SH-4A
-// instructions. The assembly strings use the GNU syntax.
+// instructions. SuperHInstrSH2A.td gives the SH-2A instructions. The assembly strings use the GNU syntax.
 //
 // Instruction names:
 //  - The mnemonic in capitals, with the size letter (B, W, L) after it.
@@ -57,14 +57,33 @@ def uimm8 : Operand<i32>, ImmLeaf<i32, [{ return isUInt<8>(Imm); }]> {
 }
 
 // A displacement in bytes. The field holds the displacement divided by the
-// access size.
+// access size. The assembler operand classes of one access size make a
+// chain (4 bits in 8 bits in 12 bits), so that the matcher tries the short
+// forms first.
+class SHDispAsmOperand<int Bits, int Scale, list<AsmOperandClass> Supers = []>
+    : SHAsmOperand<"Disp" # Bits # "x" # Scale,
+                   "isDisp<" # Bits # ", " # Scale # ">"> {
+  let SuperClasses = Supers;
+}
+
+foreach Scale = [1, 2, 4, 8] in {
+  def Disp12x # Scale # AsmOperand : SHDispAsmOperand<12, Scale>;
+  def Disp8x # Scale # AsmOperand
+      : SHDispAsmOperand<8, Scale,
+                         [!cast<AsmOperandClass>("Disp12x" # Scale #
+                                                 "AsmOperand")]>;
+  def Disp4x # Scale # AsmOperand
+      : SHDispAsmOperand<4, Scale,
+                         [!cast<AsmOperandClass>("Disp8x" # Scale #
+                                                 "AsmOperand")]>;
+}
+
 class SHDisp<int Bits, int Scale> : Operand<i32>,
     ImmLeaf<i32, "return Imm >= 0 && Imm <= " # !mul(!sub(!shl(1, Bits), 1),
                                                      Scale) #
                  " && (Imm % " # Scale # ") == 0;"> {
   let ParserMatchClass =
-      SHAsmOperand<"Disp" # Bits # "x" # Scale,
-                   "isDisp<" # Bits # ", " # Scale # ">">;
+      !cast<AsmOperandClass>("Disp" # Bits # "x" # Scale # "AsmOperand");
   let EncoderMethod = "getDispOpValue<" # Scale # ">";
   let DecoderMethod = "decodeDisp<" # Scale # ">";
   let OperandType = "OPERAND_IMMEDIATE";
@@ -76,6 +95,31 @@ def disp4x4 : SHDisp<4, 4>;
 def disp8x1 : SHDisp<8, 1>;
 def disp8x2 : SHDisp<8, 2>;
 def disp8x4 : SHDisp<8, 4>;
+// The 12-bit displacements of the SH-2A 32-bit moves.
+def disp12x1 : SHDisp<12, 1>;
+def disp12x2 : SHDisp<12, 2>;
+def disp12x4 : SHDisp<12, 4>;
+def disp12x8 : SHDisp<12, 8>;
+
+// A bit number from 0 to 7: bset, bclr, bst, bld (SH-2A).
+def UImm3AsmOperand : SHAsmOperand<"UImm3", "isUImm3">;
+def uimm3 : Operand<i32>, ImmLeaf<i32, [{ return isUInt<3>(Imm); }]> {
+  let ParserMatchClass = UImm3AsmOperand;
+  let OperandType = "OPERAND_IMMEDIATE";
+}
+
+// The 20-bit signed immediate of movi20, and of movi20s (the field shifted
+// left by 8).
+class SHImm20<int Shift> : Operand<i32>,
+    ImmLeaf<i32, "return isShiftedInt<20, " # Shift # ">(Imm);"> {
+  let ParserMatchClass =
+      SHAsmOperand<"SImm20s" # Shift, "isSImm20<" # Shift # ">">;
+  let EncoderMethod = "getImm20OpValue<" # Shift # ">";
+  let DecoderMethod = "decodeImm20<" # Shift # ">";
+  let OperandType = "OPERAND_IMMEDIATE";
+}
+def simm20 : SHImm20<0>;
+def simm20s8 : SHImm20<8>;
 
 // A PC-relative operand: a label, or "@(disp,pc)" with the displacement
 // from the instruction. The value of an immediate operand is the target
@@ -447,9 +491,9 @@ def SHLR8 : SHShift<0x4019, "shlr8">;
 def SHLL16 : SHShift<0x4028, "shll16">;
 def SHLR16 : SHShift<0x4029, "shlr16">;
 
-// The dynamic shifts of the SH-3: a positive rm shifts left, a negative rm
-// shifts right.
-let Predicates = [HasSH3] in {
+// The dynamic shifts of the SH-3 and the SH-2A: a positive rm shifts left,
+// a negative rm shifts right.
+let Predicates = [HasDynShift] in {
 def SHAD : Fnm<0x400c, (outs GPR:$Rn), (ins GPR:$src, GPR:$Rm),
                "shad\t$Rm,$Rn">;
 def SHLD : Fnm<0x400d, (outs GPR:$Rn), (ins GPR:$src, GPR:$Rm),
@@ -620,7 +664,7 @@ def STC_BANK_STM : Fbank<0x4083, (outs GPR:$Rn_wb), (ins BANKR:$Rb, GPR:$Rn),
 
 // Cache and memory control.
 let hasSideEffects = 1 in {
-let Predicates = [HasSH3] in
+let Predicates = [HasDynShift] in
 def PREF : Fn<0x0083, (outs), (ins GPR:$Rn), "pref\t@$Rn">;
 let Predicates = [HasSH4] in {
 def OCBI : Fn<0x0093, (outs), (ins GPR:$Rn), "ocbi\t@$Rn">;
@@ -639,6 +683,7 @@ def ICBI : Fn<0x00e3, (outs), (ins GPR:$Rn), "icbi\t@$Rn">;
 }
 
 include "SuperHInstrFPU.td"
+include "SuperHInstrSH2A.td"
 
 //===----------------------------------------------------------------------===//
 // Assembler aliases

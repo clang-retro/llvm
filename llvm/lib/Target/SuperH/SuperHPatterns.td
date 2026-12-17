@@ -86,6 +86,17 @@ def addrDispL : ComplexPattern<iPTR, 2, "selectAddrDispL",
                                [add, or, frameindex]>;
 def addrDispW : ComplexPattern<iPTR, 2, "selectAddrDispW", [add, or]>;
 def addrDispB : ComplexPattern<iPTR, 2, "selectAddrDispB", [add, or]>;
+// @(disp,rn) with the 12-bit displacement of the SH-2A. A frame index
+// matches with a zero displacement; for movu.b and movu.w a plain register
+// does too.
+def addrDisp12L : ComplexPattern<iPTR, 2, "selectAddrDisp12L",
+                                 [add, or, frameindex]>;
+def addrDisp12W : ComplexPattern<iPTR, 2, "selectAddrDisp12W",
+                                 [add, or, frameindex]>;
+def addrDisp12B : ComplexPattern<iPTR, 2, "selectAddrDisp12B",
+                                 [add, or, frameindex]>;
+def addrDisp12UW : ComplexPattern<iPTR, 2, "selectAddrDisp12UW", [], [], -5>;
+def addrDisp12UB : ComplexPattern<iPTR, 2, "selectAddrDisp12UB", [], [], -5>;
 // @(r0,rn): two registers.
 def addrIdx : ComplexPattern<iPTR, 2, "selectAddrIdx", [add]>;
 // @rn: a register or a frame index.
@@ -237,8 +248,9 @@ def : Pat<(rotr GPR:$a, (i32 1)), (ROTR GPR:$a)>;
 def : Pat<(rotr GPR:$a, (i32 31)), (ROTL GPR:$a)>;
 def : Pat<(rotr GPR:$a, (i32 16)), (SWAPW GPR:$a)>;
 
-// The dynamic shifts of the SH-3. A negative count shifts right.
-let Predicates = [HasSH3] in {
+// The dynamic shifts of the SH-3 and the SH-2A. A negative count shifts
+// right.
+let Predicates = [HasDynShift] in {
 def : Pat<(shl GPR:$a, GPR:$n), (SHLD GPR:$a, GPR:$n)>;
 def : Pat<(srl GPR:$a, GPR:$n), (SHLD GPR:$a, (NEG GPR:$n))>;
 def : Pat<(sra GPR:$a, GPR:$n), (SHAD GPR:$a, (NEG GPR:$n))>;
@@ -316,6 +328,82 @@ defm : SHTruncStores<truncstorei8, MOVB_STD, MOVB_STX, MOVB_ST, addrDispB,
                      disp4x1>;
 defm : SHTruncStores<truncstorei16, MOVW_STD, MOVW_STX, MOVW_ST, addrDispW,
                      disp4x2>;
+
+//===----------------------------------------------------------------------===//
+// SH-2A
+//===----------------------------------------------------------------------===//
+
+// The bit numbers of bset and bclr: a value with one bit set in bits 0 to
+// 7, and a value with one bit clear in bits 0 to 7.
+def SHBitNum : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(llvm::countr_zero(uint32_t(N->getZExtValue())),
+                                   SDLoc(N), MVT::i32);
+}]>;
+def SHNotBitNum : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(llvm::countr_zero(~uint32_t(N->getZExtValue())),
+                                   SDLoc(N), MVT::i32);
+}]>;
+def shbit : ImmLeaf<i32, [{
+  return isPowerOf2_32(uint32_t(Imm)) && uint32_t(Imm) < 256;
+}], SHBitNum>;
+def shnotbit : ImmLeaf<i32, [{
+  return isPowerOf2_32(~uint32_t(Imm)) && ~uint32_t(Imm) < 256;
+}], SHNotBitNum>;
+
+let Predicates = [HasSH2A] in {
+// The 12-bit displacements. The 16-bit forms come first when the
+// displacement fits them (AddedComplexity = -1 puts these patterns after
+// them). A plain register uses the @rn forms.
+let AddedComplexity = -1 in {
+def : Pat<(i32 (load (addrDisp12L GPR:$b, disp12x4:$d))),
+          (MOVL_LDD12 GPR:$b, disp12x4:$d)>;
+def : Pat<(store GPR:$v, (addrDisp12L GPR:$b, disp12x4:$d)),
+          (MOVL_STD12 GPR:$v, GPR:$b, disp12x4:$d)>;
+def : Pat<(i32 (sextloadi16 (addrDisp12W GPR:$b, disp12x2:$d))),
+          (MOVW_LDD12 GPR:$b, disp12x2:$d)>;
+def : Pat<(i32 (extloadi16 (addrDisp12W GPR:$b, disp12x2:$d))),
+          (MOVW_LDD12 GPR:$b, disp12x2:$d)>;
+def : Pat<(i32 (sextloadi8 (addrDisp12B GPR:$b, disp12x1:$d))),
+          (MOVB_LDD12 GPR:$b, disp12x1:$d)>;
+def : Pat<(i32 (extloadi8 (addrDisp12B GPR:$b, disp12x1:$d))),
+          (MOVB_LDD12 GPR:$b, disp12x1:$d)>;
+def : Pat<(truncstorei16 GPR:$v, (addrDisp12W GPR:$b, disp12x2:$d)),
+          (MOVW_STD12 GPR:$v, GPR:$b, disp12x2:$d)>;
+def : Pat<(truncstorei8 GPR:$v, (addrDisp12B GPR:$b, disp12x1:$d)),
+          (MOVB_STD12 GPR:$v, GPR:$b, disp12x1:$d)>;
+}
+
+// movu.b and movu.w zero-extend: one instruction in place of a load and an
+// extu, also for @rn (a zero displacement).
+let AddedComplexity = 20 in {
+def : Pat<(i32 (zextloadi8 (addrDisp12UB GPR:$b, disp12x1:$d))),
+          (MOVUB_LDD12 GPR:$b, disp12x1:$d)>;
+def : Pat<(i32 (zextloadi16 (addrDisp12UW GPR:$b, disp12x2:$d))),
+          (MOVUW_LDD12 GPR:$b, disp12x2:$d)>;
+}
+
+// divs and divu divide rn by r0.
+def : Pat<(sdiv GPR:$a, GPR:$b), (DIVS (COPY_TO_REGCLASS GPR:$b, R0C), GPR:$a)>;
+def : Pat<(udiv GPR:$a, GPR:$b), (DIVU (COPY_TO_REGCLASS GPR:$b, R0C), GPR:$a)>;
+
+// mulr r0,rn: a multiply without MACL.
+let AddedComplexity = 1 in
+def : Pat<(mul GPR:$a, GPR:$b), (MULR (COPY_TO_REGCLASS GPR:$b, R0C), GPR:$a)>;
+
+// bset and bclr set or clear one of bits 0 to 7 without r0.
+let AddedComplexity = 15 in {
+def : Pat<(or GPR:$a, shbit:$i), (BSET (SHBitNum $i), GPR:$a)>;
+def : Pat<(and GPR:$a, shnotbit:$i), (BCLR (SHNotBitNum $i), GPR:$a)>;
+}
+}
+
+// fmov.s with a 12-bit displacement.
+let Predicates = [HasSH2AFPU], AddedComplexity = -1 in {
+def : Pat<(f32 (load (addrDisp12L GPR:$b, disp12x4:$d))),
+          (FMOVS_LDD12 GPR:$b, disp12x4:$d)>;
+def : Pat<(store FR32:$v, (addrDisp12L GPR:$b, disp12x4:$d)),
+          (FMOVS_STD12 FR32:$v, GPR:$b, disp12x4:$d)>;
+}
 
 //===----------------------------------------------------------------------===//
 // Floating point

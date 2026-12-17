@@ -143,6 +143,17 @@ void SuperHInstrInfo::storeRegToStackSlot(
         .setMIFlag(Flags);
     return;
   }
+  // The SH-2A has fmov.s with a displacement.
+  if (SH::FR32RegClass.hasSubClassEq(RC) &&
+      MF.getSubtarget<SuperHSubtarget>().hasSH2A()) {
+    BuildMI(MBB, MI, DL, get(SH::FMOVS_STD12))
+        .addReg(SrcReg, KillFlag)
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .addMemOperand(MMO)
+        .setMIFlag(Flags);
+    return;
+  }
   unsigned Opc = SH::FR32RegClass.hasSubClassEq(RC)    ? SH::FMOVS_ST
                  : SH::DR64RegClass.hasSubClassEq(RC)  ? SH::FSTORE_D
                  : SH::FPULCRegClass.hasSubClassEq(RC) ? SH::FPUL_STORE
@@ -178,6 +189,15 @@ void SuperHInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
         .setMIFlag(Flags);
     return;
   }
+  if (SH::FR32RegClass.hasSubClassEq(RC) &&
+      MF.getSubtarget<SuperHSubtarget>().hasSH2A()) {
+    BuildMI(MBB, MI, DL, get(SH::FMOVS_LDD12), DestReg)
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .addMemOperand(MMO)
+        .setMIFlag(Flags);
+    return;
+  }
   unsigned Opc = SH::FR32RegClass.hasSubClassEq(RC)    ? SH::FMOVS_LD
                  : SH::DR64RegClass.hasSubClassEq(RC)  ? SH::FLOAD_D
                  : SH::FPULCRegClass.hasSubClassEq(RC) ? SH::FPUL_LOAD
@@ -194,6 +214,8 @@ Register SuperHInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
                                               int &FrameIndex) const {
   switch (MI.getOpcode()) {
   case SH::MOVL_LDD:
+  case SH::MOVL_LDD12:
+  case SH::FMOVS_LDD12:
     if (MI.getOperand(1).isFI() && MI.getOperand(2).isImm() &&
         MI.getOperand(2).getImm() == 0) {
       FrameIndex = MI.getOperand(1).getIndex();
@@ -218,6 +240,8 @@ Register SuperHInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
                                              int &FrameIndex) const {
   switch (MI.getOpcode()) {
   case SH::MOVL_STD:
+  case SH::MOVL_STD12:
+  case SH::FMOVS_STD12:
     if (MI.getOperand(1).isFI() && MI.getOperand(2).isImm() &&
         MI.getOperand(2).getImm() == 0) {
       FrameIndex = MI.getOperand(1).getIndex();
@@ -511,7 +535,9 @@ bool SuperHInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
   }
 }
 
-/// Expand MOVi32. The two-instruction forms do not change T.
+/// Expand MOVi32. The two-instruction forms do not change T. On the SH-2A,
+/// movi20 and movi20s take the place of the two-instruction forms and of
+/// many constant pool loads.
 void SuperHInstrInfo::expandMOVi32(MachineInstr &MI) const {
   MachineBasicBlock &MBB = *MI.getParent();
   MachineFunction &MF = *MBB.getParent();
@@ -525,8 +551,14 @@ void SuperHInstrInfo::expandMOVi32(MachineInstr &MI) const {
     BuildMI(MBB, MI, DL, get(Opc), Rd).addReg(Rd, RegState::Kill);
   };
 
+  const bool SH2A = MF.getSubtarget<SuperHSubtarget>().hasSH2A();
   if (isInt<8>(V)) {
     Mov(V);
+  } else if (SH2A && isInt<20>(V)) {
+    // One 32-bit instruction is better than two 16-bit instructions.
+    BuildMI(MBB, MI, DL, get(SH::MOVI20), Rd).addImm(V);
+  } else if (SH2A && isShiftedInt<20, 8>(V)) {
+    BuildMI(MBB, MI, DL, get(SH::MOVI20S), Rd).addImm(V);
   } else if (V >= 128 && V <= 255) {
     Mov(V - 256);
     Op1(SH::EXTUB);

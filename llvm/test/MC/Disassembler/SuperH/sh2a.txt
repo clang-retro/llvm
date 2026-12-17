@@ -1,0 +1,38 @@
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh2a --disassemble %s \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh4 --disassemble %s 2>&1 \
+# RUN:   | FileCheck --check-prefix=SH4 %s
+
+# A word that is not a 16-bit instruction is the first word of a 32-bit
+# SH-2A instruction. The first word is the high half.
+
+# CHECK: movi20 #-524288,r1
+# SH4: warning: invalid instruction encoding
+0x01 0x80 0x00 0x00
+# CHECK: movi20s #256,r3
+0x03 0x01 0x00 0x01
+# CHECK: mov.l r1,@(64,r2)
+0x32 0x11 0x20 0x10
+# CHECK: movu.w @(8190,r2),r1
+0x31 0x21 0x9f 0xff
+# CHECK: bset.b #7,@(4095,r1)
+0x31 0x79 0x1f 0xff
+# CHECK: jsr/n @@(1020,tbr)
+0x83 0xff
+# CHECK: rts/n
+0x00 0x6b
+
+# The single and the pair fmov have the same encoding. As in GNU objdump,
+# an even register field shows the pair form, an odd one the single form.
+# CHECK: fmov.d dr2,@(8,r2)
+0x32 0x21 0x30 0x01
+# CHECK: fmov.s fr3,@(4,r2)
+0x32 0x31 0x30 0x01
+# CHECK: fmov.d @(16,r2),dr4
+0x34 0x21 0x70 0x02
+# CHECK: fmov.s @(4,r2),fr1
+0x31 0x21 0x70 0x01
+
+# A 32-bit first word at the end of the input is not an instruction.
+# CHECK-NOT: movi20
+0x01 0x80
