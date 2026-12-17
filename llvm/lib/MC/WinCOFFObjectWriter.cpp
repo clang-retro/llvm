@@ -42,6 +42,7 @@
 #include <cstring>
 #include <ctime>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -808,10 +809,9 @@ void WinCOFFWriter::assignFileOffsets() {
 
       for (auto &Relocation : Sec->Relocations) {
         assert(Relocation.Symb->getIndex() != -1);
-        if (Header.Machine != COFF::IMAGE_FILE_MACHINE_R4000 ||
-            Relocation.Data.Type != COFF::IMAGE_REL_MIPS_PAIR) {
+        // A PAIR relocation keeps a value in place of a symbol index.
+        if (!COFF::relocationHasValue(Header.Machine, Relocation.Data.Type))
           Relocation.Data.SymbolTableIndex = Relocation.Symb->getIndex();
-        }
       }
     }
 
@@ -1047,15 +1047,22 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
 
   if (OWriter.TargetObjectWriter->recordRelocation(Fixup)) {
     Sec->Relocations.push_back(Reloc);
+    // On MIPS and Alpha, REFHI and SECRELHI *must* be followed by PAIR. The
+    // SymbolTableIndex of the PAIR entry holds the signed low 16 bits of the
+    // addend. The instruction holds the high 16 bits, adjusted for the sign
+    // of the low half.
+    std::optional<uint16_t> PairType;
     if (Header.Machine == COFF::IMAGE_FILE_MACHINE_R4000 &&
         (Reloc.Data.Type == COFF::IMAGE_REL_MIPS_REFHI ||
-         Reloc.Data.Type == COFF::IMAGE_REL_MIPS_SECRELHI)) {
-      // IMAGE_REL_MIPS_REFHI and IMAGE_REL_MIPS_SECRELHI *must*
-      // be followed by IMAGE_REL_MIPS_PAIR. The SymbolTableIndex of the PAIR
-      // entry holds the signed low 16 bits of the addend. The instruction
-      // holds the high 16 bits, adjusted for the sign of the low half.
+         Reloc.Data.Type == COFF::IMAGE_REL_MIPS_SECRELHI))
+      PairType = COFF::IMAGE_REL_MIPS_PAIR;
+    else if (Header.Machine == COFF::IMAGE_FILE_MACHINE_ALPHA &&
+             (Reloc.Data.Type == COFF::IMAGE_REL_ALPHA_REFHI ||
+              Reloc.Data.Type == COFF::IMAGE_REL_ALPHA_SECRELHI))
+      PairType = COFF::IMAGE_REL_ALPHA_PAIR;
+    if (PairType) {
       auto RelocPair = Reloc;
-      RelocPair.Data.Type = COFF::IMAGE_REL_MIPS_PAIR;
+      RelocPair.Data.Type = *PairType;
       RelocPair.Data.SymbolTableIndex =
           static_cast<uint32_t>(static_cast<int16_t>(FixedValue & 0xffff));
       Sec->Relocations.push_back(RelocPair);
