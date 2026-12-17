@@ -684,7 +684,14 @@ static int getEquivalentCallShort(int Opcode) {
   }
 }
 
+/// Return true if the search for a delay slot instruction must stop at
+/// Candidate. On Windows, the prologue instructions (FrameSetup) must stay
+/// before the end of the prologue that the .pdata function table gives,
+/// because the system unwinder reads only the instructions before it.
 static bool terminateSearch(const MachineInstr &Candidate) {
+  if (Candidate.getFlag(MachineInstr::FrameSetup) &&
+      Candidate.getMF()->getTarget().getTargetTriple().isOSWindows())
+    return true;
   return (Candidate.isTerminator() || Candidate.isCall() ||
           Candidate.isPosition() || Candidate.isInlineAsm() ||
           Candidate.hasUnmodeledSideEffects());
