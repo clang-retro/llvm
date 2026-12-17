@@ -659,6 +659,8 @@ def get_run_handler(triple):
         "lanai": (scrub_asm_lanai, ASM_FUNCTION_LANAI_RE),
         "sparc": (scrub_asm_sparc, ASM_FUNCTION_SPARC_RE),
         "ia64": (scrub_asm_ia64, ASM_FUNCTION_IA64_RE),
+        # SuperH comments start with '!', as on SPARC.
+        "sh": (scrub_asm_sparc, ASM_FUNCTION_SPARC_RE),
         "spirv": (scrub_asm_spirv, ASM_FUNCTION_SPIRV_RE),
         "spirv32": (scrub_asm_spirv, ASM_FUNCTION_SPIRV_RE),
         "spirv64": (scrub_asm_spirv, ASM_FUNCTION_SPIRV_RE),
