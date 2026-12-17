@@ -25,11 +25,10 @@ class Triple;
 class raw_ostream;
 
 namespace IA64 {
-// Relocation specifiers. The backend is asm-output only, so these only select
-// the printed form (e.g. "@ltoff(sym)"); the GNU assembler turns that into the
-// matching R_IA64_* relocation. The specifier value is carried on the symbol
-// operand's target flags (set in IA64ISelDAGToDAG) and read back in
-// IA64MCInstLower.
+// Relocation specifiers. They select the printed form (e.g. "@ltoff(sym)")
+// and, with the integrated assembler, the R_IA64_* relocation. The specifier
+// value is carried on the symbol operand's target flags (set in
+// IA64ISelDAGToDAG) and read back in IA64MCInstLower.
 enum Specifier : uint16_t {
   S_None = 0,
   // @ltoff(sym): the gp-relative offset of the symbol's linkage-table (GOT)
@@ -42,20 +41,28 @@ enum Specifier : uint16_t {
   // Thread-local storage offsets. @tprel(sym) is the symbol's offset from the
   // thread pointer (tp/r13), used directly in local-exec (movl @tprel). @dtprel
   // and @dtpmod are the dynamic-model offset and module id, materialised
-  // through the GOT (see the S_LTOFF_* markers below) and consumed by
+  // through the GOT (see the S_LTOFF_* values below) and consumed by
   // __tls_get_addr.
   S_TPREL,
   S_DTPREL,
   S_DTPMOD,
-  // Marker flags (never stored in an MCSpecifierExpr): a value loaded through
-  // the GOT, so lowerSymbolOperand nests the inner specifier inside @ltoff and
-  // prints @ltoff(@fptr(f)) / @ltoff(@tprel(x)) / @ltoff(@dtpmod(x)) / etc.
+  // A value loaded through the GOT. These print nested, such as
+  // @ltoff(@fptr(f)) or @ltoff(@tprel(x)). Each one is a single specifier,
+  // because each one selects a single relocation (LTOFF_FPTR22, ...).
   S_LTOFF_FPTR,
   S_LTOFF_TPREL,
   S_LTOFF_DTPMOD,
   S_LTOFF_DTPREL,
+  // @gprel(sym): the offset of the symbol from gp.
+  S_GPREL,
+  // @segrel(sym): the offset of the symbol from its segment (unwind tables).
+  S_SEGREL,
+  // @secrel(sym): the offset of the symbol from its section.
+  S_SECREL,
 };
 
+/// The name of specifier \p S without '@'. For an S_LTOFF_* value, this is
+/// the name of the inner specifier.
 StringRef getSpecifierName(uint16_t S);
 } // namespace IA64
 

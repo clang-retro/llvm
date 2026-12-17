@@ -1,0 +1,532 @@
+//===-- IA64MCCodeEmitter.cpp - IA-64 instruction encoder -----------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// The encodings come from a table: for each opcode, the slot bits with all
+// operand fields zero, the execution unit, and the field that each MCInst
+// operand goes into. Pseudo-ops of the assembly language (mov, cmp.gt, fadd,
+// shl with a count, ...) are the real instruction with fixed fields and with
+// the operands in other fields, as GNU as encodes them. The table was checked
+// against GNU as 2.45 for every entry.
+//
+//===----------------------------------------------------------------------===//
+
+#include "IA64MCCodeEmitter.h"
+#include "IA64FixupKinds.h"
+#include "IA64MCAsmInfo.h"
+#include "IA64MCTargetDesc.h"
+#include "llvm/MC/MCContext.h"
+#include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCInstrInfo.h"
+#include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/Support/ErrorHandling.h"
+#include "llvm/Support/MathExtras.h"
+#include "llvm/Support/raw_ostream.h"
+#include <array>
+
+using namespace llvm;
+
+#define DEBUG_TYPE "mccodeemitter"
+
+namespace {
+
+/// The slot field that an MCInst operand goes into.
+enum FieldKind : uint8_t {
+  End,     // No more operands.
+  Skip,    // A tied or unused operand.
+  R1,      // General register, bits 6-12.
+  R2,      // General register, bits 13-19.
+  R3,      // General register, bits 20-26.
+  R3_2,    // General register r0-r3, bits 20-21 (addl).
+  P1,      // Predicate, bits 6-11.
+  P2,      // Predicate, bits 27-32.
+  Fr1,     // FP register, bits 6-12.
+  Fr2,     // FP register, bits 13-19.
+  Fr3,     // FP register, bits 20-26.
+  Fr4,     // FP register, bits 27-33.
+  Fr23,    // FP register in both bits 13-19 and 20-26 (fmerge as mov).
+  B1,      // Branch register, bits 6-8.
+  B2,      // Branch register, bits 13-15.
+  QP,      // Qualifying predicate, bits 0-5.
+  AR3,     // Application register, bits 20-26.
+  Imm8,    // Signed 8-bit immediate (A3, A8).
+  Imm14,   // Signed 14-bit immediate or expression (A4).
+  Imm22,   // Signed 22-bit immediate or expression (A5).
+  Imm64,   // 64-bit immediate or expression (X2).
+  AddImm,  // 'add rX = imm, rY': adds if imm fits 14 bits, else addl.
+  Count2,  // shladd count 1-4, bits 27-28.
+  ShlImm,  // 'shl rX = rY, n' as dep.z rX = rY, n, 64 - n.
+  ShrImm,  // 'shr[.u] rX = rY, n' as extr[.u] rX = rY, n, 64 - n.
+  ExtrPos, // extr position, bits 14-19.
+  DepPos,  // dep.z position, as 63 - pos in bits 20-25.
+  Len,     // extr/dep.z length - 1, bits 27-32.
+  Tgt21,   // IP-relative branch target (B1, B3).
+  Tgt60,   // IP-relative long branch target (X3, X4).
+};
+
+struct EncInfo {
+  unsigned Opcode;
+  uint64_t Base;
+  IA64::UnitKind Unit;
+  bool IsBranch;
+  std::array<FieldKind, 6> Ops;
+};
+
+using namespace IA64;
+
+// Bases of the forms that are used more than once.
+constexpr uint64_t A1Add = 0x10000000000, A4Adds = 0x10800000000,
+                   A5Addl = 0x12000000000, A6Eq = 0x1c000000000,
+                   A6Lt = 0x18000000000, A6Ltu = 0x1a000000000,
+                   A6EqUnc = 0x1c000001000, A6EqOr = 0x1a200000000,
+                   A8Eq = 0x1c800000000, F4Eq = 0x08000000000,
+                   F4Lt = 0x09000000000, F4Le = 0x08200000000,
+                   F4Unord = 0x09200000000, F9MergeS = 0x00080000000,
+                   F9MergeNS = 0x00088000000, I11Extr = 0x0a400000000,
+                   I12DepZ = 0x0a600000000, I21MovToB = 0x00e00100000,
+                   I22MovFromB = 0x00188000000, B3Call = 0x0a000000000,
+                   B1Cond = 0x08000000000, X3Brl = 0x18000000000,
+                   X4BrlCall = 0x1a000000000, X2Movl = 0x0c000000000;
+
+#define E(OPC, BASE, UNIT, ...)                                                \
+  {                                                                            \
+    IA64::OPC, BASE, Unit##UNIT, false, { __VA_ARGS__ }                        \
+  }
+#define BR(OPC, BASE, UNIT, ...)                                               \
+  {                                                                            \
+    IA64::OPC, BASE, Unit##UNIT, true, { __VA_ARGS__ }                         \
+  }
+
+const EncInfo EncTable[] = {
+    // Integer ALU (A1-A5).
+    E(ADD, A1Add, A, R1, R2, R3),
+    E(ADD1, 0x10008000000, A, R1, R2, R3),
+    E(SUB, 0x10028000000, A, R1, R2, R3),
+    E(SUB1, 0x10020000000, A, R1, R2, R3),
+    E(AND, 0x10060000000, A, R1, R2, R3),
+    E(ANDCM, 0x10068000000, A, R1, R2, R3),
+    E(OR, 0x10070000000, A, R1, R2, R3),
+    E(pOR, 0x10070000000, A, R1, R2, R3, QP),
+    E(XOR, 0x10078000000, A, R1, R2, R3),
+    E(SHLADD, 0x10080000000, A, R1, R2, Count2, R3),
+    E(SUBIMM8, 0x10128000000, A, R1, Imm8, R3),
+    E(ADDS, A4Adds, A, R1, R3, Imm14),
+    E(ADDIMM14, A4Adds, A, R1, R3, Imm14),
+    E(TPCADDS, A4Adds, A, R1, R3, Imm14, QP),
+    E(ADDL, A5Addl, A, R1, R3_2, Imm22),
+    E(ADDL_GA, A5Addl, A, R1, R3_2, Imm22),
+    E(ADDL_EA, A5Addl, A, R1, R3_2, Imm22),
+    E(MOVSIMM14, A5Addl, A, R1, Imm22),
+    E(MOVSIMM22, A5Addl, A, R1, Imm22),
+    E(ADDIMM22, 0, A, R1, R3, AddImm),
+    E(CADDIMM22, 0, A, R1, R3, AddImm, QP),
+    E(TPCADDIMM22, 0, A, R1, R3, AddImm, QP),
+    E(PMOV, A4Adds, A, R1, R3, QP),
+    E(CMOV, A4Adds, A, R1, Skip, R3, QP),
+    E(MOVL, X2Movl, LX, R1, Imm64),
+    E(MOVLIMM64, X2Movl, LX, R1, Imm64),
+    E(MOVL_GA, X2Movl, LX, R1, Imm64),
+
+    // Integer compares (A6, A8). The pseudo-ops swap the operands or the
+    // two target predicates of cmp.eq/lt/ltu; the second target is p0.
+    E(CMPEQ, A6Eq, A, P1, R2, R3),
+    E(CMPNE, A6Eq, A, P2, R2, R3),
+    E(CMPLT, A6Lt, A, P1, R2, R3),
+    E(CMPGT, A6Lt, A, P1, R3, R2),
+    E(CMPLE, A6Lt, A, P2, R3, R2),
+    E(CMPGE, A6Lt, A, P2, R2, R3),
+    E(CMPLTU, A6Ltu, A, P1, R2, R3),
+    E(CMPGTU, A6Ltu, A, P1, R3, R2),
+    E(CMPLEU, A6Ltu, A, P2, R3, R2),
+    E(CMPGEU, A6Ltu, A, P2, R2, R3),
+    E(BCMPEQ, A6Eq, A, P1, P2, R2, R3),
+    E(PCMPEQUNCR0R0, A6EqUnc, A, P1, QP),
+    E(TPCMPEQR0R0, A6Eq, A, P1, Skip, QP),
+    E(TPCMPNER0R0, A6Eq, A, P2, Skip, QP),
+    E(TCMPNE, A6Eq, A, P2, Skip, R2, R3),
+    E(TPCMPEQOR, A6EqOr, A, P1, Skip, R2, R3, QP),
+    E(TPCMPNE, A6Eq, A, P2, Skip, R2, R3, QP),
+    E(TPCMPEQ, A6Eq, A, P1, Skip, R2, R3, QP),
+    E(PCMPEQOR, A6EqOr, A, P1, R2, R3, QP),
+    E(PCMPEQUNC, A6EqUnc, A, P1, R2, R3, QP),
+    E(PCMPNE, A6Eq, A, P2, R2, R3, QP),
+    E(TPCMPIMM8NE, A8Eq, A, P2, Skip, Imm8, R3, QP),
+
+    // Integer I-unit operations.
+    E(SXT1, 0x000a0000000, I, R1, R3),
+    E(ZXT1, 0x00080000000, I, R1, R3),
+    E(SXT2, 0x000a8000000, I, R1, R3),
+    E(ZXT2, 0x00088000000, I, R1, R3),
+    E(SXT4, 0x000b0000000, I, R1, R3),
+    E(ZXT4, 0x00090000000, I, R1, R3),
+    E(MIX1L, 0x0e8a0000000, I, R1, R2, R3),
+    E(MIX2L, 0x0eaa0000000, I, R1, R2, R3),
+    E(MIX4L, 0x0f8a0000000, I, R1, R2, R3),
+    E(MIX1R, 0x0e880000000, I, R1, R2, R3),
+    E(MIX2R, 0x0ea80000000, I, R1, R2, R3),
+    E(MIX4R, 0x0f880000000, I, R1, R2, R3),
+    E(POPCNT, 0x0e690000000, I, R1, R3),
+    E(SHL, 0x0f240000000, I, R1, R2, R3),
+    E(SHRU, 0x0f200000000, I, R1, R3, R2),
+    E(SHRS, 0x0f220000000, I, R1, R3, R2),
+    E(SHLI, I12DepZ, I, R1, R2, ShlImm),
+    E(SHRUI, I11Extr, I, R1, R3, ShrImm),
+    E(SHRSI, I11Extr | 0x2000, I, R1, R3, ShrImm),
+    E(EXTRU, I11Extr, I, R1, R3, ExtrPos, Len),
+    E(DEPZ, I12DepZ, I, R1, R2, DepPos, Len),
+    E(SPILL_ALL_PREDICATES_TO_GR, 0x00198000000, I, R1),
+    E(FILL_ALL_PREDICATES_FROM_GR, 0x016ff001fc0, I, R2),
+    E(MOV_TO_BR, I21MovToB, I, B1, R2),
+    E(MOV_TO_AR_PFS, 0x00150000000, I, AR3, R2),
+    E(MOV_TO_AR_CCV, 0x02150000000 | (uint64_t(32) << 20), M, R2),
+
+    // Memory (M-unit).
+    E(LD1, 0x08000000000, M, R1, R3),
+    E(LD2, 0x08040000000, M, R1, R3),
+    E(LD4, 0x08080000000, M, R1, R3),
+    E(LD8, 0x080c0000000, M, R1, R3),
+    E(LDF4, 0x0c080000000, M, Fr1, R3),
+    E(LDF8, 0x0c0c0000000, M, Fr1, R3),
+    E(LDFE, 0x0c000000000, M, Fr1, R3),
+    E(LDF_FILL, 0x0c6c0000000, M, Fr1, R3),
+    E(ST1, 0x08c00000000, M, R3, R2),
+    E(ST2, 0x08c40000000, M, R3, R2),
+    E(ST4, 0x08c80000000, M, R3, R2),
+    E(ST8, 0x08cc0000000, M, R3, R2),
+    E(STF4, 0x0cc80000000, M, R3, Fr2),
+    E(STF8, 0x0ccc0000000, M, R3, Fr2),
+    E(STFE, 0x0cc00000000, M, R3, Fr2),
+    E(STF_SPILL, 0x0cec0000000, M, R3, Fr2),
+    E(CMPXCHG1, 0x08008000000, M, R1, R3, R2),
+    E(CMPXCHG2, 0x08048000000, M, R1, R3, R2),
+    E(CMPXCHG4, 0x08088000000, M, R1, R3, R2),
+    E(CMPXCHG8, 0x080c8000000, M, R1, R3, R2),
+    E(MF, 0x00110000000, M, End),
+    E(GETFSIG, 0x08708000000, M, R1, Fr2),
+    E(GETFSIGD, 0x08708000000, M, R1, Fr2),
+    E(GETFD, 0x087c8000000, M, R1, Fr2),
+    E(SETFSIG, 0x0c708000000, M, Fr1, R2),
+    E(SETFSIGD, 0x0c708000000, M, Fr1, R2),
+    E(SETFD, 0x0c7c8000000, M, Fr1, R2),
+
+    // Floating point (F-unit). fadd/fsub/fmpy/fnorm/fcvt.xuf are fma/fms
+    // with f1 (+1.0) or f0 (+0.0) in a fixed field.
+    E(FADD, 0x10008000000, F, Fr1, Fr3, Fr2),
+    E(FADDS, 0x11008000000, F, Fr1, Fr3, Fr2),
+    E(FADDD, 0x12008000000, F, Fr1, Fr3, Fr2),
+    E(FSUB, 0x14008000000, F, Fr1, Fr3, Fr2),
+    E(FSUBS, 0x15008000000, F, Fr1, Fr3, Fr2),
+    E(FSUBD, 0x16008000000, F, Fr1, Fr3, Fr2),
+    E(FMPY, 0x10000000000, F, Fr1, Fr3, Fr4),
+    E(FMPYS, 0x11000000000, F, Fr1, Fr3, Fr4),
+    E(FMPYD, 0x12000000000, F, Fr1, Fr3, Fr4),
+    E(FMA, 0x10000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FMAS, 0x11000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FMAD, 0x12000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FMS, 0x14000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FMSS, 0x15000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FMSD, 0x16000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FNMA, 0x18000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FNMAS, 0x19000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FNMAD, 0x1a000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(CFMAS1, 0x10400000000, F, Fr1, Fr3, Fr4, Fr2, QP),
+    E(CFMADS0, 0x12000000000, F, Fr1, Fr3, Fr4, Fr2, QP),
+    E(CFMADS1, 0x12400000000, F, Fr1, Fr3, Fr4, Fr2, QP),
+    E(CFNMAS1, 0x18400000000, F, Fr1, Fr3, Fr4, Fr2, QP),
+    E(CFNMADS1, 0x1a400000000, F, Fr1, Fr3, Fr4, Fr2, QP),
+    E(TCFMAS1, 0x10400000000, F, Fr1, Skip, Fr3, Fr4, Fr2, QP),
+    E(TCFMADS0, 0x12000000000, F, Fr1, Skip, Fr3, Fr4, Fr2, QP),
+    E(XMAL, 0x1d000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(XMALD, 0x1d000000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(XMAHD, 0x1dc00000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(XMAHUD, 0x1d800000000, F, Fr1, Fr3, Fr4, Fr2),
+    E(FNORMD, 0x12008000000, F, Fr1, Fr3),
+    E(FNORMS, 0x11008000000, F, Fr1, Fr3),
+    E(FCVTXUF, 0x10008000000, F, Fr1, Fr3),
+    E(FCVTXUFS1, 0x10408000000, F, Fr1, Fr3),
+    E(FCVTXF, 0x000e0000000, F, Fr1, Fr2),
+    E(FCVTFX, 0x000c0000000, F, Fr1, Fr2),
+    E(FCVTFXU, 0x000c8000000, F, Fr1, Fr2),
+    E(FCVTFXTRUNC, 0x000d0000000, F, Fr1, Fr2),
+    E(FCVTFXUTRUNC, 0x000d8000000, F, Fr1, Fr2),
+    E(FCVTFXTRUNCS1, 0x004d0000000, F, Fr1, Fr2),
+    E(FCVTFXUTRUNCS1, 0x004d8000000, F, Fr1, Fr2),
+    E(FRCPAS0, 0x00200000000, F, Fr1, P2, Fr2, Fr3),
+    E(FRCPAS1, 0x00600000000, F, Fr1, P2, Fr2, Fr3),
+    E(FMOV, F9MergeS, F, Fr1, Fr23),
+    E(PFMOV, F9MergeS, F, Fr1, Fr23, QP),
+    E(CFMOV, F9MergeS, F, Fr1, Skip, Fr23, QP),
+    E(FABS, F9MergeS, F, Fr1, Fr3),
+    E(FNEG, F9MergeNS, F, Fr1, Fr23),
+    E(FNEGABS, F9MergeNS, F, Fr1, Fr3),
+    E(FCMPEQ, F4Eq, F, P1, Fr2, Fr3),
+    E(FCMPNE, F4Eq, F, P2, Fr2, Fr3),
+    E(FCMPLT, F4Lt, F, P1, Fr2, Fr3),
+    E(FCMPGT, F4Lt, F, P1, Fr3, Fr2),
+    E(FCMPNLT, F4Lt, F, P2, Fr2, Fr3),
+    E(FCMPNGT, F4Lt, F, P2, Fr3, Fr2),
+    E(FCMPLE, F4Le, F, P1, Fr2, Fr3),
+    E(FCMPGE, F4Le, F, P1, Fr3, Fr2),
+    E(FCMPNLE, F4Le, F, P2, Fr2, Fr3),
+    E(FCMPNGE, F4Le, F, P2, Fr3, Fr2),
+    E(FCMPUNORD, F4Unord, F, P1, Fr2, Fr3),
+    E(FCMPORD, F4Unord, F, P2, Fr2, Fr3),
+
+    // Branches. The hints are .sptk and .few, except br.ret (.many).
+    BR(RET, 0x00108001100, B, End),
+    BR(BRINDIRECT, 0x00100000000, B, B2),
+    BR(BRCALL_INDIRECT, 0x02100000000, B, B2),
+    BR(BRCALL, B3Call, B, Tgt21),
+    BR(BRCALL_IPREL_GA, B3Call, B, Tgt21),
+    BR(BRCALL_IPREL_ES, B3Call, B, Tgt21),
+    BR(BRCOND_CALL, B3Call, B, QP, Tgt21),
+    BR(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
+    BR(BRL_NOTCALL, X3Brl, LX, Tgt60),
+    BR(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
+    BR(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),
+};
+
+#undef E
+#undef BR
+
+/// Find the table entry of \p Opcode, or null.
+const EncInfo *lookup(unsigned Opcode) {
+  static const std::array<const EncInfo *, IA64::INSTRUCTION_LIST_END> Index =
+      [] {
+        std::array<const EncInfo *, IA64::INSTRUCTION_LIST_END> A{};
+        for (const EncInfo &E : EncTable)
+          A[E.Opcode] = &E;
+        return A;
+      }();
+  return Opcode < Index.size() ? Index[Opcode] : nullptr;
+}
+
+/// True if \p Reg is an FP register.
+bool isFPReg(MCRegister Reg) { return Reg >= IA64::F0 && Reg <= IA64::F127; }
+
+} // end anonymous namespace
+
+unsigned IA64MCCodeEmitter::regNum(MCRegister Reg) const {
+  if (Reg >= IA64::out0 && Reg <= IA64::out7)
+    return OutBase + (Reg - IA64::out0);
+  return MRI.getEncodingValue(Reg);
+}
+
+IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
+  IA64EncodedInst Out;
+  unsigned Opc = MI.getOpcode();
+
+  // 'alloc rX = ar.pfs, i, l, o, r': sof = i + l + o, sol = i + l, sor = r/8.
+  // It also sets the frame that out0-out7 name until the next alloc.
+  if (Opc == IA64::ALLOC) {
+    int64_t I = MI.getOperand(1).getImm(), L = MI.getOperand(2).getImm(),
+            O = MI.getOperand(3).getImm(), R = MI.getOperand(4).getImm();
+    unsigned Dst = regNum(MI.getOperand(0).getReg());
+    OutBase = 32 + I + L;
+    Out.Unit = UnitM;
+    Out.Slot = 0x02c00000000ULL | field(Dst, 6, 7) | field(I + L + O, 13, 7) |
+               field(I + L, 20, 7) | field(R >> 3, 27, 4);
+    return Out;
+  }
+
+  // 'mov' between any two registers that copyPhysReg and frame lowering use:
+  // general (adds rX = 0, rY), FP (fmerge.s fX = fY, fY), and the return
+  // pointer b0 (rp) in either direction.
+  if (Opc == IA64::MOV) {
+    MCRegister Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
+    if (isFPReg(Dst)) {
+      Out.Unit = UnitF;
+      unsigned S = regNum(Src);
+      Out.Slot = F9MergeS | field(regNum(Dst), 6, 7) | field(S, 13, 7) |
+                 field(S, 20, 7);
+    } else if (Src == IA64::rp) {
+      Out.Unit = UnitI;
+      Out.Slot = I22MovFromB | field(regNum(Dst), 6, 7);
+    } else if (Dst == IA64::rp) {
+      Out.Unit = UnitI;
+      Out.Slot = I21MovToB | field(regNum(Src), 13, 7);
+    } else {
+      Out.Unit = UnitA;
+      Out.Slot = A4Adds | field(regNum(Dst), 6, 7) | field(regNum(Src), 20, 7);
+    }
+    return Out;
+  }
+
+  const EncInfo *Info = lookup(Opc);
+  if (!Info)
+    reportUnsupportedInst(MI);
+
+  Out.Unit = Info->Unit;
+  Out.IsBranch = Info->IsBranch;
+  uint64_t V = Info->Base;
+  uint64_t L = 0;
+
+  // Add a fixup for an expression operand.
+  auto addFixup = [&](const MCExpr *Expr, unsigned Kind) {
+    Out.Fixups.push_back({Expr, MCFixupKind(Kind)});
+  };
+
+  for (unsigned I = 0, E = Info->Ops.size(); I != E && Info->Ops[I] != End;
+       ++I) {
+    FieldKind K = Info->Ops[I];
+    if (K == Skip)
+      continue;
+    if (I >= MI.getNumOperands())
+      reportUnsupportedOperand(MI, I);
+    const MCOperand &MO = MI.getOperand(I);
+    switch (K) {
+    case R1:
+    case Fr1:
+      V |= field(regNum(MO.getReg()), 6, 7);
+      break;
+    case R2:
+    case Fr2:
+      V |= field(regNum(MO.getReg()), 13, 7);
+      break;
+    case R3:
+    case Fr3:
+    case AR3:
+      V |= field(regNum(MO.getReg()), 20, 7);
+      break;
+    case Fr4:
+      V |= field(regNum(MO.getReg()), 27, 7);
+      break;
+    case Fr23: {
+      unsigned N = regNum(MO.getReg());
+      V |= field(N, 13, 7) | field(N, 20, 7);
+      break;
+    }
+    case R3_2: {
+      unsigned N = regNum(MO.getReg());
+      if (N > 3)
+        Ctx.reportError(MI.getLoc(), "addl: the register must be r0-r3");
+      V |= field(N, 20, 2);
+      break;
+    }
+    case P1:
+      V |= field(regNum(MO.getReg()), 6, 6);
+      break;
+    case P2:
+      V |= field(regNum(MO.getReg()), 27, 6);
+      break;
+    case QP:
+      V |= field(regNum(MO.getReg()), 0, 6);
+      break;
+    case B1:
+      V |= field(regNum(MO.getReg()), 6, 3);
+      break;
+    case B2:
+      V |= field(regNum(MO.getReg()), 13, 3);
+      break;
+    case Imm8:
+      V |= encodeImm8(MO.getImm());
+      break;
+    case Imm14:
+      if (MO.isImm())
+        V |= encodeImm14(MO.getImm());
+      else
+        addFixup(MO.getExpr(), IA64::fixup_ia64_imm14);
+      break;
+    case Imm22:
+      if (MO.isImm())
+        V |= encodeImm22(MO.getImm());
+      else
+        addFixup(MO.getExpr(), IA64::fixup_ia64_imm22);
+      break;
+    case Imm64:
+      if (MO.isImm()) {
+        V |= encodeImm64X(MO.getImm());
+        L = encodeImm64L(MO.getImm());
+      } else {
+        addFixup(MO.getExpr(), IA64::fixup_ia64_imm64);
+      }
+      break;
+    case AddImm: {
+      // The register is already in bits 20-26 (R3). A 14-bit immediate fits
+      // adds; else addl, which takes r0-r3 only.
+      int64_t Imm = MO.getImm();
+      if (isInt<14>(Imm)) {
+        V |= A4Adds | encodeImm14(Imm);
+      } else {
+        if (((V >> 20) & 0x7f) > 3)
+          Ctx.reportError(MI.getLoc(),
+                          "add: the immediate does not fit 14 bits and the "
+                          "register is not r0-r3");
+        V = (V & ~field(~uint64_t(0), 20, 7)) | field((V >> 20) & 3, 20, 2) |
+            A5Addl | encodeImm22(Imm);
+      }
+      break;
+    }
+    case Count2:
+      V |= field(MO.getImm() - 1, 27, 2);
+      break;
+    case ShlImm: {
+      int64_t N = MO.getImm();
+      V |= field(63 - N, 20, 6) | field(63 - N, 27, 6);
+      break;
+    }
+    case ShrImm: {
+      int64_t N = MO.getImm();
+      V |= field(N, 14, 6) | field(63 - N, 27, 6);
+      break;
+    }
+    case ExtrPos:
+      V |= field(MO.getImm(), 14, 6);
+      break;
+    case DepPos:
+      V |= field(63 - MO.getImm(), 20, 6);
+      break;
+    case Len:
+      V |= field(MO.getImm() - 1, 27, 6);
+      break;
+    case Tgt21:
+      addFixup(MO.getExpr(), IA64::fixup_ia64_pcrel21b);
+      break;
+    case Tgt60:
+      addFixup(MO.getExpr(), IA64::fixup_ia64_pcrel60b);
+      break;
+    case End:
+    case Skip:
+      break;
+    }
+  }
+  Out.Slot = V & SlotMask;
+  Out.LSlot = L;
+  return Out;
+}
+
+void IA64MCCodeEmitter::encodeInstruction(const MCInst &MI,
+                                          SmallVectorImpl<char> &CB,
+                                          SmallVectorImpl<MCFixup> &Fixups,
+                                          const MCSubtargetInfo &STI) const {
+  if (MI.getOpcode() != IA64::BUNDLE128)
+    report_fatal_error("IA-64: instructions must go through IA64ELFStreamer");
+
+  // Operands: template, slot 0, slot 1, slot 2, then (kind | slot << 16,
+  // expression) for each fixup.
+  uint8_t Bundle[16];
+  writeBundle(Bundle, MI.getOperand(0).getImm(), MI.getOperand(1).getImm(),
+              MI.getOperand(2).getImm(), MI.getOperand(3).getImm());
+  size_t Start = CB.size();
+  CB.append(reinterpret_cast<const char *>(Bundle),
+            reinterpret_cast<const char *>(Bundle) + 16);
+  for (unsigned I = 4, E = MI.getNumOperands(); I + 1 < E; I += 2) {
+    uint64_t KS = MI.getOperand(I).getImm();
+    unsigned Kind = KS & 0xffff, Slot = KS >> 16;
+    bool PCRel =
+        Kind == IA64::fixup_ia64_pcrel21b || Kind == IA64::fixup_ia64_pcrel60b;
+    Fixups.push_back(MCFixup::create(Start + Slot,
+                                     MI.getOperand(I + 1).getExpr(),
+                                     MCFixupKind(Kind), PCRel));
+  }
+}
+
+MCCodeEmitter *llvm::createIA64MCCodeEmitter(const MCInstrInfo &MCII,
+                                             MCContext &Ctx) {
+  return new IA64MCCodeEmitter(MCII, *Ctx.getRegisterInfo(), Ctx);
+}

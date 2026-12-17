@@ -1349,6 +1349,8 @@ StringRef ELFObjectFile<ELFT>::getFileFormatName() const {
       return "elf64-i386";
     case ELF::EM_X86_64:
       return "elf64-x86-64";
+    case ELF::EM_IA_64:
+      return "elf64-ia64-little";
     case ELF::EM_AARCH64:
       return (IsLittleEndian ? "elf64-littleaarch64" : "elf64-bigaarch64");
     case ELF::EM_PPC64:
@@ -1388,6 +1390,8 @@ template <class ELFT> Triple::ArchType ELFObjectFile<ELFT>::getArch() const {
     return Triple::x86;
   case ELF::EM_X86_64:
     return Triple::x86_64;
+  case ELF::EM_IA_64:
+    return Triple::ia64;
   case ELF::EM_AARCH64:
     return IsLittleEndian ? Triple::aarch64 : Triple::aarch64_be;
   case ELF::EM_ARM:

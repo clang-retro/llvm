@@ -849,6 +849,18 @@ enum {
 #include "ELFRelocs/M68k.def"
 };
 
+// IA-64 specific e_flags
+enum : unsigned {
+  EF_IA_64_MASKOS = 0x0000000f, // OS-specific flags
+  EF_IA_64_ABI64 = 0x00000010,  // 64-bit ABI (LP64)
+  EF_IA_64_ARCH = 0xff000000,   // Architecture version
+};
+
+// ELF Relocation types for IA-64
+enum {
+#include "ELFRelocs/IA64.def"
+};
+
 // MSP430 specific e_flags
 enum : unsigned {
   EF_MSP430_MACH_MSP430x11 = 11,

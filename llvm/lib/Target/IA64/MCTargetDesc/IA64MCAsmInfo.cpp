@@ -32,7 +32,20 @@ StringRef IA64::getSpecifierName(uint16_t S) {
   case IA64::S_DTPREL:
     return "dtprel";
   case IA64::S_DTPMOD:
+  case IA64::S_LTOFF_DTPMOD:
     return "dtpmod";
+  case IA64::S_LTOFF_FPTR:
+    return "fptr";
+  case IA64::S_LTOFF_TPREL:
+    return "tprel";
+  case IA64::S_LTOFF_DTPREL:
+    return "dtprel";
+  case IA64::S_GPREL:
+    return "gprel";
+  case IA64::S_SEGREL:
+    return "segrel";
+  case IA64::S_SECREL:
+    return "secrel";
   }
   llvm_unreachable("Unhandled IA64 relocation specifier");
 }
@@ -45,8 +58,8 @@ IA64MCAsmInfo::IA64MCAsmInfo(const Triple &TheTriple,
 
   CommentString = "//";
 
-  // The IA-64 backend has no integrated assembler (no MCCodeEmitter/AsmParser);
-  // we always emit assembly text for GNU 'as'.
+  // The integrated assembler can write objects (llc -filetype=obj), but it
+  // has no assembly parser yet, so clang still uses GNU as by default.
   UseIntegratedAssembler = false;
 
   // GNU 'as' for IA-64 treats a bare identifier that matches a register alias
@@ -84,11 +97,17 @@ IA64MCAsmInfo::IA64MCAsmInfo(const Triple &TheTriple,
   // Print relocation operators in GNU as syntax, such as @ltoff(sym).
   SpecifierExprPrintFn = [](const MCAsmInfo &MAI, raw_ostream &OS,
                             const MCSpecifierExpr &Expr) {
-    StringRef S = IA64::getSpecifierName(Expr.getSpecifier());
+    uint16_t Spec = Expr.getSpecifier();
+    bool ViaGOT = Spec >= IA64::S_LTOFF_FPTR && Spec <= IA64::S_LTOFF_DTPREL;
+    StringRef S = IA64::getSpecifierName(Spec);
+    if (ViaGOT)
+      OS << "@ltoff(";
     if (!S.empty())
       OS << '@' << S << '(';
     MAI.printExpr(OS, *Expr.getSubExpr());
     if (!S.empty())
+      OS << ')';
+    if (ViaGOT)
       OS << ')';
   };
 }
