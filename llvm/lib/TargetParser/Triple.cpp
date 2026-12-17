@@ -129,8 +129,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
     return "riscv64be";
   case sh:
     return "sh";
-  case sh_le:
-    return "sh_le";
+  case shl:
+    return "shl";
   case shave:
     return "shave";
   case sparc:
@@ -532,7 +532,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("hexagon", hexagon)
       .Case("ia64", ia64)
       .Case("sh", sh)
-      .Case("sh_le", sh_le)
+      .Case("shl", shl)
       .Case("sparc", sparc)
       .Case("sparcel", sparcel)
       .Case("sparcv9", sparcv9)
@@ -700,7 +700,7 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
           .Cases({"s390x", "systemz"}, Triple::systemz)
           .Cases({"s390", "systemz32"}, Triple::systemz32)
           .Case("sh", Triple::sh)
-          .Case("sh_le", Triple::sh_le)
+          .Case("shl", Triple::shl)
           .Case("sparc", Triple::sparc)
           .Case("sparcel", Triple::sparcel)
           .Cases({"sparcv9", "sparc64"}, Triple::sparcv9)
@@ -1071,7 +1071,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::riscv32be:
   case Triple::riscv64be:
   case Triple::sh:
-  case Triple::sh_le:
+  case Triple::shl:
   case Triple::shave:
   case Triple::sparc:
   case Triple::sparcel:
@@ -1886,7 +1886,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::riscv32:
   case llvm::Triple::riscv32be:
   case llvm::Triple::sh:
-  case llvm::Triple::sh_le:
+  case llvm::Triple::shl:
   case llvm::Triple::shave:
   case llvm::Triple::sparc:
   case llvm::Triple::sparcel:
@@ -2007,7 +2007,7 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::riscv32:
   case Triple::riscv32be:
   case Triple::sh:
-  case Triple::sh_le:
+  case Triple::shl:
   case Triple::shave:
   case Triple::sparc:
   case Triple::sparcel:
@@ -2113,7 +2113,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::nanomips:
   case Triple::r600:
   case Triple::sh:
-  case Triple::sh_le:
+  case Triple::shl:
   case Triple::shave:
   case Triple::sparcel:
   case Triple::tce:
@@ -2307,7 +2307,7 @@ Triple Triple::getBigEndianArchVariant() const {
   case Triple::sparcel:
     T.setArch(Triple::sparc);
     break;
-  case Triple::sh_le:
+  case Triple::shl:
     T.setArch(Triple::sh);
     break;
   case Triple::tcele:
@@ -2367,7 +2367,7 @@ Triple Triple::getLittleEndianArchVariant() const {
     T.setArch(Triple::sparcel);
     break;
   case Triple::sh:
-    T.setArch(Triple::sh_le);
+    T.setArch(Triple::shl);
     break;
   case Triple::tce:
     T.setArch(Triple::tcele);
@@ -2414,7 +2414,7 @@ bool Triple::isLittleEndian() const {
   case Triple::riscv32:
   case Triple::riscv64:
   case Triple::shave:
-  case Triple::sh_le:
+  case Triple::shl:
   case Triple::sparcel:
   case Triple::spir64:
   case Triple::spir:
