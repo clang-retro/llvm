@@ -31,6 +31,8 @@
 
 namespace llvm {
 
+class MCSection;
+class MCSymbol;
 class Triple;
 
 class LLVM_LIBRARY_VISIBILITY WinFunctionTable : public AsmPrinterHandler {
