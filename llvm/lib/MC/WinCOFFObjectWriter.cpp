@@ -1059,9 +1059,13 @@ void WinCOFFWriter::recordRelocation(const MCFragment &F, const MCFixup &Fixup,
         (Reloc.Data.Type == COFF::IMAGE_REL_MIPS_REFHI ||
          Reloc.Data.Type == COFF::IMAGE_REL_MIPS_SECRELHI)) {
       // IMAGE_REL_MIPS_REFHI and IMAGE_REL_MIPS_SECRELHI *must*
-      // be followed by IMAGE_REL_MIPS_PAIR
+      // be followed by IMAGE_REL_MIPS_PAIR. The SymbolTableIndex of the PAIR
+      // entry holds the signed low 16 bits of the addend. The instruction
+      // holds the high 16 bits, adjusted for the sign of the low half.
       auto RelocPair = Reloc;
       RelocPair.Data.Type = COFF::IMAGE_REL_MIPS_PAIR;
+      RelocPair.Data.SymbolTableIndex =
+          static_cast<uint32_t>(static_cast<int16_t>(FixedValue & 0xffff));
       Sec->Relocations.push_back(RelocPair);
     }
   }

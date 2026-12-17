@@ -281,6 +281,7 @@ private:
   template <typename T>
   void sortExceptionTable(const ChunkRange &exceptionTable);
   void sortExceptionTables();
+  void checkRiscExceptionTable();
   void sortCRTSectionChunks(std::vector<Chunk *> &chunks);
   void addSyntheticIdata();
   void sortBySectionOrder(std::vector<Chunk *> &chunks,
@@ -2852,6 +2853,40 @@ void Writer::sortExceptionTable(const ChunkRange &exceptionTable) {
   ctx.pdataSortMaps.push_back(std::move(map));
 }
 
+// The entries of a MIPS function table hold virtual addresses, so they have
+// base relocations. The sort moves the entries but not the base relocations.
+// Thus every entry must have its relocations on the same fields (normally
+// BeginAddress, EndAddress and PrologEndAddress, and the two handler fields
+// when they are not 0). Report the tables for which this is not true.
+void Writer::checkRiscExceptionTable() {
+  if (!pdata.first || !ctx.config.relocatable)
+    return;
+  constexpr uint32_t entrySize = 20;
+  std::optional<uint8_t> fields;
+  for (Chunk *c : pdataSec->chunks) {
+    auto *sc = dyn_cast<SectionChunk>(c);
+    if (!sc || sc->getSize() % entrySize != 0)
+      continue;
+    SmallVector<uint8_t, 8> masks(sc->getSize() / entrySize, 0);
+    for (const coff_relocation &rel : sc->getRelocs())
+      if (rel.Type == IMAGE_REL_MIPS_REFWORD &&
+          rel.VirtualAddress < sc->getSize())
+        masks[rel.VirtualAddress / entrySize] |=
+            1 << (rel.VirtualAddress % entrySize / 4);
+    for (uint8_t m : masks) {
+      if (!fields)
+        fields = m;
+      if (*fields != m) {
+        Warn(ctx) << "the .pdata entries of " << toString(sc->file)
+                  << " do not all have relocations on the same fields; "
+                     "the base relocations of the sorted function table "
+                     "can be wrong";
+        return;
+      }
+    }
+  }
+}
+
 // Sort .pdata section contents according to PE/COFF spec 5.5.
 void Writer::sortExceptionTables() {
   llvm::TimeTraceScope timeScope("Sort exception table");
@@ -2865,6 +2900,15 @@ void Writer::sortExceptionTables() {
     ulittle32_t begin, unwind;
 
     auto sortKey() const { return std::tie(begin, unwind); }
+  };
+  // Windows NT on MIPS: five words. The addresses are virtual addresses,
+  // so the order by address is the order by RVA.
+  struct EntryRisc {
+    ulittle32_t begin, end, handler, handlerData, prologEnd;
+
+    auto sortKey() const {
+      return std::tie(begin, end, handler, handlerData, prologEnd);
+    }
   };
 
   switch (ctx.config.machine) {
@@ -2881,6 +2925,10 @@ void Writer::sortExceptionTables() {
     // Windows CE .pdata entries are two words too: the function address,
     // then the prolog and function lengths and the flags.
     sortExceptionTable<EntryArm>(pdata);
+    break;
+  case R4000:
+    checkRiscExceptionTable();
+    sortExceptionTable<EntryRisc>(pdata);
     break;
   default:
     if (pdata.first)

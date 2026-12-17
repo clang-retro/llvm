@@ -66,6 +66,11 @@ void mips::getMipsCPUAndABI(const ArgList &Args, const llvm::Triple &Triple,
     DefMips64CPU = "mips3";
   }
 
+  // Windows NT 3.1 to 4.0 for MIPS: R4000 and R4400 in 32-bit mode (MIPS II
+  // instructions). The MIPS32 instructions are not available.
+  if (Triple.isOSWindows())
+    DefMips32CPU = "mips2";
+
   if (Arg *A = Args.getLastArg(options::OPT_march_EQ, options::OPT_mcpu_EQ))
     CPUName = A->getValue();
 
@@ -296,8 +301,11 @@ void mips::getMIPSTargetFeatures(const Driver &D, const llvm::Triple &Triple,
 
   Arg *ABICallsArg =
       Args.getLastArg(options::OPT_mabicalls, options::OPT_mno_abicalls);
-  UseAbiCalls =
-      !ABICallsArg || ABICallsArg->getOption().matches(options::OPT_mabicalls);
+  // Windows uses no SVR4 abicalls: the code is static and uses PE base
+  // relocations.
+  UseAbiCalls = ABICallsArg
+                    ? ABICallsArg->getOption().matches(options::OPT_mabicalls)
+                    : !Triple.isOSWindows();
 
   if (IsN64 && NonPIC && (!ABICallsArg || UseAbiCalls)) {
     D.Diag(diag::warn_drv_unsupported_pic_with_mabicalls)

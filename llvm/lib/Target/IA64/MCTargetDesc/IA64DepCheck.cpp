@@ -15,6 +15,7 @@
 
 #include "IA64DepCheck.h"
 #include "llvm/ADT/STLExtras.h"
+#include "llvm/ADT/bit.h"
 #include "llvm/ADT/StringSwitch.h"
 
 using namespace llvm;
@@ -316,7 +317,7 @@ void DepTracker::clearRelations(unsigned P) {
   uint64_t M = Mutex[P];
   Mutex[P] = 0;
   while (M) {
-    unsigned Q = countr_zero(M);
+    unsigned Q = llvm::countr_zero(M);
     M &= M - 1;
     Mutex[Q] &= ~(uint64_t(1) << P);
   }

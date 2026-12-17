@@ -1267,6 +1267,8 @@ ImportThunkChunk *ImportFile::makeImportThunk() {
     return make<ImportThunkChunkARM>(symtab.ctx, impSym);
   case ARMCE:
     return make<ImportThunkChunkARMCE>(symtab.ctx, impSym);
+  case R4000:
+    return make<ImportThunkChunkMIPS>(symtab.ctx, impSym);
   }
   llvm_unreachable("unknown machine type");
 }

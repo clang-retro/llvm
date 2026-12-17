@@ -636,6 +636,12 @@ Error objdump::getCOFFRelocationValueString(const COFFObjectFile *Obj,
                                             const RelocationRef &Rel,
                                             SmallVectorImpl<char> &Result) {
   symbol_iterator SymI = Rel.getSymbol();
+  if (SymI == Obj->symbol_end()) {
+    // A MIPS PAIR relocation has a displacement, not a symbol.
+    const coff_relocation *R = Obj->getCOFFRelocation(Rel);
+    raw_svector_ostream(Result) << static_cast<int16_t>(R->SymbolTableIndex);
+    return Error::success();
+  }
   Expected<StringRef> SymNameOrErr = SymI->getName();
   if (!SymNameOrErr)
     return SymNameOrErr.takeError();

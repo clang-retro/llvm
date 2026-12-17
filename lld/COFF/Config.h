@@ -46,6 +46,7 @@ static const auto ARMNT = llvm::COFF::IMAGE_FILE_MACHINE_ARMNT;
 // Windows CE on ARM: ARM code (ARMv4 and later), which can call Thumb code.
 static const auto ARMCE = llvm::COFF::IMAGE_FILE_MACHINE_ARM;
 static const auto I386 = llvm::COFF::IMAGE_FILE_MACHINE_I386;
+static const auto R4000 = llvm::COFF::IMAGE_FILE_MACHINE_R4000;
 
 enum class ExportSource {
   Unset,

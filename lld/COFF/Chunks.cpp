@@ -36,8 +36,11 @@ namespace lld::coff {
 SectionChunk::SectionChunk(ObjFile *f, const coff_section *h, Kind k)
     : Chunk(k), file(f), header(h), repl(this) {
   // Initialize relocs.
-  if (file)
+  if (file) {
     setRelocs(file->getCOFFObj()->getRelocations(header));
+    if (file->getMachineType() == R4000)
+      readMipsPairs();
+  }
 
   // Initialize sectionName.
   StringRef sectionName;
@@ -60,6 +63,37 @@ SectionChunk::SectionChunk(ObjFile *f, const coff_section *h, Kind k)
     live = !file->symtab.ctx.config.doGC || !isCOMDAT();
   else
     live = true;
+}
+
+// Moves the displacements of the MIPS IMAGE_REL_MIPS_PAIR entries to
+// ObjFile::mipsPairDisplacements. Each PAIR entry then refers to the symbol
+// of the REFHI entry before it, so that the code that reads the symbols of
+// the relocations (GC, ICF, PDB) sees only real symbol indexes.
+void SectionChunk::readMipsPairs() {
+  ArrayRef<coff_relocation> rels = getRelocs();
+  if (llvm::none_of(rels, [](const coff_relocation &r) {
+        return r.Type == IMAGE_REL_MIPS_PAIR;
+      }))
+    return;
+  MutableArrayRef<coff_relocation> newRels(
+      bAlloc().Allocate<coff_relocation>(rels.size()), rels.size());
+  memcpy(newRels.data(), rels.data(), rels.size() * sizeof(coff_relocation));
+  for (size_t i = 0, e = newRels.size(); i != e; ++i) {
+    coff_relocation &r = newRels[i];
+    if (r.Type != IMAGE_REL_MIPS_PAIR)
+      continue;
+    file->mipsPairDisplacements[{this, uint32_t(r.VirtualAddress)}] =
+        static_cast<int16_t>(r.SymbolTableIndex);
+    if (i == 0 || (newRels[i - 1].Type != IMAGE_REL_MIPS_REFHI &&
+                   newRels[i - 1].Type != IMAGE_REL_MIPS_SECRELHI)) {
+      error("IMAGE_REL_MIPS_PAIR does not follow IMAGE_REL_MIPS_REFHI in " +
+            toString(file));
+      r.SymbolTableIndex = 0;
+      continue;
+    }
+    r.SymbolTableIndex = newRels[i - 1].SymbolTableIndex;
+  }
+  setRelocs(newRels);
 }
 
 MachineTypes SectionChunk::getMachine() const {
@@ -441,8 +475,8 @@ void SectionChunk::applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os,
     applyMipsBranch(off, s + imageBase);
     break;
   case IMAGE_REL_MIPS_REFHI:
-    add16(off, (s + imageBase) >> 16);
-    break;
+    // applyRelocation() handles REFHI, because it needs the PAIR entry.
+    llvm_unreachable("REFHI is handled in applyRelocation");
   case IMAGE_REL_MIPS_REFLO:
     add16(off, s + imageBase);
     break;
@@ -566,11 +600,43 @@ void SectionChunk::applyRelocation(uint8_t *off,
     applyRelARM64(off, rel.Type, os, s, p, imageBase);
     break;
   case Triple::mipsel:
+    if (rel.Type == IMAGE_REL_MIPS_REFHI) {
+      // The value is (in-place high half << 16) + the signed displacement in
+      // the next IMAGE_REL_MIPS_PAIR entry. Write the high half with the
+      // carry adjustment for the sign-extended low half.
+      write16le(off, getMipsRefHiValue(rel, off, s + imageBase) >> 16);
+      break;
+    }
     applyRelMIPS(off, rel.Type, os, s, p, imageBase);
     break;
   default:
     llvm_unreachable("unknown machine type");
   }
+}
+
+// Returns the PAIR displacement of a REFHI relocation. The PAIR entry
+// must come immediately after the REFHI entry in the relocation table.
+int16_t
+SectionChunk::getMipsPairDisplacement(const coff_relocation &rel) const {
+  const coff_relocation *next = &rel + 1;
+  if (next >= relocsData + relocsSize || next->Type != IMAGE_REL_MIPS_PAIR) {
+    error("IMAGE_REL_MIPS_REFHI is not followed by IMAGE_REL_MIPS_PAIR in " +
+          toString(file));
+    return 0;
+  }
+  return file->mipsPairDisplacements.lookup({this, rel.VirtualAddress});
+}
+
+// Returns the full 32-bit address of a REFHI relocation plus 0x8000. Its
+// high 16 bits are the operand of the LUI instruction. `loc` points to the
+// high half of the addend in the input section. `target` is the address of
+// the symbol.
+uint32_t SectionChunk::getMipsRefHiValue(const coff_relocation &rel,
+                                         const uint8_t *loc,
+                                         uint64_t target) const {
+  uint32_t addend =
+      (uint32_t(read16le(loc)) << 16) + int32_t(getMipsPairDisplacement(rel));
+  return uint32_t(target) + addend + 0x8000;
 }
 
 // Defend against unsorted relocations. This may be overly conservative.
@@ -584,7 +650,9 @@ void SectionChunk::sortRelocations() {
   MutableArrayRef<coff_relocation> newRelocs(
       bAlloc().Allocate<coff_relocation>(relocsSize), relocsSize);
   memcpy(newRelocs.data(), relocsData, relocsSize * sizeof(coff_relocation));
-  llvm::sort(newRelocs, cmpByVa);
+  // Keep the order of entries at the same address, because a MIPS
+  // IMAGE_REL_MIPS_PAIR entry must stay after its REFHI entry.
+  llvm::stable_sort(newRelocs, cmpByVa);
   setRelocs(newRelocs);
 }
 
@@ -661,6 +729,14 @@ static uint8_t getBaserelType(const coff_relocation &rel,
       return IMAGE_REL_BASED_DIR64;
     return IMAGE_REL_BASED_ABSOLUTE;
   case Triple::mipsel:
+    if (rel.Type == IMAGE_REL_MIPS_REFWORD)
+      return IMAGE_REL_BASED_HIGHLOW;
+    if (rel.Type == IMAGE_REL_MIPS_REFHI)
+      return IMAGE_REL_BASED_HIGHADJ;
+    if (rel.Type == IMAGE_REL_MIPS_JMPADDR)
+      return IMAGE_REL_BASED_MIPS_JMPADDR;
+    // The loader moves an image in steps of 64 KiB, so the low 16 bits of
+    // the delta are always zero. REFLO needs no base relocation.
     return IMAGE_REL_BASED_ABSOLUTE;
   default:
     llvm_unreachable("unknown machine type");
@@ -679,6 +755,16 @@ void SectionChunk::getBaserels(std::vector<Baserel> *res) {
     Symbol *target = file->getSymbol(rel.SymbolTableIndex);
     if (!isa_and_nonnull<Defined>(target) || isa<DefinedAbsolute>(target))
       continue;
+    if (ty == IMAGE_REL_BASED_HIGHADJ) {
+      // The loader needs the low 16 bits of the full address for the carry.
+      const uint8_t *loc = getContents().data() + rel.VirtualAddress;
+      uint32_t v = getMipsRefHiValue(rel, loc,
+                                     cast<Defined>(target)->getRVA() +
+                                         file->symtab.ctx.config.imageBase) -
+                   0x8000;
+      res->emplace_back(rva + rel.VirtualAddress, ty, uint16_t(v));
+      continue;
+    }
     res->emplace_back(rva + rel.VirtualAddress, ty);
   }
 
@@ -769,6 +855,13 @@ static int getRuntimePseudoRelocSize(uint16_t type, Triple::ArchType arch) {
     case IMAGE_REL_ARM64_ADDR64:
       return 64;
     case IMAGE_REL_ARM64_ADDR32:
+      return 32;
+    default:
+      return 0;
+    }
+  case Triple::mipsel:
+    switch (type) {
+    case IMAGE_REL_MIPS_REFWORD:
       return 32;
     default:
       return 0;
@@ -974,6 +1067,20 @@ void ImportThunkChunkARM::writeTo(uint8_t *buf) const {
   applyMOV32T(buf, impSymbol->getRVA() + ctx.config.imageBase);
 }
 
+// Adds the base relocation for the LUI and LW pair of the MIPS thunk.
+void ImportThunkChunkMIPS::getBaserels(std::vector<Baserel> *res) {
+  uint32_t v = impSymbol->getRVA() + ctx.config.imageBase;
+  res->emplace_back(getRVA(), IMAGE_REL_BASED_HIGHADJ, uint16_t(v));
+}
+
+// Writes the MIPS thunk with the IAT entry address in LUI and LW.
+void ImportThunkChunkMIPS::writeTo(uint8_t *buf) const {
+  uint32_t v = impSymbol->getRVA() + ctx.config.imageBase;
+  memcpy(buf, importThunkMIPS, sizeof(importThunkMIPS));
+  write16le(buf, (v + 0x8000) >> 16);
+  write16le(buf + 4, v & 0xffff);
+}
+
 void ImportThunkChunkARM64::writeTo(uint8_t *buf) const {
   int64_t off = impSymbol->getRVA() & 0xfff;
   memcpy(buf, importThunkARM64, sizeof(importThunkARM64));
@@ -1085,6 +1192,8 @@ uint16_t getAddr32NBRelocType(MachineTypes machine) {
   case ARMNT:
   case ARMCE:
     return IMAGE_REL_ARM_ADDR32NB;
+  case R4000:
+    return IMAGE_REL_MIPS_REFWORDNB;
   default:
     llvm_unreachable("unsupported image machine");
   }
@@ -1220,8 +1329,13 @@ void PseudoRelocTableChunk::writeTo(uint8_t *buf) const {
 // bytes for one .reloc entry is close to 2 bytes on average.
 BaserelChunk::BaserelChunk(uint32_t page, Baserel *begin, Baserel *end) {
   // Block header consists of 4 byte page RVA and 4 byte block size.
-  // Each entry is 2 byte. Last entry may be padding.
-  data.resize(alignTo((end - begin) * 2 + 8, 4));
+  // Each entry is 2 byte. An IMAGE_REL_BASED_HIGHADJ entry has a second
+  // 2-byte slot for the low half of the address. Last entry may be padding.
+  size_t slots = end - begin;
+  for (Baserel *i = begin; i != end; ++i)
+    if (i->type == IMAGE_REL_BASED_HIGHADJ)
+      ++slots;
+  data.resize(alignTo(slots * 2 + 8, 4));
   uint8_t *p = data.data();
   write32le(p, page);
   write32le(p + 4, data.size());
@@ -1229,6 +1343,10 @@ BaserelChunk::BaserelChunk(uint32_t page, Baserel *begin, Baserel *end) {
   for (Baserel *i = begin; i != end; ++i) {
     write16le(p, (i->type << 12) | (i->rva - page));
     p += 2;
+    if (i->type == IMAGE_REL_BASED_HIGHADJ) {
+      write16le(p, i->highAdjLow);
+      p += 2;
+    }
   }
 }
 
