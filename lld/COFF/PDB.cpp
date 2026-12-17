@@ -1364,6 +1364,8 @@ static codeview::CPUType toCodeViewMachine(COFF::MachineTypes machine) {
     return codeview::CPUType::Intel80386;
   case COFF::IMAGE_FILE_MACHINE_R4000:
     return codeview::CPUType::MIPS;
+  case COFF::IMAGE_FILE_MACHINE_POWERPC:
+    return codeview::CPUType::PPC601;
   default:
     llvm_unreachable("Unsupported CPU Type");
   }
@@ -1904,6 +1906,8 @@ static uint32_t getSecrelReloc(Triple::ArchType arch) {
     return COFF::IMAGE_REL_ARM64_SECREL;
   case Triple::mipsel:
     return COFF::IMAGE_REL_MIPS_SECREL;
+  case Triple::ppcle:
+    return COFF::IMAGE_REL_PPC_SECREL;
   default:
     llvm_unreachable("unknown machine type");
   }

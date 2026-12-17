@@ -22,6 +22,7 @@
 #include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/DebugInfo/CodeView/CodeView.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCCodeEmitter.h"
@@ -159,6 +160,93 @@ static MCInstrInfo *createPPCMCInstrInfo() {
   return X;
 }
 
+/// Map the 32-bit PowerPC registers to their CodeView register numbers, for
+/// the debug information of Windows NT on PowerPC.
+void PPC::initLLVMToCVRegMapping(MCRegisterInfo *MRI) {
+  static const struct {
+    codeview::RegisterId CVReg;
+    MCPhysReg Reg;
+  } RegMap[] = {
+      {codeview::RegisterId::PPC_GPR0, PPC::R0},
+      {codeview::RegisterId::PPC_GPR1, PPC::R1},
+      {codeview::RegisterId::PPC_GPR2, PPC::R2},
+      {codeview::RegisterId::PPC_GPR3, PPC::R3},
+      {codeview::RegisterId::PPC_GPR4, PPC::R4},
+      {codeview::RegisterId::PPC_GPR5, PPC::R5},
+      {codeview::RegisterId::PPC_GPR6, PPC::R6},
+      {codeview::RegisterId::PPC_GPR7, PPC::R7},
+      {codeview::RegisterId::PPC_GPR8, PPC::R8},
+      {codeview::RegisterId::PPC_GPR9, PPC::R9},
+      {codeview::RegisterId::PPC_GPR10, PPC::R10},
+      {codeview::RegisterId::PPC_GPR11, PPC::R11},
+      {codeview::RegisterId::PPC_GPR12, PPC::R12},
+      {codeview::RegisterId::PPC_GPR13, PPC::R13},
+      {codeview::RegisterId::PPC_GPR14, PPC::R14},
+      {codeview::RegisterId::PPC_GPR15, PPC::R15},
+      {codeview::RegisterId::PPC_GPR16, PPC::R16},
+      {codeview::RegisterId::PPC_GPR17, PPC::R17},
+      {codeview::RegisterId::PPC_GPR18, PPC::R18},
+      {codeview::RegisterId::PPC_GPR19, PPC::R19},
+      {codeview::RegisterId::PPC_GPR20, PPC::R20},
+      {codeview::RegisterId::PPC_GPR21, PPC::R21},
+      {codeview::RegisterId::PPC_GPR22, PPC::R22},
+      {codeview::RegisterId::PPC_GPR23, PPC::R23},
+      {codeview::RegisterId::PPC_GPR24, PPC::R24},
+      {codeview::RegisterId::PPC_GPR25, PPC::R25},
+      {codeview::RegisterId::PPC_GPR26, PPC::R26},
+      {codeview::RegisterId::PPC_GPR27, PPC::R27},
+      {codeview::RegisterId::PPC_GPR28, PPC::R28},
+      {codeview::RegisterId::PPC_GPR29, PPC::R29},
+      {codeview::RegisterId::PPC_GPR30, PPC::R30},
+      {codeview::RegisterId::PPC_GPR31, PPC::R31},
+      {codeview::RegisterId::PPC_CR0, PPC::CR0},
+      {codeview::RegisterId::PPC_CR1, PPC::CR1},
+      {codeview::RegisterId::PPC_CR2, PPC::CR2},
+      {codeview::RegisterId::PPC_CR3, PPC::CR3},
+      {codeview::RegisterId::PPC_CR4, PPC::CR4},
+      {codeview::RegisterId::PPC_CR5, PPC::CR5},
+      {codeview::RegisterId::PPC_CR6, PPC::CR6},
+      {codeview::RegisterId::PPC_CR7, PPC::CR7},
+      {codeview::RegisterId::PPC_FPR0, PPC::F0},
+      {codeview::RegisterId::PPC_FPR1, PPC::F1},
+      {codeview::RegisterId::PPC_FPR2, PPC::F2},
+      {codeview::RegisterId::PPC_FPR3, PPC::F3},
+      {codeview::RegisterId::PPC_FPR4, PPC::F4},
+      {codeview::RegisterId::PPC_FPR5, PPC::F5},
+      {codeview::RegisterId::PPC_FPR6, PPC::F6},
+      {codeview::RegisterId::PPC_FPR7, PPC::F7},
+      {codeview::RegisterId::PPC_FPR8, PPC::F8},
+      {codeview::RegisterId::PPC_FPR9, PPC::F9},
+      {codeview::RegisterId::PPC_FPR10, PPC::F10},
+      {codeview::RegisterId::PPC_FPR11, PPC::F11},
+      {codeview::RegisterId::PPC_FPR12, PPC::F12},
+      {codeview::RegisterId::PPC_FPR13, PPC::F13},
+      {codeview::RegisterId::PPC_FPR14, PPC::F14},
+      {codeview::RegisterId::PPC_FPR15, PPC::F15},
+      {codeview::RegisterId::PPC_FPR16, PPC::F16},
+      {codeview::RegisterId::PPC_FPR17, PPC::F17},
+      {codeview::RegisterId::PPC_FPR18, PPC::F18},
+      {codeview::RegisterId::PPC_FPR19, PPC::F19},
+      {codeview::RegisterId::PPC_FPR20, PPC::F20},
+      {codeview::RegisterId::PPC_FPR21, PPC::F21},
+      {codeview::RegisterId::PPC_FPR22, PPC::F22},
+      {codeview::RegisterId::PPC_FPR23, PPC::F23},
+      {codeview::RegisterId::PPC_FPR24, PPC::F24},
+      {codeview::RegisterId::PPC_FPR25, PPC::F25},
+      {codeview::RegisterId::PPC_FPR26, PPC::F26},
+      {codeview::RegisterId::PPC_FPR27, PPC::F27},
+      {codeview::RegisterId::PPC_FPR28, PPC::F28},
+      {codeview::RegisterId::PPC_FPR29, PPC::F29},
+      {codeview::RegisterId::PPC_FPR30, PPC::F30},
+      {codeview::RegisterId::PPC_FPR31, PPC::F31},
+      {codeview::RegisterId::PPC_XER, PPC::XER},
+      {codeview::RegisterId::PPC_LR, PPC::LR},
+      {codeview::RegisterId::PPC_CTR, PPC::CTR},
+  };
+  for (const auto &I : RegMap)
+    MRI->mapLLVMRegToCVReg(I.Reg, static_cast<int>(I.CVReg));
+}
+
 static MCRegisterInfo *createPPCMCRegisterInfo(const Triple &TT) {
   bool isPPC64 = TT.isPPC64();
   unsigned Flavour = isPPC64 ? 0 : 1;
@@ -166,6 +254,8 @@ static MCRegisterInfo *createPPCMCRegisterInfo(const Triple &TT) {
 
   MCRegisterInfo *X = new MCRegisterInfo();
   InitPPCMCRegisterInfo(X, RA, Flavour, Flavour);
+  if (TT.isPPCWindowsNTABI())
+    PPC::initLLVMToCVRegMapping(X);
   return X;
 }
 
