@@ -113,7 +113,13 @@ void SuperH::scanSectionImpl(InputSectionBase &sec,
     if (sym.isUndefined() && symIdx != 0 &&
         rs.maybeReportUndefined(cast<Undefined>(sym), offset))
       continue;
+    // The GNU SuperH relocations are partial_inplace: the addend is the sum
+    // of r_addend and the relocated field. GNU as writes the addend in the
+    // field and r_addend zero.
     int64_t addend = rel.r_addend;
+    if (type == R_SH_DIR32 || type == R_SH_REL32 || type == R_SH_PLT32 ||
+        type == R_SH_GOT32 || type == R_SH_GOTOFF || type == R_SH_GOTPC)
+      addend += getImplicitAddend(sec.content().data() + offset, type);
 
     RelExpr expr;
     switch (type) {

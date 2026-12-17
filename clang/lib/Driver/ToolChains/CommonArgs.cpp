@@ -12,11 +12,12 @@
 #include "Arch/CSKY.h"
 #include "Arch/LoongArch.h"
 #include "Arch/M68k.h"
-#include "Arch/Mips.h"
 #include "Arch/MOS.h"
+#include "Arch/Mips.h"
 #include "Arch/PPC.h"
 #include "Arch/RISCV.h"
 #include "Arch/Sparc.h"
+#include "Arch/SuperH.h"
 #include "Arch/SystemZ.h"
 #include "Arch/VE.h"
 #include "Arch/X86.h"
@@ -122,6 +123,8 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
   case llvm::Triple::mips64el:
   case llvm::Triple::mips:
   case llvm::Triple::mipsel:
+  case llvm::Triple::sheb:
+  case llvm::Triple::shel:
     return !clang::driver::tools::areOptimizationsEnabled(Args);
   default:
     break;
@@ -817,6 +820,10 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
   case llvm::Triple::m68k:
     return m68k::getM68kTargetCPU(Args, &T);
 
+  case llvm::Triple::sheb:
+  case llvm::Triple::shel:
+    return superh::getSuperHTargetCPU(Args, T);
+
   case llvm::Triple::mips:
   case llvm::Triple::mipsel:
   case llvm::Triple::mips64:
@@ -975,6 +982,10 @@ void tools::getTargetFeatures(const Driver &D, const llvm::Triple &Triple,
     break;
   case llvm::Triple::m68k:
     m68k::getM68kTargetFeatures(D, Triple, Args, Features);
+    break;
+  case llvm::Triple::sheb:
+  case llvm::Triple::shel:
+    superh::getSuperHTargetFeatures(D, Triple, Args, Features);
     break;
   case llvm::Triple::mos:
     mos::getMOSTargetFeatures(D, Args, Features);

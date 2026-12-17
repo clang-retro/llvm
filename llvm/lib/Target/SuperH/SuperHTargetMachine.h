@@ -1,4 +1,4 @@
-//===-- SuperHTargetMachine.h - Define TargetMachine for SuperH ---*- C++ -*-===//
+//===-- SuperHTargetMachine.h - SuperH target machine -----------*- C++ -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -6,49 +6,54 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file declares the SuperH specific subclass of TargetMachine.
+// This file gives the SuperH target machine.
 //
 //===----------------------------------------------------------------------===//
 
-#ifndef LLVM_LIB_TARGET_SPARC_SPARCTARGETMACHINE_H
-#define LLVM_LIB_TARGET_SPARC_SPARCTARGETMACHINE_H
+#ifndef LLVM_LIB_TARGET_SUPERH_SUPERHTARGETMACHINE_H
+#define LLVM_LIB_TARGET_SUPERH_SUPERHTARGETMACHINE_H
 
-#include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
-#include "llvm/CodeGen/TargetPassConfig.h"
-#include "llvm/Target/TargetMachine.h"
 #include "SuperHSubtarget.h"
+#include "llvm/ADT/StringMap.h"
+#include "llvm/CodeGen/CodeGenTargetMachineImpl.h"
+#include <memory>
 #include <optional>
 
 namespace llvm {
 
 class SuperHTargetMachine : public CodeGenTargetMachineImpl {
-  const SuperHOptions &CLOpts;
-  const SuperHMCOptions &MCCLOpts;
   std::unique_ptr<TargetLoweringObjectFile> TLOF;
-  mutable std::unique_ptr<SuperHSubtarget> ST;
+  mutable StringMap<std::unique_ptr<SuperHSubtarget>> SubtargetMap;
 
 public:
+  /// Make the target machine for a triple, a CPU and a feature string.
   SuperHTargetMachine(const Target &T, const Triple &TT, StringRef CPU,
                       StringRef FS, const TargetOptions &Options,
                       std::optional<Reloc::Model> RM,
-                      std::optional<CodeModel::Model> CM, 
-                      CodeGenOptLevel OL, bool JIT);
+                      std::optional<CodeModel::Model> CM, CodeGenOptLevel OL,
+                      bool JIT);
   ~SuperHTargetMachine() override;
 
-  MachineFunctionInfo *
-  createMachineFunctionInfo(BumpPtrAllocator &Allocator, const Function &F,
-                            const TargetSubtargetInfo *STI) const override;
+  /// Return the subtarget for the "target-cpu" and "target-features"
+  /// attributes of a function.
+  const SuperHSubtarget *getSubtargetImpl(const Function &F) const override;
 
-  const SuperHOptions &getCLOpts() const { return CLOpts; }
-  const SuperHMCOptions &getMCCLOpts() const { return MCCLOpts; }
-  const SuperHSubtarget *getSubtargetImpl() const;
-  const SuperHSubtarget *getSubtargetImpl(const Function &) const override;
+  /// Make the pass configuration of the code generator.
   TargetPassConfig *createPassConfig(PassManagerBase &PM) override;
+
+  /// Return the cost model of the IR passes.
+  TargetTransformInfo getTargetTransformInfo(const Function &F) const override;
+
   TargetLoweringObjectFile *getObjFileLowering() const override {
     return TLOF.get();
   }
+
+  /// Make the SuperH function information.
+  MachineFunctionInfo *
+  createMachineFunctionInfo(BumpPtrAllocator &Allocator, const Function &F,
+                            const TargetSubtargetInfo *STI) const override;
 };
 
-} // end namespace llvm
+} // namespace llvm
 
-#endif
+#endif // LLVM_LIB_TARGET_SUPERH_SUPERHTARGETMACHINE_H

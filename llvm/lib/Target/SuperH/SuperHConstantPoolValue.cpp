@@ -1,219 +1,90 @@
-//===- SuperHConstantPoolValue.cpp - SuperH constantpool value --*- C++ -*-===//
+//===-- SuperHConstantPoolValue.cpp - SuperH constant pool values ---------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-//
-// This file implements the SuperH specific constantpool value class.
-//
-//===----------------------------------------------------------------------===//
 
 #include "SuperHConstantPoolValue.h"
+#include "llvm/ADT/FoldingSet.h"
+#include "llvm/CodeGen/MachineBasicBlock.h"
+#include "llvm/IR/Type.h"
+#include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 
+/// Make an entry of a 32-bit pointer type.
+SuperHConstantPoolValue::SuperHConstantPoolValue(LLVMContext &C, KindTy Kind)
+    : MachineConstantPoolValue(PointerType::get(C, 0)), Kind(Kind) {}
 
-
-//===----------------------------------------------------------------------===//
-// SuperHConstantPoolValue
-//===----------------------------------------------------------------------===//
-
-SuperHConstantPoolValue::SuperHConstantPoolValue(Type *Ty, unsigned id,
-                                                 SHCP::SHCPKind kind,
-                                                 SHCP::SHCPModifier modifier)
-    : MachineConstantPoolValue(Ty), LabelId(id), Kind(kind),
-      Modifier(modifier) {}
-
-SuperHConstantPoolValue::SuperHConstantPoolValue(LLVMContext &C, unsigned id,
-                                                 SHCP::SHCPKind kind,
-                                                 SHCP::SHCPModifier modifier)
-    : MachineConstantPoolValue((Type *)Type::getInt32Ty(C)), LabelId(id),
-      Kind(kind), Modifier(modifier) {}
-
-SuperHConstantPoolValue::~SuperHConstantPoolValue() = default;
-
-StringRef SuperHConstantPoolValue::getModifierText() const {
-  switch (Modifier) {
-    // FIXME: Are these case sensitive? It'd be nice to lower-case all the
-    // strings if that's legal.
-  case SHCP::no_modifier:
-    return "none";
-  case SHCP::GOT_PCREL:
-    return "gotpcrel";
-  case SHCP::DIR:
-    return "dir";
-  }
-  llvm_unreachable("Unknown modifier!");
+/// Make an entry that holds the address of an external symbol.
+SuperHConstantPoolValue *SuperHConstantPoolValue::createSymbol(LLVMContext &C,
+                                                               StringRef Sym) {
+  auto *V = new SuperHConstantPoolValue(C, Symbol);
+  V->Sym = Sym.str();
+  return V;
 }
 
+/// Make an entry that holds the address of jump table JTI.
+SuperHConstantPoolValue *
+SuperHConstantPoolValue::createJumpTable(LLVMContext &C, int JTI) {
+  auto *V = new SuperHConstantPoolValue(C, JumpTable);
+  V->JTI = JTI;
+  return V;
+}
+
+/// Make an entry that holds the address of a basic block.
+SuperHConstantPoolValue *
+SuperHConstantPoolValue::createBlock(LLVMContext &C,
+                                     const MachineBasicBlock *MBB) {
+  auto *V = new SuperHConstantPoolValue(C, Block);
+  V->MBB = MBB;
+  return V;
+}
+
+/// Return true if the entry is equal to Other.
+bool SuperHConstantPoolValue::equals(
+    const SuperHConstantPoolValue *Other) const {
+  return Kind == Other->Kind && Sym == Other->Sym && JTI == Other->JTI &&
+         MBB == Other->MBB;
+}
+
+/// Return the index of an equal entry in the pool, or -1.
 int SuperHConstantPoolValue::getExistingMachineCPValue(MachineConstantPool *CP,
                                                        Align Alignment) {
-  llvm_unreachable("Shouldn't be calling this directly!");
+  const std::vector<MachineConstantPoolEntry> &Constants = CP->getConstants();
+  for (unsigned I = 0, E = Constants.size(); I != E; ++I) {
+    if (!Constants[I].isMachineConstantPoolEntry() ||
+        Constants[I].getAlign() < Alignment)
+      continue;
+    auto *V =
+        static_cast<SuperHConstantPoolValue *>(Constants[I].Val.MachineCPVal);
+    if (equals(V))
+      return I;
+  }
+  return -1;
 }
 
+/// Add the fields that make two entries equal.
 void SuperHConstantPoolValue::addSelectionDAGCSEId(FoldingSetNodeID &ID) {
-  ID.AddInteger(LabelId);
+  ID.AddInteger(Kind);
+  ID.AddString(Sym);
+  ID.AddInteger(JTI);
+  ID.AddPointer(MBB);
 }
 
-bool SuperHConstantPoolValue::hasSameValue(SuperHConstantPoolValue *ACPV) {
-  if (ACPV->Kind == Kind && ACPV->Modifier == Modifier &&
-      ACPV->LabelId == LabelId) {
-
-    // Two PC relative constpool entries containing the same GV address or
-    // external symbols. FIXME: What about blockaddress?
-    if (Kind == SHCP::CPValue || Kind == SHCP::CPExtSymbol)
-      return true;
-  }
-  return false;
-}
-
-#if !defined(NDEBUG) || defined(LLVM_ENABLE_DUMP)
-LLVM_DUMP_METHOD void SuperHConstantPoolValue::dump() const {
-  errs() << "  " << *this;
-}
-#endif
-
+/// Print the entry.
 void SuperHConstantPoolValue::print(raw_ostream &O) const {
-  if (Modifier)
-    O << "(" << getModifierText() << ")";
-}
-
-
-
-
-//===----------------------------------------------------------------------===//
-// SuperHConstantPoolConstant
-//===----------------------------------------------------------------------===//
-
-SuperHConstantPoolConstant::SuperHConstantPoolConstant(
-    Type *Ty, const Constant *C, unsigned ID, SHCP::SHCPKind Kind,
-    SHCP::SHCPModifier Modifier)
-    : SuperHConstantPoolValue(Ty, ID, Kind, Modifier), CVal(C) {}
-
-SuperHConstantPoolConstant::SuperHConstantPoolConstant(
-    const Constant *C, unsigned ID, SHCP::SHCPKind Kind,
-    SHCP::SHCPModifier Modifier)
-    : SuperHConstantPoolValue((Type *)C->getType(), ID, Kind, Modifier),
-      CVal(C) {}
-
-SuperHConstantPoolConstant::SuperHConstantPoolConstant(const GlobalVariable *GV,
-                                                       const Constant *C)
-    : SuperHConstantPoolValue((Type *)C->getType(), 0, SHCP::CPPromotedGlobal,
-                              SHCP::no_modifier),
-      CVal(C) {
-  GVars.insert(GV);
-}
-
-SuperHConstantPoolConstant *
-SuperHConstantPoolConstant::Create(const Constant *C, unsigned ID) {
-  return new SuperHConstantPoolConstant(C, ID, SHCP::CPValue,
-                                        SHCP::no_modifier);
-}
-
-SuperHConstantPoolConstant *
-SuperHConstantPoolConstant::Create(const GlobalVariable *GVar,
-                                   const Constant *Initializer) {
-  return new SuperHConstantPoolConstant(GVar, Initializer);
-}
-
-SuperHConstantPoolConstant *
-SuperHConstantPoolConstant::Create(const GlobalValue *GV,
-                                   SHCP::SHCPModifier Modifier) {
-  return new SuperHConstantPoolConstant(
-      (Type *)Type::getInt32Ty(GV->getContext()), GV, 0, SHCP::CPValue,
-      Modifier);
-}
-
-SuperHConstantPoolConstant *
-SuperHConstantPoolConstant::Create(const Constant *C, unsigned ID,
-                                   SHCP::SHCPKind Kind) {
-  return new SuperHConstantPoolConstant(C, ID, Kind, SHCP::no_modifier);
-}
-
-SuperHConstantPoolConstant *
-SuperHConstantPoolConstant::Create(const Constant *C, unsigned ID,
-                                   SHCP::SHCPKind Kind,
-                                   SHCP::SHCPModifier Modifier) {
-  return new SuperHConstantPoolConstant(C, ID, Kind, Modifier);
-}
-
-const GlobalValue *SuperHConstantPoolConstant::getGV() const {
-  return dyn_cast_or_null<GlobalValue>(CVal);
-}
-
-const BlockAddress *SuperHConstantPoolConstant::getBlockAddress() const {
-  return dyn_cast_or_null<BlockAddress>(CVal);
-}
-
-int SuperHConstantPoolConstant::getExistingMachineCPValue(
-    MachineConstantPool *CP, Align Alignment) {
-  int index =
-      getExistingMachineCPValueImpl<SuperHConstantPoolConstant>(CP, Alignment);
-  if (index != -1) {
-    auto *CPV = static_cast<SuperHConstantPoolValue *>(
-        CP->getConstants()[index].Val.MachineCPVal);
-    auto *Constant = cast<SuperHConstantPoolConstant>(CPV);
-    Constant->GVars.insert_range(GVars);
+  switch (Kind) {
+  case Symbol:
+    O << Sym;
+    break;
+  case JumpTable:
+    O << "jump-table#" << JTI;
+    break;
+  case Block:
+    O << "%bb." << MBB->getNumber();
+    break;
   }
-  return index;
-}
-
-bool SuperHConstantPoolConstant::hasSameValue(SuperHConstantPoolValue *ACPV) {
-  const SuperHConstantPoolConstant *ACPC =
-      dyn_cast<SuperHConstantPoolConstant>(ACPV);
-  return ACPC && ACPC->CVal == CVal &&
-         SuperHConstantPoolValue::hasSameValue(ACPV);
-}
-
-void SuperHConstantPoolConstant::addSelectionDAGCSEId(FoldingSetNodeID &ID) {
-  ID.AddPointer(CVal);
-  for (const auto *GV : GVars)
-    ID.AddPointer(GV);
-  SuperHConstantPoolValue::addSelectionDAGCSEId(ID);
-}
-
-void SuperHConstantPoolConstant::print(raw_ostream &O) const {
-  O << CVal->getName();
-  SuperHConstantPoolValue::print(O);
-}
-
-
-
-
-//===----------------------------------------------------------------------===//
-// SuperHConstantPoolSymbol
-//===----------------------------------------------------------------------===//
-
-SuperHConstantPoolSymbol::SuperHConstantPoolSymbol(LLVMContext &C, StringRef s,
-                                                   unsigned id,
-                                                   SHCP::SHCPModifier Modifier)
-    : SuperHConstantPoolValue(C, id, SHCP::CPExtSymbol, Modifier),
-      S(std::string(s)) {}
-
-SuperHConstantPoolSymbol *
-SuperHConstantPoolSymbol::Create(LLVMContext &C, StringRef s, unsigned ID) {
-  return new SuperHConstantPoolSymbol(C, s, ID, SHCP::DIR);
-}
-
-int SuperHConstantPoolSymbol::getExistingMachineCPValue(MachineConstantPool *CP,
-                                                        Align Alignment) {
-  return getExistingMachineCPValueImpl<SuperHConstantPoolSymbol>(CP, Alignment);
-}
-
-bool SuperHConstantPoolSymbol::hasSameValue(SuperHConstantPoolValue *SCPV) {
-  const SuperHConstantPoolSymbol *ACPS =
-      dyn_cast<SuperHConstantPoolSymbol>(SCPV);
-  return ACPS && ACPS->S == S && SuperHConstantPoolValue::hasSameValue(SCPV);
-}
-
-void SuperHConstantPoolSymbol::addSelectionDAGCSEId(FoldingSetNodeID &ID) {
-  ID.AddString(S);
-  SuperHConstantPoolValue::addSelectionDAGCSEId(ID);
-}
-
-void SuperHConstantPoolSymbol::print(raw_ostream &O) const {
-  O << S;
-  SuperHConstantPoolValue::print(O);
 }

@@ -7613,6 +7613,43 @@ let Flags = [TargetSpecific] in {
   def mzdcbranch : Flag<["-"], "mzdcbranch">, 
     Group<m_superh_Features_Group>,
     HelpText<"Assume that zero displacement conditional branches are fast. (SuperH only)">;
+  def mno_fsca : Flag<["-"], "mno-fsca">, Group<m_superh_Features_Group>,
+    HelpText<"Disable the use of the fsca instruction. (SuperH only)">;
+  def mno_fsrra : Flag<["-"], "mno-fsrra">, Group<m_superh_Features_Group>,
+    HelpText<"Disable the use of the fsrra instruction. (SuperH only)">;
+  // The GCC CPU options. The last one selects the CPU and the FPU mode.
+  def m1 : Flag<["-"], "m1">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-1 (SuperH only)">;
+  def m2 : Flag<["-"], "m2">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-2 (SuperH only)">;
+  def m2e : Flag<["-"], "m2e">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-2E; double is float (SuperH only)">;
+  def m3 : Flag<["-"], "m3">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-3 (SuperH only)">;
+  def m3e : Flag<["-"], "m3e">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-3E; double is float (SuperH only)">;
+  def m4 : Flag<["-"], "m4">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4; double precision by default (SuperH only)">;
+  def m4_nofpu : Flag<["-"], "m4-nofpu">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4 without the FPU (SuperH only)">;
+  def m4_single : Flag<["-"], "m4-single">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4; single precision by default (SuperH only)">;
+  def m4_single_only : Flag<["-"], "m4-single-only">,
+    Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4; double is float (SuperH only)">;
+  def m4a : Flag<["-"], "m4a">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4A (SuperH only)">;
+  def m4a_nofpu : Flag<["-"], "m4a-nofpu">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4A without the FPU (SuperH only)">;
+  def m4a_single : Flag<["-"], "m4a-single">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4A; single precision by default (SuperH only)">;
+  def m4a_single_only : Flag<["-"], "m4a-single-only">,
+    Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-4A; double is float (SuperH only)">;
+  def ml : Flag<["-"], "ml">, Alias<mlittle_endian>,
+    HelpText<"Generate little-endian code (SuperH only)">;
+  def mb : Flag<["-"], "mb">, Alias<mbig_endian>,
+    HelpText<"Generate big-endian code (SuperH only)">;
 } // let Flags = [TargetSpecific]
 
 // M68k features flags

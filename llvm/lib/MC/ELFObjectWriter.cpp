@@ -1406,6 +1406,10 @@ void ELFObjectWriter::recordRelocation(const MCFragment &F,
     SymA->setUsedInReloc();
 
   FixedValue = usesRela(TO, Section) ? 0 : Addend;
+  if (usesRela(TO, Section) && TargetObjectWriter->usesInPlaceAddend(Type)) {
+    FixedValue = Addend;
+    Addend = 0;
+  }
   Relocations[&Section].emplace_back(FixupOffset, SymA, Type, Addend);
 }
 

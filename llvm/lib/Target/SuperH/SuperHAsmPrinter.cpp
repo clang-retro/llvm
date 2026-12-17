@@ -1,35 +1,38 @@
-//===-- SuperHAsmPrinter.cpp - SH LLVM Assembly Printer ---------*- C++ -*-===//
+//===-- SuperHAsmPrinter.cpp - SuperH assembly printer --------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
-//===-----------------------------------------------------------------------===//
+//===----------------------------------------------------------------------===//
 //
-// This file contains a printer that converts from our internal representation
-// of machine-dependent LLVM code to GAS-format SuperH assembly language.
+// This file prints the SuperH machine code as assembly or as an object. The
+// constant pool entries are in the code (see SuperHConstantIslandPass.cpp),
+// so the printer does not make a separate constant pool section.
 //
-//===-----------------------------------------------------------------------===//
+//===----------------------------------------------------------------------===//
 
-#include "MCTargetDesc/SuperHBaseInfo.h"
 #include "MCTargetDesc/SuperHInstPrinter.h"
-#include "MCTargetDesc/SuperHMCAsmInfo.h"
-#include "MCTargetDesc/SuperHMCTargetDesc.h"
-#include "MCTargetDesc/SuperHTargetStreamer.h"
 #include "SuperH.h"
 #include "SuperHConstantPoolValue.h"
+#include "SuperHInstrInfo.h"
 #include "SuperHMCInstLower.h"
+#include "SuperHTargetMachine.h"
 #include "TargetInfo/SuperHTargetInfo.h"
 #include "llvm/CodeGen/AsmPrinter.h"
+#include "llvm/CodeGen/MachineConstantPool.h"
+#include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/IR/DataLayout.h"
+#include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
-#include "llvm/MC/MCSymbol.h"
+#include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Support/Casting.h"
+#include "llvm/Support/Compiler.h"
 
 using namespace llvm;
 
-#define DEBUG_TYPE "sh-asm-printer"
+#define DEBUG_TYPE "superh-asm-printer"
 
 namespace {
 
@@ -37,268 +40,129 @@ class SuperHAsmPrinter : public AsmPrinter {
 public:
   static char ID;
 
-private:
-  /// MCP - Keep a pointer to constantpool entries of the current
-  /// MachineFunction.
-  const MachineConstantPool *MCP;
-
-  /// InConstantPool - Maintain state when emitting a sequence of constant
-  /// pool entries so we can properly mark them as data regions.
-  bool InConstantPool = false;
-
-  /// Set of globals in PromotedGlobals that we've emitted labels for.
-  /// We need to emit labels even for promoted globals so that DWARF
-  /// debug info can link properly.
-  SmallPtrSet<const GlobalVariable *, 2> EmittedPromotedGlobalLabels;
-
-  SuperHTargetStreamer &getTargetStreamer() {
-    return static_cast<SuperHTargetStreamer &>(
-        *OutStreamer->getTargetStreamer());
-  }
-
-public:
   explicit SuperHAsmPrinter(TargetMachine &TM,
                             std::unique_ptr<MCStreamer> Streamer)
-      : AsmPrinter(TM, std::move(Streamer), ID), MCP(nullptr) {}
+      : AsmPrinter(TM, std::move(Streamer), ID) {}
 
   StringRef getPassName() const override { return "SuperH Assembly Printer"; }
-  bool runOnMachineFunction(MachineFunction &F) override;
 
-  void printOperand(const MachineInstr *MI, int opNum, raw_ostream &OS);
-  void printMemOperand(const MachineInstr *MI, int opNum, raw_ostream &OS);
-
-  void emitFunctionBodyStart() override;
-  void emitFunctionBodyEnd() override;
+  /// Print an instruction, or each instruction of a bundle (a branch and
+  /// its delay slot).
   void emitInstruction(const MachineInstr *MI) override;
 
-  // We emit them ourselves.
+  /// The constant pool entries are in the code.
   void emitConstantPool() override {}
+
+  /// Emit the address that a SuperH constant pool entry holds.
   void emitMachineConstantPoolValue(MachineConstantPoolValue *MCPV) override;
 
-  static std::string getRegisterName(MCRegister Reg) {
-    return SuperHInstPrinter::getRegName(Reg);
-  }
-
+  /// Print an operand of inline assembly.
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
-                       const char *ExtraCode, raw_ostream &O) override;
+                       const char *ExtraCode, raw_ostream &OS) override;
+  /// Print a memory operand of inline assembly: @rn.
   bool PrintAsmMemoryOperand(const MachineInstr *MI, unsigned OpNo,
-                             const char *ExtraCode, raw_ostream &O) override;
+                             const char *ExtraCode, raw_ostream &OS) override;
+
+private:
+  /// Emit one constant pool entry with its label.
+  void emitConstPoolEntry(const MachineInstr &MI);
 };
 
 } // namespace
 
-bool SuperHAsmPrinter::runOnMachineFunction(MachineFunction &MF) {
-  LLVM_DEBUG(dbgs() << "***** SuperHAsmPrinter *****\n");
-  MCP = MF.getConstantPool();
-  return AsmPrinter::runOnMachineFunction(MF);
-}
+char SuperHAsmPrinter::ID = 0;
 
+INITIALIZE_PASS(SuperHAsmPrinter, "superh-asm-printer",
+                "SuperH Assembly Printer", false, false)
 
-
-
-//===----------------------------------------------------------------------===//
-//                                   Utilities
-//===----------------------------------------------------------------------===//
-
-// Convert a SuperH-specific constant pool modifier into the associated
-// specifier.
-static uint8_t getModifierSpecifier(SHCP::SHCPModifier Modifier) {
-  switch (Modifier) {
-  case SHCP::no_modifier:
-    return SH::S_DIR;
-  case SHCP::GOT_PCREL:
-    return SH::S_GOT_PCREL;
-  case SHCP::DIR:
-    return SH::S_DIR;
+/// Emit the address that a SuperH constant pool entry holds.
+void SuperHAsmPrinter::emitMachineConstantPoolValue(
+    MachineConstantPoolValue *MCPV) {
+  auto *V = static_cast<SuperHConstantPoolValue *>(MCPV);
+  const MCSymbol *Sym = nullptr;
+  switch (V->getKind()) {
+  case SuperHConstantPoolValue::Symbol:
+    Sym = GetExternalSymbolSymbol(V->getSymbol());
+    break;
+  case SuperHConstantPoolValue::JumpTable:
+    Sym = GetJTISymbol(V->getJumpTableIndex());
+    break;
+  case SuperHConstantPoolValue::Block:
+    Sym = V->getBlock()->getSymbol();
+    break;
   }
-  llvm_unreachable("Invalid SHCPModifier!");
+  OutStreamer->emitValue(MCSymbolRefExpr::create(Sym, OutContext), 4);
 }
 
+/// Emit one constant pool entry: the label, then the value.
+void SuperHAsmPrinter::emitConstPoolEntry(const MachineInstr &MI) {
+  unsigned LabelId = MI.getOperand(0).getImm();
+  unsigned CPI = MI.getOperand(1).getIndex();
+  const MachineConstantPoolEntry &MCPE =
+      MF->getConstantPool()->getConstants()[CPI];
+  // The size operand includes the padding before a 4-byte entry that
+  // follows the 2-byte entries.
+  if (MI.getOperand(2).getImm() >
+      int64_t(MCPE.getSizeInBytes(MF->getDataLayout())))
+    emitAlignment(Align(4));
+  OutStreamer->emitLabel(GetCPISymbol(LabelId));
+  if (MCPE.isMachineConstantPoolEntry())
+    emitMachineConstantPoolValue(MCPE.Val.MachineCPVal);
+  else
+    emitGlobalConstant(MF->getDataLayout(), MCPE.Val.ConstVal);
+}
 
+/// Print an instruction, or each instruction of a bundle.
+void SuperHAsmPrinter::emitInstruction(const MachineInstr *MI) {
+  if (MI->getOpcode() == SH::CONSTPOOL_ENTRY) {
+    emitConstPoolEntry(*MI);
+    return;
+  }
+  SuperHMCInstLower Lower(OutContext, *this);
+  MachineBasicBlock::const_instr_iterator I = MI->getIterator();
+  MachineBasicBlock::const_instr_iterator E = MI->getParent()->instr_end();
+  do {
+    if (I->isBundle())
+      continue;
+    MCInst TmpInst;
+    Lower.lower(*I, TmpInst);
+    EmitToStreamer(*OutStreamer, TmpInst);
+  } while (++I != E && I->isInsideBundle());
+}
 
-
-//===----------------------------------------------------------------------===//
-//                                  Operands
-//===----------------------------------------------------------------------===//
-
-void SuperHAsmPrinter::printOperand(const MachineInstr *MI, int OpNo,
-                                    raw_ostream &O) {
+/// Print an operand of inline assembly.
+bool SuperHAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
+                                       const char *ExtraCode, raw_ostream &OS) {
+  if (ExtraCode && ExtraCode[0])
+    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
   const MachineOperand &MO = MI->getOperand(OpNo);
-
   switch (MO.getType()) {
   case MachineOperand::MO_Register:
-    O << getRegisterName(MO.getReg());
-    break;
+    OS << SuperHInstPrinter::getRegisterName(MO.getReg());
+    return false;
   case MachineOperand::MO_Immediate:
-    O << MO.getImm();
-    break;
-  case MachineOperand::MO_GlobalAddress:
-    O << getSymbol(MO.getGlobal());
-    break;
-  case MachineOperand::MO_ExternalSymbol:
-    O << *GetExternalSymbolSymbol(MO.getSymbolName());
-    break;
-  case MachineOperand::MO_MachineBasicBlock:
-    O << *MO.getMBB()->getSymbol();
-    break;
+    OS << MO.getImm();
+    return false;
   default:
-    llvm_unreachable("Not implemented yet!");
+    return AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, OS);
   }
 }
 
-bool SuperHAsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
-                                       const char *ExtraCode, raw_ostream &O) {
-  if (!AsmPrinter::PrintAsmOperand(MI, OpNo, ExtraCode, O))
-    return false;
-
-  const MachineOperand &MO = MI->getOperand(OpNo);
-  if (MO.getType() == MachineOperand::MO_GlobalAddress)
-    PrintSymbolOperand(MO, O); // Print global symbols.
-  else
-    printOperand(MI, OpNo, O); // Fallback to ordinary cases.
-
-  return false;
-}
-
+/// Print a memory operand of inline assembly: @rn.
 bool SuperHAsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
                                              unsigned OpNo,
                                              const char *ExtraCode,
-                                             raw_ostream &O) {
+                                             raw_ostream &OS) {
   if (ExtraCode && ExtraCode[0])
-    return true; // Unknown modifier
-
+    return true;
   const MachineOperand &MO = MI->getOperand(OpNo);
-
-  // Print direct memory operands.
-  if (MO.isGlobal() || MO.isSymbol() || MO.isMCSymbol()) {
-    PrintSymbolOperand(MO, O);
-    return false;
-  }
+  if (!MO.isReg())
+    return true;
+  OS << '@' << SuperHInstPrinter::getRegisterName(MO.getReg());
   return false;
 }
 
-
-
-
-//===----------------------------------------------------------------------===//
-//                                Constant Pool
-//===----------------------------------------------------------------------===//
-
-void SuperHAsmPrinter::emitMachineConstantPoolValue(
-    MachineConstantPoolValue *MCPV) {
-  const DataLayout &DL = getDataLayout();
-  int Size = DL.getTypeAllocSize(MCPV->getType());
-  if (Size < 4)
-    Size = 4;
-
-  // Handle promoted constants (eg. immediates that don't fit in 8 bits).
-  SuperHConstantPoolValue *SCPV = static_cast<SuperHConstantPoolValue *>(MCPV);
-  if (SCPV->isPromotedGlobal()) {
-    auto *SCPC = cast<SuperHConstantPoolConstant>(SCPV);
-    for (const auto *GV : SCPC->promotedGlobals()) {
-      if (!EmittedPromotedGlobalLabels.count(GV)) {
-        MCSymbol *GVSym = getSymbol(GV);
-        OutStreamer->emitLabel(GVSym);
-        EmittedPromotedGlobalLabels.insert(GV);
-      }
-    }
-    return emitGlobalConstant(DL, SCPC->getPromotedGlobalInit());
-  }
-
-  MCSymbol *MCSym;
-  if (SCPV->isBlockAddress()) {
-    const BlockAddress *BA =
-        cast<SuperHConstantPoolConstant>(SCPV)->getBlockAddress();
-    MCSym = GetBlockAddressSymbol(BA);
-
-    LLVM_DEBUG(dbgs() << "Emit CPV BlockAddress " << SCPV->getLabelId() << " \""
-                      << MCSym->getName() << "\"...\n");
-
-  } else if (SCPV->isGlobalValue()) {
-    const GlobalValue *GV = cast<SuperHConstantPoolConstant>(SCPV)->getGV();
-    MCSym = getSymbolPreferLocal(*GV);
-
-    LLVM_DEBUG(dbgs() << "Emit CPV GlobalValue " << SCPV->getLabelId() << " \""
-                      << MCSym->getName() << "\"...\n");
-
-  } else {
-    assert(SCPV->isExtSymbol() && "unrecognized constant pool value");
-    auto Sym = cast<SuperHConstantPoolSymbol>(SCPV)->getSymbol();
-    MCSym = GetExternalSymbolSymbol(Sym);
-
-    LLVM_DEBUG(dbgs() << "Emit CPV GlobalValue " << SCPV->getLabelId() << " \""
-                      << MCSym->getName() << "\"...\n");
-  }
-
-  // Create an MCSymbol for the reference.
-  const MCExpr *Expr = MCSymbolRefExpr::create(MCSym, OutContext);
-  OutStreamer->emitValue(Expr, Size);
-}
-
-void SuperHAsmPrinter::emitFunctionBodyStart() {
-  AsmPrinter::emitFunctionBodyStart();
-}
-
-void SuperHAsmPrinter::emitFunctionBodyEnd() {
-
-  // Make sure to terminate any constant pools that were at the end
-  // of the function.
-  if (!InConstantPool)
-    return;
-
-  InConstantPool = false;
-  OutStreamer->emitDataRegion(MCDR_DataRegionEnd);
-}
-
-void SuperHAsmPrinter::emitInstruction(const MachineInstr *MI) {
-  const SuperHSubtarget &STI = MF->getSubtarget<SuperHSubtarget>();
-  const DataLayout &DL = getDataLayout();
-  MCTargetStreamer &TS = *OutStreamer->getTargetStreamer();
-  SuperHTargetStreamer &STS = static_cast<SuperHTargetStreamer &>(TS);
-
-  // If we just ended a constant pool, mark it as such.
-  if (InConstantPool && MI->getOpcode() != SH::CONSTPOOL_ENTRY) {
-    OutStreamer->emitDataRegion(MCDR_DataRegionEnd);
-    InConstantPool = false;
-  }
-
-  unsigned Opc = MI->getOpcode();
-  switch (Opc) {
-  default: {
-    SuperHMCInstLower MCInstLowering(OutContext, *this);
-
-    MCInst I;
-    MCInstLowering.lowerInstruction(*MI, I);
-    EmitToStreamer(*OutStreamer, I);
-    return;
-  }
-
-  case SH::CONSTPOOL_ENTRY: {
-    unsigned LabelId = (unsigned)MI->getOperand(0).getImm();
-    unsigned CPIdx = (unsigned)MI->getOperand(1).getIndex();
-
-    // If this is the first entry of the pool, mark it.
-    if (!InConstantPool) {
-      OutStreamer->emitDataRegion(MCDR_DataRegion);
-      InConstantPool = true;
-    }
-
-    OutStreamer->emitLabel(GetCPISymbol(LabelId));
-
-    const MachineConstantPoolEntry &MCPE = MCP->getConstants()[CPIdx];
-    if (MCPE.isMachineConstantPoolEntry())
-      emitMachineConstantPoolValue(MCPE.Val.MachineCPVal);
-    else
-      emitGlobalConstant(DL, MCPE.Val.ConstVal);
-    return;
-  }
-  }
-}
-
-char SuperHAsmPrinter::ID = 0;
-INITIALIZE_PASS(SuperHAsmPrinter, "sh-asm-printer", "SuperH Assembly Printer", false, false)
-
-// Force static initialization.
+/// Register the assembly printers.
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeSuperHAsmPrinter() {
   RegisterAsmPrinter<SuperHAsmPrinter> X(getTheSuperHTarget());

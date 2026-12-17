@@ -11,35 +11,27 @@ llvm_tablegen(SuperHGenRegisterInfo.inc       -gen-register-info)
 llvm_tablegen(SuperHGenInstrInfo.inc          -gen-instr-info)
 llvm_tablegen(SuperHGenMCCodeEmitter.inc      -gen-emitter)
 llvm_tablegen(SuperHGenSDNodeInfo.inc         -gen-sd-node-info -sdnode-namespace=SHISD)
-llvm_tablegen(SuperHGenSearchableTables.inc   -gen-searchable-tables)
 llvm_tablegen(SuperHGenSubtargetInfo.inc      -gen-subtarget)
-
-set(LLVM_TARGET_DEFINITIONS SuperHOptions.td)
-llvm_tablegen(SuperHOptions.inc -gen-opt-parser-defs)
-
-set(LLVM_TARGET_DEFINITIONS MCTargetDesc/SuperHMCOptions.td)
-llvm_tablegen(SuperHMCOptions.inc -gen-opt-parser-defs)
 
 add_public_tablegen_target(SuperHCommonTableGen)
 
 add_llvm_target(SuperHCodeGen
-  SuperHTargetMachine.cpp
-  SuperHFrameLowering.cpp
-  SuperHConstantPoolValue.cpp
-  SuperHBasicBlockInfo.cpp
-  SuperHMachineFunctionInfo.cpp
-  SuperHRegisterInfo.cpp
-  SuperHInstrInfo.cpp
-  SuperHSelectionDAGInfo.cpp
-  SuperHISelLowering.cpp
-  SuperHISelDAGToDAG.cpp
-  SuperHMCInstLower.cpp
   SuperHAsmPrinter.cpp
-  SuperHSubtarget.cpp
-  SuperHFillDelaySlots.cpp
   SuperHConstantIslandPass.cpp
-  SuperHExpandPseudoInsts.cpp
-  SuperHExpandBranches.cpp
+  SuperHConstantPoolValue.cpp
+  SuperHDelaySlotFiller.cpp
+  SuperHFixedRegs.cpp
+  SuperHFPSCRMode.cpp
+  SuperHFrameLowering.cpp
+  SuperHISelDAGToDAG.cpp
+  SuperHISelLowering.cpp
+  SuperHInstrInfo.cpp
+  SuperHMachineFunctionInfo.cpp
+  SuperHMCInstLower.cpp
+  SuperHRegisterInfo.cpp
+  SuperHSelectionDAGInfo.cpp
+  SuperHSubtarget.cpp
+  SuperHTargetMachine.cpp
 
   LINK_COMPONENTS
   Analysis
@@ -61,5 +53,6 @@ add_llvm_target(SuperHCodeGen
   )
 
 add_subdirectory(AsmParser)
+add_subdirectory(Disassembler)
 add_subdirectory(MCTargetDesc)
 add_subdirectory(TargetInfo)

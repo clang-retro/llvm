@@ -1,460 +1,254 @@
-//===-- SuperHAsmParser.cpp - Parse SH assembly to MCInst instructions ----===//
+//===-- SuperHAsmParser.cpp - Parse SuperH assembly -----------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
+//
+// The parser of the GNU SuperH syntax. It splits each operand into the
+// tokens of the assembly strings ("@", "(", ")", "+", "-", "#"), registers
+// and expressions, and the generated matcher finds the instruction.
+//
+// The operand forms:
+//   rn  @rn  @rn+  @-rn  @(disp,rn)  @(r0,rn)  @(disp,gbr)  @(r0,gbr)
+//   #imm  label  @(disp,pc)
+//
+// "@(disp,pc)" becomes the expression ". + disp", so that it is the same as
+// a label at that address.
+//
+//===----------------------------------------------------------------------===//
 
-#include "MCTargetDesc/SuperHMCAsmInfo.h"
 #include "MCTargetDesc/SuperHMCTargetDesc.h"
-#include "SuperHRegisterInfo.h"
 #include "TargetInfo/SuperHTargetInfo.h"
-#include "iostream"
-#include "llvm/Analysis/Utils/TrainingLogger.h"
-#include "llvm/MC/MCAsmMacro.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/MC/MCContext.h"
-#include "llvm/MC/MCELFStreamer.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
-#include "llvm/MC/MCInstBuilder.h"
-#include "llvm/MC/MCInstPrinter.h"
-#include "llvm/MC/MCInstrAnalysis.h"
 #include "llvm/MC/MCInstrInfo.h"
-#include "llvm/MC/MCObjectFileInfo.h"
 #include "llvm/MC/MCParser/AsmLexer.h"
 #include "llvm/MC/MCParser/MCAsmParser.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
-#include "llvm/MC/MCRegister.h"
-#include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
-#include "llvm/MC/MCSymbol.h"
-#include "llvm/MC/MCValue.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Support/Debug.h"
-#include "llvm/Support/DebugLog.h"
-#include "llvm/Support/LogicalResult.h"
-#include "llvm/Support/SMLoc.h"
-#include "llvm/Support/raw_ostream.h"
-#include <cstddef>
-#include <sstream>
-#include <system_error>
-
-#define DEBUG_TYPE "sh-asmparser"
+#include "llvm/Support/Compiler.h"
 
 using namespace llvm;
 
-// The generated AsmMatcher SparcGenAsmMatcher uses "SuperH" as the target
-// namespace. But SPARC backend uses "SH" as its namespace.
+// The generated matcher names the register classes with the target name.
 namespace llvm {
 namespace SuperH {
-
 using namespace SH;
-
-} // end namespace SuperH
-} // end namespace llvm
+} // namespace SuperH
+} // namespace llvm
 
 namespace {
-class SuperHOperand;
-
-// Helper that gets a string from a SMLoc pair.
-StringRef StrFromLoc(SMLoc StartLoc, SMLoc EndLoc) {
-  ptrdiff_t Length = (ptrdiff_t)(EndLoc.getPointer() - StartLoc.getPointer());
-  return StringRef(StartLoc.getPointer(), Length);
-}
 
 class SuperHAsmParser : public MCTargetAsmParser {
-  MCAsmParser &Parser;
-  const MCRegisterInfo &MRI;
-
 #define GET_ASSEMBLER_HEADER
 #include "SuperHGenAsmMatcher.inc"
 
-  bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
-                        SMLoc NameLoc, OperandVector &Operands) override;
-  ParseStatus parseDirective(AsmToken DirectiveID) override;
-  bool parseGNUAttribute(SMLoc L);
+  /// Match the operands and emit the instruction.
   bool matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                                OperandVector &Operands, MCStreamer &Out,
                                uint64_t &ErrorInfo,
                                bool MatchingInlineAsm) override;
 
-  // Register Parsing
+  /// Parse a register name, for the CFI directives.
+  bool parseRegister(MCRegister &Reg, SMLoc &StartLoc, SMLoc &EndLoc) override;
   ParseStatus tryParseRegister(MCRegister &Reg, SMLoc &StartLoc,
                                SMLoc &EndLoc) override;
-  bool parseRegister(MCRegister &Reg, SMLoc &StartLoc, SMLoc &EndLoc) override;
 
-  // Parser helpers.
-  MCRegister matchRegisterName(const AsmToken &Tok, unsigned &RegKind);
-  ParseStatus tryParseImm(int64_t &Imm, SMLoc &StartLoc, SMLoc &EndLoc);
-  ParseStatus tryParseRegister(MCRegister &Reg, unsigned &RegKind,
-                               SMLoc &StartLoc, SMLoc &EndLoc);
-  ParseStatus tryParseRegRelative(MCRegister &BaseReg, MCRegister &OffReg,
-                                  const MCExpr *&Offset, SMLoc &StartLoc,
-                                  SMLoc &EndLoc);
-  ParseStatus tryParseRegIndirect(MCRegister &Reg, bool &IsInc, bool &IsDec,
-                                  SMLoc &StartLoc, SMLoc &EndLoc);
+  /// Parse the mnemonic and the operands of an instruction.
+  bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
+                        SMLoc NameLoc, OperandVector &Operands) override;
 
-  // Parser entry points
-  ParseStatus parseOperand(OperandVector &Operands);
-  ParseStatus parseRegister(OperandVector &Operands);
-  ParseStatus parseRegisterIndirect(OperandVector &Operands);
-  ParseStatus parsePCRel(OperandVector &Operands);
-  ParseStatus parseImm(OperandVector &Operands);
-  ParseStatus parseDisp(OperandVector &Operands);
+  /// No target directives: the generic parser has the GNU directives.
+  ParseStatus parseDirective(AsmToken DirectiveID) override {
+    return ParseStatus::NoMatch;
+  }
+
+  /// Parse one operand and push its parts.
+  bool parseOperand(OperandVector &Operands);
+  /// Parse the operand that starts with "@".
+  bool parseMemOperand(OperandVector &Operands);
+  /// If the current token is a register name, return the register and lex
+  /// it. Return no register if it is not.
+  MCRegister tryMatchRegister();
 
 public:
-  SuperHAsmParser(const MCSubtargetInfo &sti, MCAsmParser &parser,
-                  const MCInstrInfo &MII)
-      : MCTargetAsmParser(sti, MII), Parser(parser),
-        MRI(*Parser.getContext().getRegisterInfo()) {
+  enum SuperHMatchResultTy {
+    Match_Dummy = FIRST_TARGET_MATCH_RESULT_TY,
+#define GET_OPERAND_DIAGNOSTIC_TYPES
+#include "SuperHGenAsmMatcher.inc"
+  };
 
-    setAvailableFeatures(ComputeAvailableFeatures(getSTI().getFeatureBits()));
+  /// Make the parser.
+  SuperHAsmParser(const MCSubtargetInfo &STI, MCAsmParser &Parser,
+                  const MCInstrInfo &MII)
+      : MCTargetAsmParser(STI, MII) {
+    setAvailableFeatures(ComputeAvailableFeatures(STI.getFeatureBits()));
+    // In GNU as for SuperH, ".word" is 16 bits.
+    Parser.addAliasForDirective(".word", ".2byte");
+    Parser.addAliasForDirective(".uaword", ".2byte");
+    Parser.addAliasForDirective(".ualong", ".4byte");
   }
 };
 
-} // end anonymous namespace
-
-namespace {
-
+/// One parsed operand: a token, a register or an expression.
 class SuperHOperand : public MCParsedAsmOperand {
-public:
-  enum RegisterKind {
-    rk_None,
-    rk_GPR,
-    rk_FR32,
-    rk_FR64,
-    rk_VEC128,
-    rk_XMTRX,
-    rk_SYS,
-    rk_CTRL,
-  };
-
-private:
-  // These are set up as bitflags to allow general comparisons
-  // to happen with some simple bit masking.
-  enum KindTy {
-    k_Token = 0x001,
-    k_Register = 0x002,
-    k_Immediate = 0x004,
-    k_Displacement = 0x008,
-    k_IndirectReg = 0x010,
-    k_IndirectRegInc = 0x020,
-    k_IndirectRegDec = 0x040,
-    k_IndirectIndex = 0x080,
-    k_Expression = 0x100
-  };
-
-  unsigned Kind;
+  enum KindTy { Token, Register, Expression } Kind;
   SMLoc StartLoc, EndLoc;
-
-  struct Token {
-    const char *Data;
-    unsigned Length;
-  };
-
-  struct RegOp {
-    MCRegister Reg;
-    RegisterKind Kind;
-  };
-
-  struct ImmOp {
-    const MCExpr *Val;
-  };
-
-  struct ExprOp {
-    const MCExpr *Val;
-  };
-
-  struct MemOp {
-    MCRegister Base;
-    MCRegister OffsetReg;
-    const MCExpr *Offset;
-  };
-
-  union {
-    struct Token Tok;
-    struct RegOp Reg;
-    struct ImmOp Imm;
-    struct MemOp Mem;
-    struct ExprOp Expr;
-    unsigned ASI;
-    unsigned Prefetch;
-  };
+  std::string Tok;
+  MCRegister Reg;
+  const MCExpr *Expr = nullptr;
 
 public:
-  SuperHOperand(KindTy K) : Kind(K) {}
-  SuperHOperand(unsigned K) : Kind(K) {}
+  SuperHOperand(KindTy K, SMLoc S, SMLoc E) : Kind(K), StartLoc(S), EndLoc(E) {}
 
-  bool isToken() const override { return Kind == k_Token; }
-  bool isImm() const override { return Kind == k_Immediate; }
-  bool isReg() const override { return Kind == k_Register; }
-  bool isDisp() const { return Kind == k_Displacement; }
-  bool isMem() const override {
-    return (Kind & (k_IndirectReg | k_IndirectRegInc | k_IndirectRegDec |
-                    k_IndirectIndex)) != 0;
+  /// Make a token operand.
+  static std::unique_ptr<SuperHOperand> createToken(StringRef Str, SMLoc S) {
+    auto Op = std::make_unique<SuperHOperand>(Token, S, S);
+    Op->Tok = Str.str();
+    return Op;
   }
-  bool isIReg() const { return Kind == k_IndirectReg; }
-  bool isIRegInc() const { return Kind == k_IndirectRegInc; }
-  bool isIRegDec() const { return Kind == k_IndirectRegDec; }
-  bool isAnyReg() const {
-    return isReg() || isIReg() || isIRegInc() || isIRegDec();
-  }
-  bool isPCRel() const { return Kind == k_Displacement && Mem.Base == SH::PC; }
 
+  /// Make a register operand.
+  static std::unique_ptr<SuperHOperand> createReg(MCRegister Reg, SMLoc S,
+                                                  SMLoc E) {
+    auto Op = std::make_unique<SuperHOperand>(Register, S, E);
+    Op->Reg = Reg;
+    return Op;
+  }
+
+  /// Make an expression operand.
+  static std::unique_ptr<SuperHOperand> createExpr(const MCExpr *Expr, SMLoc S,
+                                                   SMLoc E) {
+    auto Op = std::make_unique<SuperHOperand>(Expression, S, E);
+    Op->Expr = Expr;
+    return Op;
+  }
+
+  bool isToken() const override { return Kind == Token; }
+  bool isReg() const override { return Kind == Register; }
+  bool isImm() const override { return Kind == Expression; }
+  bool isMem() const override { return false; }
+
+  StringRef getToken() const {
+    assert(isToken() && "not a token");
+    return Tok;
+  }
+  MCRegister getReg() const override {
+    assert(isReg() && "not a register");
+    return Reg;
+  }
   SMLoc getStartLoc() const override { return StartLoc; }
   SMLoc getEndLoc() const override { return EndLoc; }
 
+  /// Return the value of a constant expression.
+  std::optional<int64_t> getConstant() const {
+    if (Kind != Expression)
+      return std::nullopt;
+    if (const auto *CE = dyn_cast<MCConstantExpr>(Expr))
+      return CE->getValue();
+    return std::nullopt;
+  }
+
+  /// A constant from -128 to 255. GNU as takes 128 to 255 as the signed
+  /// value with the same low 8 bits.
+  bool isSImm8() const {
+    std::optional<int64_t> V = getConstant();
+    return V && *V >= -128 && *V <= 255;
+  }
+
+  /// A constant from -128 to 255. GNU as takes a negative value as its low
+  /// 8 bits.
+  bool isUImm8() const {
+    std::optional<int64_t> V = getConstant();
+    return V && *V >= -128 && *V <= 255;
+  }
+
+  /// A displacement: a multiple of \p Scale from 0 to (2**Bits - 1) * Scale.
+  template <unsigned Bits, unsigned Scale> bool isDisp() const {
+    std::optional<int64_t> V = getConstant();
+    return V && *V >= 0 && *V <= int64_t(((1u << Bits) - 1) * Scale) &&
+           (*V % Scale) == 0;
+  }
+
+  /// A label or another expression for a PC-relative operand.
+  bool isPCRel() const { return Kind == Expression; }
+
+  /// Add a register.
   void addRegOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
+    assert(N == 1 && "one operand");
     Inst.addOperand(MCOperand::createReg(getReg()));
   }
 
-  void addMemOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    Inst.addOperand(MCOperand::createReg(getReg()));
-  }
-
-  void addImmOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    const MCExpr *Expr = getImm();
-    this->addExpr(Inst, Expr);
-  }
-
-  void addDispOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    const MCExpr *Expr = getDisp();
-    this->addExpr(Inst, Expr);
-  }
-
-  void addPCRelOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    const MCExpr *Expr = getDisp();
-    this->addExpr(Inst, Expr);
-  }
-
-  void addIRegOperands(MCInst &Inst, unsigned N) const {
-    assert(N == 1 && "Invalid number of operands!");
-    Inst.addOperand(MCOperand::createReg(getReg()));
-  }
-
-  void addExpr(MCInst &Inst, const MCExpr *Expr) const {
-    // Add as immediate when possible.  Null MCExpr = 0.
-    if (!Expr)
-      Inst.addOperand(MCOperand::createImm(0));
-    else if (const MCConstantExpr *CE = dyn_cast<MCConstantExpr>(Expr))
-      Inst.addOperand(MCOperand::createImm(CE->getValue()));
+  /// Add an immediate for a constant, or else an expression.
+  void addExprOperands(MCInst &Inst, unsigned N) const {
+    assert(N == 1 && "one operand");
+    if (std::optional<int64_t> V = getConstant())
+      Inst.addOperand(MCOperand::createImm(*V));
     else
       Inst.addOperand(MCOperand::createExpr(Expr));
   }
 
-  StringRef getToken() const {
-    assert(Kind == k_Token && "Invalid access!");
-    return StringRef(Tok.Data, Tok.Length);
-  }
-
-  MCRegister getReg() const override {
-    assert(this->isAnyReg() && "Invalid access!");
-    return this->isReg() ? Reg.Reg : Mem.Base;
-  }
-
-  const MCExpr *getImm() const {
-    assert((Kind & k_Immediate) && "Invalid access!");
-    return Imm.Val;
-  }
-
-  const MCExpr *getDisp() const {
-    assert((Kind & k_Displacement) && "Invalid access!");
-    return Mem.Offset;
-  }
-
-  const MCExpr *getOffset() const {
-    assert((Kind == k_IndirectIndex) && "Invalid access!");
-    return Mem.Offset;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateToken(StringRef Str, SMLoc S) {
-    auto Op = std::make_unique<SuperHOperand>(k_Token);
-    Op->Tok.Data = Str.data();
-    Op->Tok.Length = Str.size();
-    Op->StartLoc = S;
-    Op->EndLoc = S;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateReg(MCRegister Reg, unsigned Kind,
-                                                  SMLoc S, SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_Register);
-    Op->Reg.Reg = Reg;
-    Op->Reg.Kind = (SuperHOperand::RegisterKind)Kind;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateImm(const MCExpr *Val, SMLoc S,
-                                                  SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_Immediate);
-    Op->Imm.Val = Val;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand>
-  CreateDisp(MCRegister Reg, const MCExpr *Val, SMLoc S, SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_Displacement);
-    Op->Mem.Base = Reg;
-    Op->Mem.Offset = Val;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateSymRef(const MCExpr *Val, SMLoc S,
-                                                     SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_Displacement);
-    Op->Mem.Base = SH::PC;
-    Op->Mem.Offset = Val;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateIReg(MCRegister Reg, SMLoc S,
-                                                   SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_IndirectReg);
-    Op->Mem.Base = Reg;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateIRegInc(MCRegister Reg, SMLoc S,
-                                                      SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_IndirectRegInc);
-    Op->Mem.Base = Reg;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateIRegDec(MCRegister Reg, SMLoc S,
-                                                      SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_IndirectRegDec);
-    Op->Mem.Base = Reg;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateIIndex(MCRegister Base,
-                                                     MCRegister OffsetReg,
-                                                     const MCExpr *Offset,
-                                                     SMLoc S, SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_IndirectIndex);
-    Op->Mem.Base = Base;
-    Op->Mem.OffsetReg = OffsetReg;
-    Op->Mem.Offset = Offset;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateExpr(const MCExpr *Expr, SMLoc S,
-                                                   SMLoc E) {
-    auto Op = std::make_unique<SuperHOperand>(k_Expression);
-    Op->Expr.Val = Expr;
-    Op->StartLoc = S;
-    Op->EndLoc = E;
-    return Op;
-  }
-
-  static std::unique_ptr<SuperHOperand> CreateFromExpr(const MCExpr *Expr,
-                                                       SMLoc S, SMLoc E) {
-    if (const MCConstantExpr *CE = dyn_cast<MCConstantExpr>(Expr))
-      return CreateDisp(SH::PC, CE, S, E);
-
-    if (const MCSymbolRefExpr *SRE = dyn_cast<MCSymbolRefExpr>(Expr)) {
-      return CreateSymRef(SRE, S, E);
+  void print(raw_ostream &OS, const MCAsmInfo &MAI) const override {
+    switch (Kind) {
+    case Token:
+      OS << "Token: " << Tok;
+      break;
+    case Register:
+      OS << "Register: " << Reg.id();
+      break;
+    case Expression:
+      OS << "Expression: ";
+      MAI.printExpr(OS, *Expr);
+      break;
     }
-
-    return CreateExpr(Expr, S, E);
-  }
-
-  void print(raw_ostream &OS, const MCAsmInfo &I) const override {
-
-    // Tokens don't have Start+End locations.
-    if (Kind == k_Token) {
-      OS << StringRef(Tok.Data, Tok.Length);
-      return;
-    }
-
-    // Indirect register has @ prefix.
-    if (isIReg())
-      OS << "@";
-
-    // Pre-decrement.
-    if (isIRegDec())
-      OS << "-";
-
-    // Register or other symbol.
-    OS << StrFromLoc(this->getStartLoc(), this->getEndLoc());
-
-    // Indirect Post-Increment.
-    if (isIRegInc())
-      OS << "+";
   }
 };
 
 } // end anonymous namespace
 
-#define GET_MATCHER_IMPLEMENTATION
 #define GET_REGISTER_MATCHER
+#define GET_SUBTARGET_FEATURE_NAME
+#define GET_MATCHER_IMPLEMENTATION
 #define GET_MNEMONIC_SPELL_CHECKER
-#define GET_MNEMONIC_CHECKER
 #include "SuperHGenAsmMatcher.inc"
 
-MCRegister SuperHAsmParser::matchRegisterName(const AsmToken &Tok,
-                                              unsigned &RegKind) {
-  RegKind = SuperHOperand::rk_None;
-  if (Tok.isNot(AsmToken::Identifier))
-    return SH::NoRegister;
-
-  std::string Name = Tok.getString().lower();
-  MCRegister Reg = MatchRegisterName(Name);
-  if (MRI.getRegClass(SH::GPRRegClassID).contains(Reg)) {
-
-    // General purpose register class.
-    RegKind = SuperHOperand::rk_GPR;
-  } else if (Reg == SH::XMTRX) {
-
-    // XMTRX register.
-    RegKind = SuperHOperand::rk_XMTRX;
-  } else if (MRI.getRegClass(SH::SYSRegClassID).contains(Reg)) {
-
-    // System register class.
-    RegKind = SuperHOperand::rk_SYS;
-  } else if (MRI.getRegClass(SH::CTRLRegClassID).contains(Reg)) {
-
-    // Control register class.
-    RegKind = SuperHOperand::rk_CTRL;
-  } else if (MRI.getRegClass(SH::FR32RegClassID).contains(Reg)) {
-
-    // 32-bit float registers.
-    RegKind = SuperHOperand::rk_FR32;
-  } else if (MRI.getRegClass(SH::FR64RegClassID).contains(Reg)) {
-
-    // 64-bit float registers.
-    RegKind = SuperHOperand::rk_FR64;
-  } else if (MRI.getRegClass(SH::VEC128RegClassID).contains(Reg)) {
-
-    // 128-bit vector registers.
-    RegKind = SuperHOperand::rk_VEC128;
+/// Return true if \p Reg can be an operand. T, M, Q, S, PC and the single
+/// XF registers have names but are not operands, so that labels with those
+/// names stay labels.
+static bool isOperandRegister(MCRegister Reg) {
+  if (!Reg)
+    return false;
+  switch (Reg.id()) {
+  case SH::T:
+  case SH::MQ:
+  case SH::SBIT:
+  case SH::PC:
+    return false;
+  default:
+    break;
   }
+  return true;
+}
 
+MCRegister SuperHAsmParser::tryMatchRegister() {
+  const AsmToken &Tok = getParser().getTok();
+  if (Tok.isNot(AsmToken::Identifier))
+    return MCRegister();
+  MCRegister Reg = MatchRegisterName(Tok.getString().lower());
+  if (!isOperandRegister(Reg))
+    return MCRegister();
+  // The single XF registers are not operands.
+  for (unsigned I = 0; I != 16; ++I)
+    if (Tok.getString().equals_insensitive("xf" + utostr(I)))
+      return MCRegister();
+  getParser().Lex();
   return Reg;
 }
 
@@ -465,381 +259,186 @@ bool SuperHAsmParser::parseRegister(MCRegister &Reg, SMLoc &StartLoc,
   return false;
 }
 
-ParseStatus SuperHAsmParser::tryParseRegister(MCRegister &Reg, SMLoc &StartLoc,
-                                              SMLoc &EndLoc) {
-  unsigned RegKind;
-  const AsmToken Tok = Parser.getTok();
-  StartLoc = Tok.getLoc();
-  EndLoc = Tok.getEndLoc();
-
-  // Match.
-  Reg = matchRegisterName(Tok, RegKind);
-  if (Reg == SH::NoRegister)
-    return ParseStatus::NoMatch;
-
-  // Consume the register.
-  Parser.Lex();
-  return ParseStatus::Success;
-}
-
-
-
-
-//===----------------------------------------------------------------------===//
-//                            Parser Helpers
-//===----------------------------------------------------------------------===//
-
-// Try parsing a register by its name.
 ParseStatus SuperHAsmParser::tryParseRegister(MCRegister &Reg,
-                                              unsigned &RegKind,
-                                              SMLoc &StartLoc, SMLoc &EndLoc) {
-  const AsmToken Tok = Parser.getTok();
-  StartLoc = Tok.getLoc();
-  EndLoc = Tok.getEndLoc();
-
-  // Match.
-  Reg = matchRegisterName(Tok, RegKind);
-  if (Reg == SH::NoRegister)
-    return ParseStatus::NoMatch;
-
-  // Consume the register.
-  Parser.Lex();
-  return ParseStatus::Success;
+                                              SMLoc &StartLoc,
+                                              SMLoc &EndLoc) {
+  StartLoc = getParser().getTok().getLoc();
+  EndLoc = getParser().getTok().getEndLoc();
+  Reg = tryMatchRegister();
+  return Reg ? ParseStatus::Success : ParseStatus::NoMatch;
 }
 
-// Parses register relative addressing modes.
-ParseStatus SuperHAsmParser::tryParseRegRelative(MCRegister &BaseReg,
-                                                 MCRegister &OffReg,
-                                                 const MCExpr *&Offset,
-                                                 SMLoc &StartLoc,
-                                                 SMLoc &EndLoc) {
-  const AsmToken Tok = getTok();
-  unsigned RegKind;
+bool SuperHAsmParser::parseMemOperand(OperandVector &Operands) {
+  MCAsmParser &P = getParser();
+  SMLoc AtLoc = P.getTok().getLoc();
+  P.Lex(); // "@"
 
-  // NOTE:  SuperH Assemblers support subtituting the normal PC-relative form
-  //        with a symbol reference.
-  //
-  //        The following instruction sequences are equivalent:
-  //          mova .ABC, r0
-  //          mova @(.ABC,pc), r0
-  //          mova @(8,pc), r0      (Where 8 is an offset from PC that refers
-  //                                 to the same address as the identifier
-  //                                 would)
-  if (getTok().is(AsmToken::Identifier)) {
+  // @-rn
+  if (P.getTok().is(AsmToken::Minus)) {
+    SMLoc MinusLoc = P.getTok().getLoc();
+    P.Lex();
+    SMLoc S = P.getTok().getLoc();
+    MCRegister Reg = tryMatchRegister();
+    if (!Reg)
+      return Error(S, "expected a register after '@-'");
+    Operands.push_back(SuperHOperand::createToken("@", AtLoc));
+    Operands.push_back(SuperHOperand::createToken("-", MinusLoc));
+    Operands.push_back(SuperHOperand::createReg(Reg, S, S));
+    return false;
+  }
 
-    // Registers are *not* identifiers.
-    if (matchRegisterName(getTok(), RegKind) != SH::NoRegister) {
-      return ParseStatus::NoMatch;
+  // @rn and @rn+
+  if (P.getTok().isNot(AsmToken::LParen)) {
+    SMLoc S = P.getTok().getLoc();
+    MCRegister Reg = tryMatchRegister();
+    if (!Reg)
+      return Error(S, "expected a register or '(' after '@'");
+    Operands.push_back(SuperHOperand::createToken("@", AtLoc));
+    Operands.push_back(SuperHOperand::createReg(Reg, S, S));
+    if (P.getTok().is(AsmToken::Plus)) {
+      Operands.push_back(
+          SuperHOperand::createToken("+", P.getTok().getLoc()));
+      P.Lex();
     }
-
-    auto *Sym = getContext().getOrCreateSymbol(getTok().getIdentifier());
-    Offset = MCSymbolRefExpr::create(Sym, getContext());
-    BaseReg = SH::PC;
-    Parser.Lex();
-    return ParseStatus::Success;
+    return false;
   }
 
-  // Parse "@(" sequence
-  if (getTok().isNot(AsmToken::At) ||
-      getLexer().peekTok().isNot(AsmToken::LParen)) {
-    return ParseStatus::NoMatch;
-  }
-  Parser.Lex();
-  Parser.Lex();
+  // @(x,y): x is r0 or a displacement; y is a register, gbr or pc.
+  SMLoc LParenLoc = P.getTok().getLoc();
+  P.Lex(); // "("
+  SMLoc FirstLoc = P.getTok().getLoc();
+  MCRegister First = tryMatchRegister();
+  const MCExpr *Disp = nullptr;
+  SMLoc FirstEnd;
+  if (!First && P.parseExpression(Disp, FirstEnd))
+    return true;
+  if (P.parseToken(AsmToken::Comma, "expected ','"))
+    return true;
 
-  // Parse identifier
-  if (getTok().is(AsmToken::Identifier)) {
-
-    // Try parsing base-register as well as identifiers.
-    if (tryParseRegister(OffReg, RegKind, StartLoc, EndLoc).isNoMatch()) {
-
-      auto *Sym = getContext().getOrCreateSymbol(getTok().getIdentifier());
-      Offset = MCSymbolRefExpr::create(Sym, getContext());
-      Parser.Lex();
-    }
-  } else if (getTok().is(AsmToken::Integer)) {
-
-    // Try parsing numeric displacements.
-    int64_t Disp;
-    ParseStatus Result = tryParseImm(Disp, StartLoc, EndLoc);
-    if (!Result.isSuccess())
-      return Result;
-
-    Offset = MCConstantExpr::create(Disp, getContext());
-  } else {
-
-    return Error(getTok().getLoc(),
-                 "expected identifier, register or displacement");
-  }
-
-  // Parse seperator
-  if (parseToken(AsmToken::Comma, "expected ','"))
-    return ParseStatus::Failure;
-
-  // Parse base register
-  ParseStatus Result = tryParseRegister(BaseReg, RegKind, StartLoc, EndLoc);
-  if (!Result.isSuccess())
-    return Error(StartLoc, "expected register");
-
-  // Whoops! missing ending parenthesis.
-  if (parseToken(AsmToken::RParen, "expected ')'"))
-    return ParseStatus::Failure;
-
-  return ParseStatus::Success;
-}
-
-// Parses register-indirect addressing in the following forms:
-//
-//   @Rn  - Register Indirect
-//   @-Rn - Register Indirect with Pre-decrement
-//   @Rn+ - Register Indirect with Post-increment
-ParseStatus SuperHAsmParser::tryParseRegIndirect(MCRegister &Reg, bool &IsInc,
-                                                 bool &IsDec, SMLoc &StartLoc,
-                                                 SMLoc &EndLoc) {
-  const AsmToken Tok = Parser.getTok();
-  SMLoc S = StartLoc;
-  SMLoc E = EndLoc;
-  unsigned RegKind;
-
-  if (!Parser.parseOptionalToken(AsmToken::At))
-    return ParseStatus::NoMatch;
-
-  // Parse possible pre-decement
-  if (Parser.parseOptionalToken(AsmToken::Minus))
-    IsDec = true;
-
-  // Parse Register
-  if (!tryParseRegister(Reg, RegKind, S, E).isSuccess()) {
-    return Error(E, "expected register");
-  }
-
-  // Parse possible post-increment
-  if (Parser.parseOptionalToken(AsmToken::Plus))
-    IsInc = true;
-
-  // You can't do both increment and decrement.
-  // this is just a straight up syntax error.
-  if (IsInc && IsDec) {
-    return Error(E, "either pre-decrement or post-increment expected");
-  }
-
-  EndLoc = Parser.getTok().getLoc();
-  return ParseStatus::Success;
-}
-
-ParseStatus SuperHAsmParser::tryParseImm(int64_t &Imm, SMLoc &StartLoc,
-                                         SMLoc &EndLoc) {
-  const AsmToken Tok = Parser.getTok();
-
-  // Eat % and $ which are used in SuperH asm.
-  if (getTok().is(AsmToken::Percent) || getTok().is(AsmToken::Dollar))
-    Parser.Lex();
-
-  if (Parser.parseAbsoluteExpression(Imm)) {
-    getLexer().UnLex(Tok);
-    return ParseStatus::NoMatch;
-  }
-
-  EndLoc = Parser.getTok().getLoc();
-  return ParseStatus::Success;
-}
-
-
-
-//===----------------------------------------------------------------------===//
-//                            Parser Entrypoints
-//===----------------------------------------------------------------------===//
-
-ParseStatus SuperHAsmParser::parseImm(OperandVector &Operands) {
-  LLVM_DEBUG(dbgs() << __FUNCTION__ << "\n");
-  const AsmToken Tok = Parser.getTok();
-  SMLoc StartLoc = getLexer().getLoc();
-  SMLoc EndLoc = getLexer().getLoc();
-
-  // Immediates start with a '#'
-  if (!Parser.parseOptionalToken(AsmToken::Hash))
-    return ParseStatus::NoMatch;
-
-  int64_t Imm;
-  if (tryParseImm(Imm, StartLoc, EndLoc).isSuccess()) {
-    Operands.push_back(SuperHOperand::CreateImm(
-        MCConstantExpr::create(Imm, getContext()), StartLoc, EndLoc));
-    return ParseStatus::Success;
-  }
-
-  getLexer().UnLex(Tok);
-  return ParseStatus::NoMatch;
-}
-
-ParseStatus SuperHAsmParser::parseDisp(OperandVector &Operands) {
-  LLVM_DEBUG(dbgs() << __FUNCTION__ << "\n");
-  return ParseStatus::NoMatch;
-}
-
-ParseStatus SuperHAsmParser::parsePCRel(OperandVector &Operands) {
-  LLVM_DEBUG(dbgs() << __FUNCTION__ << "\n");
-  const AsmToken Tok = Parser.getTok();
-  SMLoc StartLoc = getLexer().getLoc();
-  SMLoc EndLoc = getLexer().getLoc();
-
-  // Parse register relative.
-  MCRegister BaseReg;
-  MCRegister OffReg;
-  const MCExpr *Offset;
-  ParseStatus Result =
-      tryParseRegRelative(BaseReg, OffReg, Offset, StartLoc, EndLoc);
-  if (!Result.isSuccess())
-    return Result;
-
-  // Base register must be PC for this type.
-  if (BaseReg != SH::PC) {
-    return Error(getTok().getLoc(), "expected PC-relative displacement");
-  }
-
-  EndLoc = getLexer().getLoc();
-  Operands.push_back(SuperHOperand::CreateSymRef(Offset, StartLoc, EndLoc));
-  return ParseStatus::Success;
-}
-
-ParseStatus SuperHAsmParser::parseRegister(OperandVector &Operands) {
-  LLVM_DEBUG(dbgs() << __FUNCTION__ << "\n");
-  const AsmToken Tok = Parser.getTok();
-  SMLoc StartLoc = Tok.getLoc();
-  SMLoc EndLoc = Tok.getEndLoc();
-
-  MCRegister Reg;
-  unsigned RegKind;
-  if (tryParseRegister(Reg, RegKind, StartLoc, EndLoc).isSuccess()) {
-    Operands.push_back(
-        SuperHOperand::CreateReg(Reg, RegKind, StartLoc, EndLoc));
-    return ParseStatus::Success;
-  }
-  return ParseStatus::NoMatch;
-}
-
-ParseStatus SuperHAsmParser::parseRegisterIndirect(OperandVector &Operands) {
-  LLVM_DEBUG(dbgs() << __FUNCTION__ << "\n");
-  const AsmToken Tok = Parser.getTok();
-  SMLoc StartLoc = getLexer().getLoc();
-  SMLoc EndLoc = getLexer().getLoc();
-
-  bool IsInc, IsDec;
-  MCRegister Reg;
-
-  ParseStatus Result = tryParseRegIndirect(Reg, IsInc, IsDec, StartLoc, EndLoc);
-  if (!Result.isSuccess())
-    return Result;
-
-  // Indirect
-  if (!IsInc && !IsDec) {
-
-    EndLoc = getLexer().getLoc();
-    Operands.push_back(SuperHOperand::CreateIReg(Reg, StartLoc, EndLoc));
-    return ParseStatus::Success;
-  }
-
-  // Indirect Pre-Decrement
-  if (!IsInc && IsDec) {
-
-    EndLoc = getLexer().getLoc();
-    Operands.push_back(SuperHOperand::CreateIRegDec(Reg, StartLoc, EndLoc));
-    return ParseStatus::Success;
-  }
-
-  // Indirect Post-Increment
-  if (IsInc && !IsDec) {
-
-    EndLoc = getLexer().getLoc();
-    Operands.push_back(SuperHOperand::CreateIRegInc(Reg, StartLoc, EndLoc));
-    return ParseStatus::Success;
-  }
-
-  return ParseStatus::NoMatch;
-}
-
-ParseStatus SuperHAsmParser::parseDirective(AsmToken DirectiveID) {
-  StringRef IDVal = DirectiveID.getIdentifier();
-
-  if (IDVal.starts_with(".gnu_attribute")) {
-    if (parseGNUAttribute(DirectiveID.getLoc()))
-      return ParseStatus::Success;
-  }
-  if (IDVal.equals_insensitive(".little")) {
-    return ParseStatus::Success;
-  }
-  if (IDVal.equals_insensitive(".big")) {
-    return ParseStatus::Success;
-  }
-  return ParseStatus::NoMatch;
-}
-
-ParseStatus SuperHAsmParser::parseOperand(OperandVector &Operands) {
-  switch (getLexer().getKind()) {
-  default:
-    return ParseStatus::NoMatch;
-
-  case AsmToken::Identifier:
-    return parseRegister(Operands);
-  }
-}
-
-bool SuperHAsmParser::parseInstruction(ParseInstructionInfo &Info,
-                                       StringRef Mnemonic, SMLoc NameLoc,
-                                       OperandVector &Operands) {
-
-  // Match mnemonic.
-  bool MS = SuperHCheckMnemonic(Mnemonic, this->getAvailableFeatures(), 0);
-  if (!MS) {
-    return Error(NameLoc, "invalid instruction mnemonic" +
-                              SuperHMnemonicSpellCheck(
-                                  Mnemonic, getAvailableFeatures(), 0));
-  }
-
-  // Chomp name and add it to the operands.
-  Operands.push_back(SuperHOperand::CreateToken(Mnemonic, NameLoc));
-  int OperandNum = -1;
-  while (getLexer().isNot(AsmToken::EndOfStatement)) {
-    OperandNum++;
-    if (OperandNum > 0) {
-      if (getLexer().is(AsmToken::Comma)) {
-        Parser.Lex();
-      }
-    }
-
-    ParseStatus Result = MatchOperandParserImpl(Operands, Mnemonic);
-    if (Result.isSuccess()) {
-      continue;
-    }
-
-    // NOTE:  All the Failure states are Errors in of themselves,
-    //        as such we don't return an error in this branch.
-    if (Result.isFailure()) {
-      Parser.eatToEndOfStatement();
+  SMLoc SecondLoc = P.getTok().getLoc();
+  if (P.getTok().is(AsmToken::Identifier) &&
+      P.getTok().getString().equals_insensitive("pc")) {
+    // @(disp,pc) is the address of the instruction plus disp.
+    P.Lex();
+    if (P.parseToken(AsmToken::RParen, "expected ')'"))
       return true;
-    }
-
-    // Initial operand
-    if (!parseOperand(Operands).isSuccess()) {
-      SMLoc Loc = getLexer().getLoc();
-      Parser.eatToEndOfStatement();
-      return Error(Loc, "unexpected token");
-    }
+    if (!Disp)
+      return Error(FirstLoc, "expected a displacement before ',pc'");
+    MCContext &Ctx = getContext();
+    MCSymbol *Dot = Ctx.createTempSymbol();
+    getStreamer().emitLabel(Dot);
+    const MCExpr *Target = MCBinaryExpr::createAdd(
+        MCSymbolRefExpr::create(Dot, Ctx), Disp, Ctx);
+    Operands.push_back(SuperHOperand::createExpr(Target, AtLoc, SecondLoc));
+    return false;
   }
 
-  // Consume EndOfStatement
-  Parser.Lex();
+  MCRegister Second = tryMatchRegister();
+  if (!Second)
+    return Error(SecondLoc, "expected a register, 'gbr' or 'pc'");
+  SMLoc RParenLoc = P.getTok().getLoc();
+  if (P.parseToken(AsmToken::RParen, "expected ')'"))
+    return true;
+
+  Operands.push_back(SuperHOperand::createToken("@", AtLoc));
+  Operands.push_back(SuperHOperand::createToken("(", LParenLoc));
+  if (First)
+    Operands.push_back(SuperHOperand::createReg(First, FirstLoc, FirstLoc));
+  else
+    Operands.push_back(SuperHOperand::createExpr(Disp, FirstLoc, FirstEnd));
+  Operands.push_back(SuperHOperand::createReg(Second, SecondLoc, SecondLoc));
+  Operands.push_back(SuperHOperand::createToken(")", RParenLoc));
   return false;
 }
 
-bool SuperHAsmParser::parseGNUAttribute(SMLoc L) {
-  int64_t Tag;
-  int64_t IntegerValue;
-  if (!getParser().parseGNUAttribute(L, Tag, IntegerValue))
+bool SuperHAsmParser::parseOperand(OperandVector &Operands) {
+  MCAsmParser &P = getParser();
+  SMLoc S = P.getTok().getLoc();
+
+  if (P.getTok().is(AsmToken::At))
+    return parseMemOperand(Operands);
+
+  // #imm
+  if (P.getTok().is(AsmToken::Hash)) {
+    Operands.push_back(SuperHOperand::createToken("#", S));
+    P.Lex();
+    SMLoc ES = P.getTok().getLoc(), E;
+    const MCExpr *Expr;
+    if (P.parseExpression(Expr, E))
+      return true;
+    Operands.push_back(SuperHOperand::createExpr(Expr, ES, E));
     return false;
+  }
 
-  getParser().getStreamer().emitGNUAttribute(Tag, IntegerValue);
+  if (MCRegister Reg = tryMatchRegister()) {
+    Operands.push_back(SuperHOperand::createReg(Reg, S, S));
+    return false;
+  }
 
-  return true;
+  // A label or another expression.
+  SMLoc E;
+  const MCExpr *Expr;
+  if (P.parseExpression(Expr, E))
+    return true;
+  Operands.push_back(SuperHOperand::createExpr(Expr, S, E));
+  return false;
+}
+
+bool SuperHAsmParser::parseInstruction(ParseInstructionInfo &Info,
+                                       StringRef Name, SMLoc NameLoc,
+                                       OperandVector &Operands) {
+  MCAsmParser &P = getParser();
+  // "cmp/eq", "bt/s": the lexer stops the name at "/".
+  std::string Mnemonic = Name.lower();
+  while (P.getTok().is(AsmToken::Slash)) {
+    P.Lex();
+    if (P.getTok().isNot(AsmToken::Identifier))
+      return Error(P.getTok().getLoc(), "expected a mnemonic after '/'");
+    Mnemonic += "/" + P.getTok().getString().lower();
+    P.Lex();
+  }
+  Operands.push_back(SuperHOperand::createToken(Mnemonic, NameLoc));
+
+  if (P.getTok().is(AsmToken::EndOfStatement)) {
+    P.Lex();
+    return false;
+  }
+
+  if (parseOperand(Operands))
+    return true;
+  while (P.getTok().is(AsmToken::Comma)) {
+    P.Lex();
+    if (parseOperand(Operands))
+      return true;
+  }
+  if (P.getTok().isNot(AsmToken::EndOfStatement))
+    return Error(P.getTok().getLoc(), "unexpected token in operand list");
+  P.Lex();
+  return false;
+}
+
+/// Return the message for an operand that the matcher refused.
+static const char *getOperandDiagnostic(unsigned MatchResult) {
+  switch (MatchResult) {
+  case SuperHAsmParser::Match_InvalidSImm8:
+    return "the immediate must be from -128 to 255";
+  case SuperHAsmParser::Match_InvalidUImm8:
+    return "the immediate must be from -128 to 255";
+  case SuperHAsmParser::Match_InvalidDisp4x1:
+  case SuperHAsmParser::Match_InvalidDisp4x2:
+  case SuperHAsmParser::Match_InvalidDisp4x4:
+  case SuperHAsmParser::Match_InvalidDisp8x1:
+  case SuperHAsmParser::Match_InvalidDisp8x2:
+  case SuperHAsmParser::Match_InvalidDisp8x4:
+    // An operand can match more than one form, so the message does not give
+    // the range of one form.
+    return "the displacement is out of range or is not a multiple of the "
+           "access size";
+  case SuperHAsmParser::Match_InvalidPCRel:
+    return "expected a label or @(disp,pc)";
+  default:
+    return nullptr;
+  }
 }
 
 bool SuperHAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
@@ -847,40 +446,48 @@ bool SuperHAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                                               MCStreamer &Out,
                                               uint64_t &ErrorInfo,
                                               bool MatchingInlineAsm) {
-
-  LLVM_DEBUG(dbgs() << "matchAndEmitInstruction\n");
   MCInst Inst;
-  unsigned MatchResult =
-      MatchInstructionImpl(Operands, Inst, ErrorInfo, MatchingInlineAsm);
-  switch (MatchResult) {
+  FeatureBitset MissingFeatures;
+  unsigned Result = MatchInstructionImpl(Operands, Inst, ErrorInfo,
+                                         MissingFeatures, MatchingInlineAsm);
+  switch (Result) {
   case Match_Success:
     Inst.setLoc(IDLoc);
     Out.emitInstruction(Inst, getSTI());
+    Opcode = Inst.getOpcode();
     return false;
-  case Match_MissingFeature:
-    return Error(IDLoc,
-                 "instruction requires a CPU feature not currently enabled.");
-  case Match_InvalidOperand: {
-    SMLoc ErrorLoc = IDLoc;
-    if (ErrorInfo != ~0ULL) {
-      if (ErrorInfo >= Operands.size())
-        return Error(IDLoc, "too few operands for instruction");
-
-      ErrorLoc = ((SuperHOperand &)*Operands[ErrorInfo]).getStartLoc();
-      if (ErrorLoc == SMLoc())
-        ErrorLoc = IDLoc;
-    }
-
-    return Error(ErrorLoc, "invalid operand for instruction");
+  case Match_MissingFeature: {
+    std::string Msg = "instruction requires:";
+    for (unsigned I = 0, E = MissingFeatures.size(); I != E; ++I)
+      if (MissingFeatures[I])
+        Msg += std::string(" ") + getSubtargetFeatureName(I);
+    return Error(IDLoc, Msg);
   }
-  case Match_MnemonicFail:
-    return Error(IDLoc, "invalid instruction mnemonic");
+  case Match_MnemonicFail: {
+    FeatureBitset FBS = ComputeAvailableFeatures(getSTI().getFeatureBits());
+    std::string Suggestion = SuperHMnemonicSpellCheck(
+        ((SuperHOperand &)*Operands[0]).getToken(), FBS, 0);
+    return Error(IDLoc, "invalid instruction" + Suggestion);
   }
-  return false;
+  default:
+    break;
+  }
+
+  SMLoc ErrorLoc = IDLoc;
+  if (ErrorInfo != ~0ULL) {
+    if (ErrorInfo >= Operands.size())
+      return Error(IDLoc, "too few operands for instruction");
+    ErrorLoc = ((SuperHOperand &)*Operands[ErrorInfo]).getStartLoc();
+    if (ErrorLoc == SMLoc())
+      ErrorLoc = IDLoc;
+  }
+  if (const char *Msg = getOperandDiagnostic(Result))
+    return Error(ErrorLoc, Msg);
+  return Error(ErrorLoc, "invalid operand for instruction");
 }
 
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeSuperHAsmParser() {
-  RegisterMCAsmParser<SuperHAsmParser> A(getTheSuperHTarget());
-  RegisterMCAsmParser<SuperHAsmParser> B(getTheSuperHLETarget());
+  RegisterMCAsmParser<SuperHAsmParser> X(getTheSuperHTarget());
+  RegisterMCAsmParser<SuperHAsmParser> Y(getTheSuperHLETarget());
 }

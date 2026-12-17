@@ -25,9 +25,20 @@ struct SHISA {
 };
 } // namespace
 
+/// Returns true if Rest is a permitted endian suffix. An empty suffix is
+/// permitted and selects little endian, as the GNU sh*-linux triples do.
+static bool isEndianSuffix(StringRef Rest) {
+  return Rest.empty() || Rest == "l" || Rest == "el" || Rest == "b" ||
+         Rest == "eb";
+}
+
+/// Removes the ISA part ("sh", "sh1" ... "sh4a") from the front of ArchName
+/// and returns its kind. The remainder must be an endian suffix. The names
+/// "sh2e" and "sh3e" take only the suffixes "eb", "el" and the empty
+/// suffix, because "sh2eb" is "sh2" with the "eb" suffix.
 static SuperH::ISAKind consumeISAKind(StringRef &ArchName) {
-  // NOTE:  This list is ordered so that elements that would overrule
-  //        sub-architectures are last, to avoid that exact scenario.
+  // The list puts the longer names first, so that "sh4a" does not match
+  // as "sh4" with the remainder "a".
   static const SHISA ISANames[] = {
     {"sh2a", SuperH::ISAKind::SH2A},
     {"sh2e", SuperH::ISAKind::SH2E},
@@ -43,44 +54,32 @@ static SuperH::ISAKind consumeISAKind(StringRef &ArchName) {
     {"sh", SuperH::ISAKind::SH4A},
   };
 
-  // Check for sh[cpu]
-  for (auto &KV : ISANames) {
-    
-    // Enforce eb suffix for sh2e and sh3e.
-    if (KV.Name.ends_with("e")) {
-      if (!ArchName.ends_with("eeb") && !ArchName.ends_with("eel"))
-        continue;
-    }
-
-    if (ArchName.consume_front(KV.Name))
-      return KV.Kind;
+  for (const SHISA &KV : ISANames) {
+    StringRef Rest = ArchName;
+    if (!Rest.consume_front(KV.Name))
+      continue;
+    if (KV.Name.ends_with("e") && Rest != "eb" && Rest != "el" && !Rest.empty())
+      continue;
+    if (!isEndianSuffix(Rest))
+      continue;
+    ArchName = Rest;
+    return KV.Kind;
   }
   return SuperH::ISAKind::INVALID;
 }
 
 // SH1-4A
+/// Returns the ISA of a SuperH architecture name such as "sh4al".
 SuperH::ISAKind SuperH::parseArchISA(StringRef ArchName) {
-  static const StringRef EndianStrings[] = {
-    "l", "el",
-    "b", "eb"
-  };
-
-  // Check for [e]l/b
-  SuperH::ISAKind Kind = consumeISAKind(ArchName);
-  for (auto &P : EndianStrings) {
-    if (ArchName == P)
-      return Kind;
-  }
-
-  return SuperH::ISAKind::INVALID;
+  return consumeISAKind(ArchName);
 }
 
-// Little/Big endian
+/// Returns the byte order of a SuperH architecture name. A name without an
+/// endian suffix ("sh4") is little endian.
 SuperH::EndianKind SuperH::parseArchEndian(StringRef ArchName) {
+  if (consumeISAKind(ArchName) == SuperH::ISAKind::INVALID)
+    return EndianKind::INVALID;
   return StringSwitch<SuperH::EndianKind>(ArchName)
-    .EndsWith("eb", EndianKind::BIG)
-    .EndsWith("b", EndianKind::BIG)
-    .EndsWith("el", EndianKind::LITTLE)
-    .EndsWith("l", EndianKind::LITTLE)
-    .Default(EndianKind::INVALID);
+      .Cases({"eb", "b"}, EndianKind::BIG)
+      .Default(EndianKind::LITTLE);
 }

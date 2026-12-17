@@ -1,0 +1,13 @@
+# RUN: llvm-mc -triple=sh4eb-unknown-elf -mcpu=sh4a --disassemble %s \
+# RUN:   | FileCheck %s
+
+# The big-endian decoder reads the high byte first.
+
+# CHECK: mul.l r1,r2
+0x02 0x17
+# CHECK: fadd fr1,fr2
+0xf2 0x10
+# CHECK: movli.l @r3,r0
+0x03 0x63
+# CHECK: nop
+0x00 0x09

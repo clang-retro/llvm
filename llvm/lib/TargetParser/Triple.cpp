@@ -553,6 +553,8 @@ static Triple::ArchType parseSuperHArch(StringRef ArchName) {
 Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
   Triple::ArchType BPFArch(parseBPFArch(Name));
   Triple::ArchType SHArch(parseSuperHArch(Name));
+  if (SHArch != UnknownArch)
+    return SHArch;
   return StringSwitch<Triple::ArchType>(Name)
       .Case("aarch64", aarch64)
       .Case("aarch64_be", aarch64_be)
@@ -588,7 +590,6 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("riscv64be", riscv64be)
       .Case("hexagon", hexagon)
       .Case("ia64", ia64)
-      .StartsWith("sh", SHArch)
       .Case("sparc", sparc)
       .Case("sparcel", sparcel)
       .Case("sparcv9", sparcv9)
@@ -2392,7 +2393,7 @@ Triple Triple::getBigEndianArchVariant() const {
     T.setArch(Triple::sparc);
     break;
   case Triple::shel:
-    T.setArch(Triple::sheb);
+    T.setArch(Triple::sheb, getSubArch());
     break;
   case Triple::tcele:
     T.setArch(Triple::tce);
@@ -2451,7 +2452,7 @@ Triple Triple::getLittleEndianArchVariant() const {
     T.setArch(Triple::sparcel);
     break;
   case Triple::sheb:
-    T.setArch(Triple::shel);
+    T.setArch(Triple::shel, getSubArch());
     break;
   case Triple::tce:
     T.setArch(Triple::tcele);

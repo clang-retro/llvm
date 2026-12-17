@@ -539,35 +539,13 @@ static std::string computeVEDataLayout(const Triple &T) {
          "v1024:64:64-v2048:64:64-v4096:64:64-v8192:64:64-v16384:64:64";
 }
 
+/// Returns the SuperH data layout. It agrees with the GCC SH ABI: 64-bit
+/// integers and doubles are aligned to 4 bytes, the stack is aligned to 4
+/// bytes and the native integer is 32 bits.
 static std::string computeSuperHDataLayout(const Triple &T) {
-
-  // Mixed-endian
   std::string Ret = T.isLittleEndian() ? "e" : "E";
-
-  // ELF name manging
   Ret += getManglingComponent(T);
-
-  // 32-bit pointers, 32 bit aligned
-  Ret += "-p:32:32";
-
-  // Integer alignments
-  Ret += "-i8:8";
-  Ret += "-i16:16";
-  Ret += "-i32:32";
-  Ret += "-i64:64";
-
-  // Floating alignments
-  Ret += "-f32:32";
-  Ret += "-f64:64";
-
-  // 32 bit alignment of objects of aggregate type
-  Ret += "-a:0:32";
-
-  // 32 bit native integer width
-  Ret += "-n32";
-
-  // 32 bit natural stack alignment
-  Ret += "-S32";
+  Ret += "-p:32:32-i64:32-f64:32-a:0:32-n32-S32";
   return Ret;
 }
 

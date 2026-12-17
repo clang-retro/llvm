@@ -1,219 +1,210 @@
-//===-- SuperHRegisterInfo.h - SuperH Register Information ------*- C++ -*-===//
+//===-- SuperHRegisterInfo.cpp - SuperH register information --------------===//
 //
-//                     The LLVM Compiler Infrastructure
-//
-// This file is distributed under the University of Illinois Open Source
-// License. See LICENSE.TXT for details.
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
 //
-// This file contains the SuperH implementation of the TargetRegisterInfo class.
+// This file gives the SuperH register information and the frame index
+// elimination.
 //
 //===----------------------------------------------------------------------===//
 
 #include "SuperHRegisterInfo.h"
-#include "MCTargetDesc/SuperHMCTargetDesc.h"
-#include "SuperH.h"
 #include "SuperHFrameLowering.h"
-#include "SuperHMachineFunctionInfo.h"
+#include "SuperHInstrInfo.h"
 #include "SuperHSubtarget.h"
-#include "SuperHTargetMachine.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachineRegisterInfo.h"
-#include "llvm/CodeGen/Register.h"
-#include "llvm/CodeGen/RegisterScavenging.h"
-#include "llvm/CodeGen/TargetRegisterInfo.h"
-#include "llvm/Support/Debug.h"
-#include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/MathExtras.h"
-#include <cstdint>
+#include "llvm/IR/Function.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "sh-reginfo"
 
 #define GET_REGINFO_TARGET_DESC
 #include "SuperHGenRegisterInfo.inc"
 
+/// Make the register information. PR holds the return address.
+SuperHRegisterInfo::SuperHRegisterInfo() : SuperHGenRegisterInfo(SH::PR) {}
 
-
-SuperHRegisterInfo::SuperHRegisterInfo(const SuperHSubtarget &ST)
-    : SuperHGenRegisterInfo(SH::R0, /*DwarfFlavour*/ 0, /*EHFlavor*/ 0,
-                            /*PC*/ SH::PC),
-      STI(ST) {}
-
-const MCPhysReg *
-SuperHRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
-  return CSR_SH_SaveList;
+/// Return true if the function is an interrupt handler.
+static bool isInterruptHandler(const MachineFunction &MF) {
+  return MF.getFunction().hasFnAttribute("interrupt");
 }
 
+/// Return the callee-saved registers. An interrupt handler saves all the
+/// registers that it changes.
+const MCPhysReg *
+SuperHRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
+  const auto &STI = MF->getSubtarget<SuperHSubtarget>();
+  if (isInterruptHandler(*MF))
+    return STI.hasFPRegs() ? CSR_SuperH_Interrupt_FPU_SaveList
+                           : CSR_SuperH_Interrupt_SaveList;
+  return STI.hasFPRegs() ? CSR_SuperH_FPU_SaveList : CSR_SuperH_SaveList;
+}
+
+/// Return the registers that a call keeps.
 const uint32_t *
 SuperHRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                          CallingConv::ID CC) const {
-  return CSR_SH_RegMask;
+  const auto &STI = MF.getSubtarget<SuperHSubtarget>();
+  return STI.hasFPRegs() ? CSR_SuperH_FPU_RegMask : CSR_SuperH_RegMask;
 }
 
+/// Return the reserved registers: the stack pointer, the frame pointer when
+/// the function has one, and the control registers.
 BitVector SuperHRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
-  const SuperHFrameLowering *FR = getFrameLowering(MF);
+  const SuperHFrameLowering *TFI = getFrameLowering(MF);
 
-  // R0 is always reserved as some instructions can only write to it.
-  Reserved.set(SH::R0);
+  auto ReserveWithAliases = [&](MCRegister R) {
+    for (MCRegAliasIterator AI(R, this, true); AI.isValid(); ++AI)
+      Reserved.set(*AI);
+  };
 
-  // R1 is generally used as the temporary storage for addresses.
-  Reserved.set(SH::R1);
-
-  // Also reserve the stack pointer.
   Reserved.set(SH::R15);
-
-  // Reserve GOT pointer
-  if (STI.isPositionIndependent())
-    Reserved.set(SH::R12);
-
-  // Reserver frame pointer if it's used.
-  if (FR->hasFP(MF))
+  if (TFI->hasFP(MF))
     Reserved.set(SH::R14);
-
+  for (MCRegister R : {SH::SR, SH::GBR, SH::VBR, SH::SSR, SH::SPC, SH::SGR,
+                       SH::DBR, SH::PC, SH::FPSCR})
+    ReserveWithAliases(R);
+  // The banked registers and the second floating-point bank are not
+  // allocatable.
+  for (unsigned I = 0; I != 8; ++I)
+    Reserved.set(SH::R0_BANK + I);
+  ReserveWithAliases(SH::XMTRX);
   return Reserved;
 }
 
+/// Return r14 if the function has a frame pointer, else r15.
 Register SuperHRegisterInfo::getFrameRegister(const MachineFunction &MF) const {
-  const TargetFrameLowering *TFI = getFrameLowering(MF);
-  return TFI->hasFP(MF) ? SH::R14 : SH::R15;
+  return getFrameLowering(MF)->hasFP(MF) ? SH::R14 : SH::R15;
 }
 
-Register SuperHRegisterInfo::getFrameRegister() const { return SH::R14; }
-
-Register SuperHRegisterInfo::getStackRegister() const { return SH::R15; }
-
-Register SuperHRegisterInfo::getGOTRegister() const { return SH::R12; }
-
-
-
-
-
-//===----------------------------------------------------------------------===//
-//                         Stack Frame Index Handling
-//===----------------------------------------------------------------------===//
-
-static void replaceFI(const MachineFunction &MF, MachineBasicBlock::iterator II,
-                      MachineInstr &MI, const DebugLoc &dl,
-                      unsigned FIOperandNum, int Offset, Register FramePtr) {
-
-  MI.getOperand(FIOperandNum).ChangeToRegister(FramePtr, false);
-  MI.getOperand(FIOperandNum + 1).ChangeToImmediate(Offset);
+/// Return the largest displacement of an @(disp,rn) form, or -1 if the
+/// instruction has no displacement operand.
+static int getMaxDisp(unsigned Opc) {
+  switch (Opc) {
+  case SH::MOVL_LDD:
+  case SH::MOVL_STD:
+    return 60;
+  case SH::MOVW_LDD:
+  case SH::MOVW_STD:
+    return 30;
+  case SH::MOVB_LDD:
+  case SH::MOVB_STD:
+    return 15;
+  default:
+    return -1;
+  }
 }
 
-int32_t SuperHRegisterInfo::getStackBaseOffset(const MachineFunction &MF) const {
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-  return MFI.getStackSize() + MFI.getOffsetAdjustment();
+/// Return the @rn form of an @(disp,rn) load or store.
+static unsigned getRegisterForm(unsigned Opc) {
+  switch (Opc) {
+  case SH::MOVL_LDD:
+    return SH::MOVL_LD;
+  case SH::MOVL_STD:
+    return SH::MOVL_ST;
+  case SH::MOVW_LDD:
+    return SH::MOVW_LD;
+  case SH::MOVW_STD:
+    return SH::MOVW_ST;
+  case SH::MOVB_LDD:
+    return SH::MOVB_LD;
+  case SH::MOVB_STD:
+    return SH::MOVB_ST;
+  default:
+    llvm_unreachable("not a displacement form");
+  }
 }
 
+/// Replace the frame index operand with the frame register and an offset.
+/// If the offset does not fit the instruction, compute the address in a new
+/// virtual register. The frame index scavenger gives it a physical register
+/// later.
 bool SuperHRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
                                              int SPAdj, unsigned FIOperandNum,
                                              RegScavenger *RS) const {
   MachineInstr &MI = *II;
-  DebugLoc DL = MI.getDebugLoc();
   MachineBasicBlock &MBB = *MI.getParent();
-  const MachineFunction &MF = *MBB.getParent();
-  const TargetFrameLowering *TFI = STI.getFrameLowering();
-  const SuperHInstrInfo *TII = STI.getInstrInfo();
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineFunction &MF = *MBB.getParent();
+  const auto &STI = MF.getSubtarget<SuperHSubtarget>();
+  const SuperHInstrInfo &TII = *STI.getInstrInfo();
+  const SuperHFrameLowering *TFI = getFrameLowering(MF);
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  DebugLoc DL = MI.getDebugLoc();
 
-  Register FrameReg;
   int FI = MI.getOperand(FIOperandNum).getIndex();
-  int64_t FrameRef = TFI->getFrameIndexReference(MF, FI, FrameReg).getFixed();
-  int64_t FrameOffset = MI.getOperand(FIOperandNum+1).getImm();
-  if (FI < 0)
-    FrameRef += MFI.getOffsetAdjustment() + 4;
+  Register FrameReg;
+  int64_t Offset =
+      TFI->getFrameIndexReference(MF, FI, FrameReg).getFixed() + SPAdj;
+  unsigned Opc = MI.getOpcode();
 
-  int64_t Offset = FrameRef + FrameOffset;
+  // Debug values take the register and the offset as they are.
+  if (MI.isDebugValue()) {
+    MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false);
+    MI.getDebugOffset().ChangeToImmediate(Offset);
+    return false;
+  }
 
-  LLVM_DEBUG({
-    dbgs() << "Eliminiate FI " << FI << " @ SP[" << Offset << "]" 
-           << " @ " << MF.getName() << "...\n";
-  });
+  // Make a register that holds the frame register plus Off, before II.
+  auto MakeAddress = [&](int64_t Off) -> Register {
+    Register Tmp = MRI.createVirtualRegister(&SH::GPRRegClass);
+    TII.addFrameOffset(MBB, II, DL, Tmp, FrameReg, Off);
+    return Tmp;
+  };
 
-  // Load effective address of stack slot.
-  if (MI.getOpcode() == SH::SHFrmIdx) {
-    Register DstReg = MI.getOperand(0).getReg();
-    if (DstReg != FrameReg) {
-      TII->copyPhysReg(MBB, MI, DL, DstReg, FrameReg, false, false, false);
+  int MaxDisp = getMaxDisp(Opc);
+  if (MaxDisp >= 0) {
+    MachineOperand &DispMO = MI.getOperand(FIOperandNum + 1);
+    Offset += DispMO.getImm();
+    unsigned Scale = MaxDisp == 60 ? 4 : MaxDisp == 30 ? 2 : 1;
+    if (Offset >= 0 && Offset <= MaxDisp && Offset % Scale == 0) {
+      MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false);
+      DispMO.setImm(Offset);
+      return false;
     }
-    TII->emitAddressAdjust(DstReg, MBB, II, Offset, INT_MAX);
+    Register Tmp = MakeAddress(Offset);
+    MI.getOperand(FIOperandNum).ChangeToRegister(Tmp, false, false, true);
+    MI.removeOperand(FIOperandNum + 1);
+    MI.setDesc(TII.get(getRegisterForm(Opc)));
+    return false;
+  }
+
+  switch (Opc) {
+  case SH::FMOVS_LD:
+  case SH::FMOVS_ST:
+  case SH::MOVL_LD:
+  case SH::MOVL_ST:
+  case SH::MOVW_LD:
+  case SH::MOVW_ST:
+  case SH::MOVB_LD:
+  case SH::MOVB_ST:
+  case SH::FLOAD_D:
+  case SH::FSTORE_D:
+  case SH::FPUL_LOAD:
+  case SH::FPUL_STORE: {
+    // @rn forms: no displacement.
+    if (Offset == 0) {
+      MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false);
+      return false;
+    }
+    Register Tmp = MakeAddress(Offset);
+    MI.getOperand(FIOperandNum).ChangeToRegister(Tmp, false, false, true);
+    return false;
+  }
+  case SH::FRAMEADDR: {
+    // dst = frame register + offset.
+    Offset += MI.getOperand(FIOperandNum + 1).getImm();
+    TII.addFrameOffset(MBB, II, DL, MI.getOperand(0).getReg(), FrameReg,
+                       Offset);
     MI.eraseFromParent();
     return true;
   }
-
-  replaceFI(MF, II, MI, DL, FIOperandNum, Offset, FrameReg);
-  return false;
-}
-
-
-
-//===----------------------------------------------------------------------===//
-//                            Address Calculation
-//===----------------------------------------------------------------------===//
-
-/// truncdiv - Performs a truncating division with 8 bits
-/// of fixed point preceision.
-static int64_t truncdiv(int64_t V, int64_t D) {
-  return ((V << 8LL) / D) >> 8LL;
-}
-
-static AddressRange getBucketFor(int32_t Offset, uint8_t Bits, uint8_t Scale) {
-  int32_t BucketStride = ((1 << Bits)-1) * Scale;
-  int32_t BucketIdx = truncdiv(Offset, BucketStride);
-  return { BucketIdx*BucketStride, ((BucketIdx+1)*BucketStride) };
-}
-
-RelativeAddr
-SuperHRegisterInfo::getStackAddress(const MachineFunction &MF, int32_t Offset, 
-                                    uint8_t Bits, uint8_t Scale) const {
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-  return getRelativeAddress(getStackBaseOffset(MF), Offset, Bits, 
-      Scale, ADDR_BUCKETED);
-}
-
-RelativeAddr 
-SuperHRegisterInfo::getRelativeAddress(int32_t Base, int32_t Offset, uint8_t Bits, 
-                                       uint8_t Scale, AddressingMode Mode) const {
-  switch(Mode) {
-  case ADDR_BUCKETED:
-
-    // NOTE: If the Offset is beyond the base we're indexing into the caller's
-    // stack.
-    if (Offset > Base) {
-
-      int32_t BRelOff = Offset - Base;
-      AddressRange Bucket = getBucketFor(BRelOff, Bits, Scale);
-      return {
-        Base+Bucket.Start,
-        BRelOff
-      };
-    }
-
-    AddressRange Bucket = getBucketFor(Offset, Bits, Scale);
-
-    // NOTE: Optimization, if our stack is smaller than a bucket,
-    // just index relative to the stack pointer. 
-    if (Base < Bucket.End) {
-      return {
-        0,
-        Offset
-      };
-    }
-
-    // NOTE: At this point we need to index relative to the end of
-    // the enclosing bucket.
-    // TODO: test whether this works.
-    return {
-      (Base-Bucket.Start),
-      (Bucket.getStride() - (Offset-Bucket.Start))
-    };
+  default:
+    llvm_unreachable("unexpected frame index operand");
   }
-
-  // In case new modes are added.
-  llvm_unreachable("Invalid addressing mode!");
 }

@@ -91,6 +91,12 @@ public:
     return false;
   }
 
+  /// Returns true if a relocation of this type keeps its addend in the
+  /// relocated field, although the section is SHT_RELA. Then r_addend is
+  /// zero. The GNU SuperH linker reads the addend of its 32-bit relocations
+  /// from the field (the howtos are partial_inplace).
+  virtual bool usesInPlaceAddend(unsigned Type) const { return false; }
+
   virtual void sortRelocs(std::vector<ELFRelocationEntry> &Relocs);
 
   /// \name Accessors

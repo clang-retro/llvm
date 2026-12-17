@@ -1,0 +1,54 @@
+// REQUIRES: superh-registered-target
+
+// The macros are the macros of GCC for each -mN option.
+// RUN: %clang --target=sh-unknown-elf -m1 -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH1,NOFPU
+// RUN: %clang --target=sh-unknown-elf -m2 -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH2,NOFPU
+// RUN: %clang --target=sh-unknown-elf -m2e -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH2E,SONLY
+// RUN: %clang --target=sh-unknown-elf -m3 -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH3,NOFPU
+// RUN: %clang --target=sh-unknown-elf -m3e -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH3E,SONLY
+// RUN: %clang --target=sh-unknown-elf -m4 -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4,DOUBLE
+// RUN: %clang --target=sh-unknown-elf -m4-nofpu -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4NOFPU,NOFPU
+// RUN: %clang --target=sh-unknown-elf -m4-single -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4SINGLE,DOUBLE
+// RUN: %clang --target=sh-unknown-elf -m4-single-only -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4SONLY,SONLY
+// RUN: %clang --target=sh-unknown-elf -m4a -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4A,DOUBLE
+// RUN: %clang --target=sh4eb-unknown-elf -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH4,DOUBLE
+
+// Without an FPU there is no FPU macro. With a single-precision FPU there
+// is no double-precision macro.
+// RUN: %clang --target=sh-unknown-elf -m3 -dM -E -x c /dev/null | not grep __SH_FPU_ANY__
+// RUN: %clang --target=sh-unknown-elf -m4-nofpu -dM -E -x c /dev/null | not grep __SH_FPU_ANY__
+// RUN: %clang --target=sh-unknown-elf -m4-single-only -dM -E -x c /dev/null | not grep __SH_FPU_DOUBLE__
+
+// ALL-DAG: #define __sh__ 1
+// ALL-DAG: #define __SIZEOF_POINTER__ 4
+// ALL-DAG: #define __SIZEOF_LONG__ 4
+// ALL-DAG: #define __SIZEOF_LONG_DOUBLE__ 8
+// ALL-DAG: #define __WCHAR_TYPE__ long int
+// ALL-DAG: #define __WINT_TYPE__ unsigned int
+// ALL-DAG: #define __SH_ATOMIC_MODEL_NONE__ 1
+// LE-DAG: #define __LITTLE_ENDIAN__ 1
+// LE-DAG: #define __FLOAT_WORD_ORDER__ __ORDER_LITTLE_ENDIAN__
+// BE-DAG: #define __BIG_ENDIAN__ 1
+// BE-DAG: #define __FLOAT_WORD_ORDER__ __ORDER_BIG_ENDIAN__
+
+// SH1-DAG: #define __SH1__ 1
+// SH1-DAG: #define __sh1__ 1
+// SH2-DAG: #define __SH2__ 1
+// SH2E-DAG: #define __SH2E__ 1
+// SH3-DAG: #define __SH3__ 1
+// SH3-DAG: #define __sh3__ 1
+// SH3E-DAG: #define __SH3E__ 1
+// SH4-DAG: #define __SH4__ 1
+// SH4NOFPU-DAG: #define __SH4_NOFPU__ 1
+// SH4NOFPU-DAG: #define __SH3__ 1
+// SH4SINGLE-DAG: #define __SH4_SINGLE__ 1
+// SH4SONLY-DAG: #define __SH4_SINGLE_ONLY__ 1
+// SH4A-DAG: #define __SH4A__ 1
+// SH4A-DAG: #define __SH4__ 1
+
+// NOFPU-DAG: #define __SIZEOF_DOUBLE__ 8
+// SONLY-DAG: #define __SH_FPU_ANY__ 1
+// SONLY-DAG: #define __SIZEOF_DOUBLE__ 4
+// DOUBLE-DAG: #define __SH_FPU_ANY__ 1
+// DOUBLE-DAG: #define __SH_FPU_DOUBLE__ 1
+// DOUBLE-DAG: #define __SIZEOF_DOUBLE__ 8

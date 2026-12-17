@@ -1,14 +1,9 @@
-//===-- SuperHMCAsmInfo.h - SuperH Asm Info -------------------------------===//
+//===-- SuperHMCAsmInfo.h - SuperH assembly properties ----------*- C++ -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
-//===----------------------------------------------------------------------===//
-///
-/// \file
-/// This file provides the SuperHAsmInfo class.
-///
 //===----------------------------------------------------------------------===//
 
 #ifndef LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHMCASMINFO_H
@@ -20,31 +15,29 @@
 namespace llvm {
 class Triple;
 
-//===----------------------------------------------------------------------===//
-//
-// Class which provides the information needed to emit a SuperH ELF file.
-//
-//===----------------------------------------------------------------------===//
+/// The properties of the GNU SuperH assembly syntax.
 class SuperHMCAsmInfo : public MCAsmInfoELF {
 public:
-  explicit SuperHMCAsmInfo(const Triple &TheTriple,
-                           const MCTargetOptions &Options);
+  /// Set the properties for the triple \p TT.
+  SuperHMCAsmInfo(const Triple &TT, const MCTargetOptions &Options);
 };
 
 namespace SH {
-using Specifier = uint16_t;
-enum {
+/// The relocation specifiers: "sym@GOT" and so on.
+enum Specifier : uint16_t {
   S_None,
-
-  S_SH_NONE = MCSymbolRefExpr::FirstTargetSpecifier,
-  S_GOT,
-  S_GOT_OFF,
-  S_GOT_PCREL,
-  S_PCREL,
-  S_DIR,
+  S_GOT = MCSymbolRefExpr::FirstTargetSpecifier,
+  S_GOTOFF,
+  S_PLT,
+  S_GOTPC,
+  S_TLSGD,
+  S_TLSLDM,
+  S_DTPOFF,
+  S_GOTTPOFF,
+  S_TPOFF,
 };
 } // namespace SH
 
 } // namespace llvm
 
-#endif
+#endif // LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHMCASMINFO_H

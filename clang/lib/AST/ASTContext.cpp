@@ -10788,8 +10788,8 @@ static TypedefDecl *CreateHexagonBuiltinVaListDecl(const ASTContext *Context) {
   // Create fields
   for (unsigned i = 0; i < NumFields; ++i) {
     FieldDecl *Field = FieldDecl::Create(
-        const_cast<ASTContext &>(*Context), VaListTagDecl, SourceLocation(),
-        SourceLocation(), &Context->Idents.get(FieldNames[i]), FieldTypes[i],
+        *Context, VaListTagDecl, SourceLocation(), SourceLocation(),
+        &Context->Idents.get(FieldNames[i]), FieldTypes[i],
         /*TInfo=*/nullptr,
         /*BitWidth=*/nullptr,
         /*Mutable=*/false, ICIS_NoInit);
@@ -10853,6 +10853,30 @@ CreateXtensaABIBuiltinVaListDecl(const ASTContext *Context) {
   return VaListTagTypedefDecl;
 }
 
+/// Makes the GCC SuperH va_list: a structure of five pointers. The
+/// structure itself, not an array of it, is the va_list type.
+static TypedefDecl *CreateSuperHBuiltinVaListDecl(const ASTContext *Context) {
+  RecordDecl *VaListTagDecl = Context->buildImplicitRecord("__va_list_tag");
+  VaListTagDecl->startDefinition();
+
+  const char *FieldNames[] = {"__va_next_o", "__va_next_o_limit",
+                              "__va_next_fp", "__va_next_fp_limit",
+                              "__va_next_stack"};
+  for (const char *Name : FieldNames) {
+    FieldDecl *Field = FieldDecl::Create(
+        *Context, VaListTagDecl, SourceLocation(), SourceLocation(),
+        &Context->Idents.get(Name), Context->VoidPtrTy,
+        /*TInfo=*/nullptr, /*BitWidth=*/nullptr, /*Mutable=*/false,
+        ICIS_NoInit);
+    Field->setAccess(AS_public);
+    VaListTagDecl->addDecl(Field);
+  }
+  VaListTagDecl->completeDefinition();
+  Context->VaListTagDecl = VaListTagDecl;
+  CanQualType VaListTagType = Context->getCanonicalTagType(VaListTagDecl);
+  return Context->buildImplicitTypedef(VaListTagType, "__builtin_va_list");
+}
+
 static TypedefDecl *CreateVaListDecl(const ASTContext *Context,
                                      TargetInfo::BuiltinVaListKind Kind) {
   switch (Kind) {
@@ -10874,6 +10898,8 @@ static TypedefDecl *CreateVaListDecl(const ASTContext *Context,
     return CreateHexagonBuiltinVaListDecl(Context);
   case TargetInfo::XtensaABIBuiltinVaList:
     return CreateXtensaABIBuiltinVaListDecl(Context);
+  case TargetInfo::SuperHBuiltinVaList:
+    return CreateSuperHBuiltinVaListDecl(Context);
   }
 
   llvm_unreachable("Unhandled __builtin_va_list type kind");

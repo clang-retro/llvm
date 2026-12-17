@@ -1,680 +1,641 @@
-//===-- SuperHInstrInfo.cpp - SuperH Instruction Information --------------===//
+//===-- SuperHInstrInfo.cpp - SuperH instruction information --------------===//
 //
-//                     The LLVM Compiler Infrastructure
-//
-// This file is distributed under the University of Illinois Open Source
-// License. See LICENSE.TXT for details.
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
 //
-// This file contains the SuperH implementation of the TargetInstrInfo class.
+// This file gives the SuperH instruction information: copies, spills,
+// branches and the expansion of the pseudo instructions.
 //
 //===----------------------------------------------------------------------===//
 
 #include "SuperHInstrInfo.h"
-#include "MCTargetDesc/SuperHInstPrinter.h"
-#include "MCTargetDesc/SuperHMCTargetDesc.h"
-#include "SuperH.h"
-#include "SuperHMachineFunctionInfo.h"
-#include "SuperHRegisterInfo.h"
+#include "MCTargetDesc/SuperHBaseInfo.h"
 #include "SuperHSubtarget.h"
-#include "SuperHTargetMachine.h"
-#include "llvm/ADT/STLExtras.h"
-#include "llvm/ADT/SmallVector.h"
-#include "llvm/ADT/ScopeExit.h"
-#include "llvm/CodeGen/ISDOpcodes.h"
-#include "llvm/CodeGen/MachineBasicBlock.h"
-#include "llvm/CodeGen/MachineFunction.h"
-#include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/CodeGen/MachineConstantPool.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
-#include "llvm/CodeGen/MachineMemOperand.h"
-#include "llvm/CodeGen/TargetInstrInfo.h"
-#include "llvm/MC/MCInst.h"
-#include "llvm/MC/MCInstrInfo.h"
-#include "llvm/MC/TargetRegistry.h"
-#include "llvm/Support/Debug.h"
-#include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/MathExtras.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/MC/MCAsmInfo.h"
+#include "llvm/Target/TargetMachine.h"
 
 using namespace llvm;
-
-#define DEBUG_TYPE "sh-instrinfo"
 
 #define GET_INSTRINFO_CTOR_DTOR
 #include "SuperHGenInstrInfo.inc"
 
-SuperHInstrInfo::SuperHInstrInfo(const SuperHSubtarget &ST)
-    : SuperHGenInstrInfo(ST, RI, SH::ADJCALLSTACKDOWN, SH::ADJCALLSTACKUP),
-      STI(ST), RI(ST) {}
+/// Make the instruction information.
+SuperHInstrInfo::SuperHInstrInfo(const SuperHSubtarget &STI)
+    : SuperHGenInstrInfo(STI, RI, SH::ADJCALLSTACKDOWN, SH::ADJCALLSTACKUP),
+      RI(), STI(STI) {}
 
-// Gets whether a given opcode can fill a delay slot.
-//
-// SuperH does not allow branch instructions of any kind to be situated
-// in a delay slot, nor does it allow instructions with delay slots
-// to be chained together.
-bool SuperHInstrInfo::canFillDelaySlot(unsigned Opcode) const {
-  auto Desc = this->get(Opcode);
-  return !Desc.hasDelaySlot() && !Desc.isBranch() && !Desc.isCall() &&
-         !Desc.isReturn() && !(Desc.TSFlags & 0x1);
-}
-
-/// Return the noop instruction to use for a noop.
-MCInst SuperHInstrInfo::getNop() const {
-  MCInst I = MCInst();
-  I.setOpcode(SH::NOP);
-  return I;
-}
-
-void SuperHInstrInfo::insertNoop(MachineBasicBlock &MBB,
-                                 MachineBasicBlock::iterator MI) const {
-  BuildMI(&MBB, MI->getDebugLoc(), get(SH::NOP));
-}
-
-// emitAddressAdjust - Emits an adjustment to an address stored in a register,
-// said adjustment will, if within the MaxAdd range, be emitted as a series of
-// immediate add instructions, otherwise the implementation will try to store
-// the offset into the constant pool, load it and add it to the register, 
-// clobbering R1.
-void SuperHInstrInfo::emitAddressAdjust(Register Reg, Block &MBB, BlockIt MBBI, 
-                                        int32_t AdjValue, int32_t MaxAdd, MIFlag Flag) const {
-  const MachineFunction &MF = *MBB.getParent();
-  const SuperHInstrInfo &TII = *STI.getInstrInfo();
-  const SuperHMachineFunctionInfo *MFI = MF.getInfo<SuperHMachineFunctionInfo>();
-  DebugLoc DL = (MBBI != MBB.end()) ? MBBI->getDebugLoc() : DebugLoc();
-  bool Sign = AdjValue < 0;
-
-  // No stack frame allocation neccesary.
-  if (AdjValue == 0)
-    return;
-
-  int32_t AbsAdj = std::abs(AdjValue);
-
-  // If adjustment is below the maximum, generate a series of add
-  // instructions, AbsAdj is the adjustment made absolute (positive)
-  // as such, the sign is reapplied when the add instruction is generated.
-  if ((AbsAdj / 128) < MaxAdd) {
-    while(AbsAdj != 0) {
-      int32_t Adj = std::min<int32_t>(127, AbsAdj);
-
-      BuildMI(MBB, MBBI, DL, TII.get(SH::ADDI), Reg)
-          .addReg(Reg)
-          .addImm(Sign ? -Adj : Adj)
-          .setMIFlag(Flag);
-
-      AbsAdj -= Adj;
-    }
-    return;
-  }
-
-  // If the input register is R1, clobber R2 instead.
-  Register TmpReg = SH::R1;
-  if (Reg == TmpReg)
-    TmpReg = SH::R2;
-
-  // Try promoting the value to the constant pool and load from that.
-  auto *CV = ConstantInt::get(MF.getFunction().getContext(), 
-      APInt(32, AdjValue, true, true));
-  if (CV) {
-    if (auto *C = MFI->getOrCreate(CV, MF)) {
-      BuildMI(MBB, MBBI, DL, TII.get(SH::MOVLI), TmpReg)
-          .addConstantPoolIndex(C->getLabelId())
-          .setMIFlag(Flag);
-      BuildMI(MBB, MBBI, DL, TII.get(SH::ADD), Reg)
-          .addReg(TmpReg, RegState::Kill)
-          .setMIFlag(Flag);
-      return;
-    }
-  }
-
-  llvm_unreachable("Failed to emit address adjustment!");
-}
-
-SHCC::CondCode SuperHInstrInfo::getCondFromBranchOp(unsigned Op) const {
-  switch (Op) {
-  default:
-    return SHCC::COND_INVALID;
-  case SH::NOP:
-  case SH::BT:
-  case SH::BTS:
-    return SHCC::COND_T;
-  case SH::BF:
-  case SH::BFS:
-    return SHCC::COND_F;
-  }
-}
-
-SHCC::CondCode SuperHInstrInfo::getOppositeCondCode(SHCC::CondCode Op) const {
-  switch (Op) {
-  default:
-    return SHCC::COND_INVALID;
-  case SHCC::COND_T:
-    return SHCC::COND_F;
-  case SHCC::COND_F:
-    return SHCC::COND_T;
-  }
-}
-
-const MCInstrDesc &SuperHInstrInfo::getBrCond(SHCC::CondCode CC,
-                                              bool delaySlot) const {
-  switch (CC) {
-  default:
-    llvm_unreachable("Unknown condition code!");
-  case SHCC::COND_T:
-    return get(delaySlot ? SH::BTS : SH::BT);
-  case SHCC::COND_F:
-    return get(delaySlot ? SH::BFS : SH::BF);
-  }
-}
-
-unsigned SuperHInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
-  unsigned Opcode = MI.getOpcode();
-
-  switch (Opcode) {
-  // A regular instruction
-  default: {
-    const MCInstrDesc &Desc = get(Opcode);
-    return Desc.getSize();
-  }
-  case SH::CONSTPOOL_ENTRY:
-    // If this machine instr is a constant pool entry, 
-    // its size is recorded as operand #2.
-    return MI.getOperand(2).getImm();
-  case TargetOpcode::EH_LABEL:
-  case TargetOpcode::IMPLICIT_DEF:
-  case TargetOpcode::KILL:
-  case TargetOpcode::DBG_VALUE:
-    return 0;
-  case TargetOpcode::INLINEASM:
-  case TargetOpcode::INLINEASM_BR: {
-    // TODO: Add inline ASM support.
-    return 0;
-  }
-  }
-}
-
-unsigned SuperHInstrInfo::getInstSizeInBytes(const MCInst &MI) const {
-  unsigned Opcode = MI.getOpcode();
-
-  switch (Opcode) {
-  // A regular instruction
-  default: {
-    const MCInstrDesc &Desc = get(Opcode);
-    return Desc.getSize();
-  }
-  case SH::CONSTPOOL_ENTRY:
-    // If this machine instr is a constant pool entry, 
-    // its size is recorded as operand #2.
-    return MI.getOperand(2).getImm();
-  case TargetOpcode::EH_LABEL:
-  case TargetOpcode::IMPLICIT_DEF:
-  case TargetOpcode::KILL:
-  case TargetOpcode::DBG_VALUE:
-    return 0;
-  case TargetOpcode::INLINEASM:
-  case TargetOpcode::INLINEASM_BR: {
-    // TODO: Add inline ASM support.
-    return 0;
-  }
-  }
-}
-
-
-
-
-
-//===----------------------------------------------------------------------===//
-//                             Register Managment.
-//===----------------------------------------------------------------------===//
-
+/// Copy SrcReg to DestReg. A copy between the general and the floating-
+/// point registers goes through FPUL.
 void SuperHInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                   MachineBasicBlock::iterator MI,
                                   const DebugLoc &DL, Register DestReg,
                                   Register SrcReg, bool KillSrc,
                                   bool RenamableDest, bool RenamableSrc) const {
-  // Do nothing, self copy.
-  if (SrcReg == DestReg)
-    return;
-
-  // Load from MACL
-  if (SrcReg == SH::MACLO && SH::GPRRegClass.contains(DestReg)) {
-    BuildMI(MBB, MI, DL, get(SH::STSMACL), DestReg)
-      .addReg(SrcReg, getKillRegState(KillSrc));
-    return;
-  }
-
-  // Store to MACL
-  if (SH::GPRRegClass.contains(SrcReg) && DestReg == SH::MACLO) {
-    BuildMI(MBB, MI, DL, get(SH::LDSMACL), DestReg)
-      .addReg(SrcReg, getKillRegState(KillSrc));
-    return;
-  }
-
-  // Load from MACH
-  if (SrcReg == SH::MACHI && SH::GPRRegClass.contains(DestReg)) {
-    BuildMI(MBB, MI, DL, get(SH::STSMACH), DestReg)
-      .addReg(SrcReg, getKillRegState(KillSrc));
-    return;
-  }
-
-  // Store to MACH
-  if (SH::GPRRegClass.contains(SrcReg) && DestReg == SH::MACHI) {
-    BuildMI(MBB, MI, DL, get(SH::LDSMACH), DestReg)
-      .addReg(SrcReg, getKillRegState(KillSrc));
-    return;
-  }
-
-  // If the targets are GPR registers, use MOV Rm, Rn.
-  if (SH::GPRRegClass.contains(DestReg, SrcReg)) {
-    BuildMI(MBB, MI, DL, get(SH::MOV), DestReg)
-      .addReg(SrcReg, getKillRegState(KillSrc));
-    return;
+  auto In = [&](const TargetRegisterClass &RC, Register R) {
+    return RC.contains(R);
   };
+  RegState KillFlag = getKillRegState(KillSrc);
 
-  // GPR -> FR32
-  if (SH::GPRRegClass.contains(SrcReg) && 
-      SH::FR32RegClass.contains(DestReg)) {
-
-    BuildMI(MBB, MI, DL, get(SH::LDSFPUL))
-      .addReg(SrcReg, getKillRegState(KillSrc));
-    BuildMI(MBB, MI, DL, get(SH::FSTS), DestReg);
+  if (In(SH::GPRRegClass, DestReg) && In(SH::GPRRegClass, SrcReg)) {
+    BuildMI(MBB, MI, DL, get(SH::MOVrr), DestReg).addReg(SrcReg, KillFlag);
     return;
   }
-
-  // FR32 -> GPR
-  if (SH::FR32RegClass.contains(SrcReg) && 
-      SH::GPRRegClass.contains(DestReg)) {
-    
-    BuildMI(MBB, MI, DL, get(SH::FLDS))
-      .addReg(SrcReg, getKillRegState(KillSrc));
-    BuildMI(MBB, MI, DL, get(SH::STSFPUL), DestReg);
+  if (In(SH::FR32RegClass, DestReg) && In(SH::FR32RegClass, SrcReg)) {
+    BuildMI(MBB, MI, DL, get(SH::FMOV), DestReg).addReg(SrcReg, KillFlag);
     return;
   }
-
-  // FR32 -> FR32
-  if (SH::FR32RegClass.contains(SrcReg, DestReg)) {
-    BuildMI(MBB, MI, DL, get(SH::FMOV), DestReg)
-      .addReg(SrcReg, getKillRegState(KillSrc));
+  if (In(SH::DR64RegClass, DestReg) && In(SH::DR64RegClass, SrcReg)) {
+    // FPSCR.SZ is 0: copy the two halves.
+    for (unsigned Sub : {SH::sub_fhi, SH::sub_flo})
+      BuildMI(MBB, MI, DL, get(SH::FMOV), RI.getSubReg(DestReg, Sub))
+          .addReg(RI.getSubReg(SrcReg, Sub), KillFlag);
     return;
   }
-
-  // Otherwise this is not possible.
-  llvm_unreachable("Impossible reg-to-reg copy");
-}
-
-//===----------------------------------------------------------------------===//
-//                              Stack Frames
-//===----------------------------------------------------------------------===//
-
-Register SuperHInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
-                                             int &FrameIndex) const {
-  if (MI.getNumOperands() == 3 && MI.getOperand(0).isReg() && 
-      MI.getOperand(1).isFI() && MI.getOperand(2).getImm() == 0) {
-    FrameIndex = MI.getOperand(1).getIndex();
-    return MI.getOperand(0).getReg();
-  }
-  return 0;
-}
-
-void SuperHInstrInfo::storeRegToStackSlot(
-    MachineBasicBlock &MBB, MachineBasicBlock::iterator II, Register SrcReg,
-    bool isKill, int FrameIndex, const TargetRegisterClass *RC, Register VReg,
-    MachineInstr::MIFlag Flags) const {
-  const MachineFunction &MF = *MBB.getParent();
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-  uint64_t ObjectSize = MFI.getObjectSize(FrameIndex);
-
-  LLVM_DEBUG(dbgs() << "Store "
-                    << (SrcReg > RI.getNumRegs() ? "VREG" : RI.getName(SrcReg))
-                    << " to slot " << FrameIndex << " size=" << ObjectSize
-                    << "\n");
-
-  unsigned Opc;
-
-  if (SH::FR32RegClass.contains(SrcReg)) {
-
-    // F32 Registers.
-    Opc = SH::MOVF32SF;
-  } else {
-
-    // Integer registers.
-    switch (ObjectSize) {
-    default:
-      llvm_unreachable("Cannot store this register into stack slot!");
-    case 1:
-      Opc = SH::MOVBSF;
-      break;
-    case 2:
-      Opc = SH::MOVWSF;
-      break;
-    case 4:
-      Opc = SH::MOVLSF;
-      break;
+  if (DestReg == SH::FPUL) {
+    if (In(SH::GPRRegClass, SrcReg)) {
+      BuildMI(MBB, MI, DL, get(SH::LDS_FPUL), SH::FPUL)
+          .addReg(SrcReg, KillFlag);
+      return;
+    }
+    if (In(SH::FR32RegClass, SrcReg)) {
+      BuildMI(MBB, MI, DL, get(SH::FLDS), SH::FPUL).addReg(SrcReg, KillFlag);
+      return;
     }
   }
-
-  BuildMI(MBB, II, DebugLoc(), get(Opc))
-      .addReg(SrcReg, getKillRegState(isKill))
-      .addFrameIndex(FrameIndex)
-      .addImm(0)
-      .setMIFlags(Flags);
-}
-
-Register SuperHInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
-                                              int &FrameIndex) const {
-  if (MI.getNumOperands() == 3 && MI.getOperand(0).isFI() && 
-      MI.getOperand(1).isImm() && MI.getOperand(1).getImm() == 0) {
-    FrameIndex = MI.getOperand(0).getIndex();
-    return MI.getOperand(2).getReg();
+  if (SrcReg == SH::FPUL) {
+    if (In(SH::GPRRegClass, DestReg)) {
+      BuildMI(MBB, MI, DL, get(SH::STS_FPUL), DestReg).addReg(SrcReg, KillFlag);
+      return;
+    }
+    if (In(SH::FR32RegClass, DestReg)) {
+      BuildMI(MBB, MI, DL, get(SH::FSTS), DestReg).addReg(SrcReg, KillFlag);
+      return;
+    }
   }
-  return 0;
+  if (In(SH::GPRRegClass, DestReg)) {
+    unsigned Opc = SrcReg == SH::MACL   ? SH::MACL_ST
+                   : SrcReg == SH::MACH ? SH::MACH_ST
+                   : SrcReg == SH::PR   ? SH::PR_ST
+                   : SrcReg == SH::GBR  ? SH::GBR_ST
+                   : SrcReg == SH::T    ? SH::MOVT
+                                        : 0;
+    if (Opc) {
+      BuildMI(MBB, MI, DL, get(Opc), DestReg);
+      return;
+    }
+    if (In(SH::FR32RegClass, SrcReg)) {
+      // FPUL is a scratch register here.
+      BuildMI(MBB, MI, DL, get(SH::FLDS), SH::FPUL).addReg(SrcReg, KillFlag);
+      BuildMI(MBB, MI, DL, get(SH::STS_FPUL), DestReg)
+          .addReg(SH::FPUL, RegState::Kill);
+      return;
+    }
+  }
+  if (In(SH::GPRRegClass, SrcReg)) {
+    unsigned Opc = DestReg == SH::MACL   ? SH::MACL_LD
+                   : DestReg == SH::MACH ? SH::MACH_LD
+                   : DestReg == SH::PR   ? SH::PR_LD
+                   : DestReg == SH::GBR  ? SH::GBR_LD
+                                         : 0;
+    if (Opc) {
+      BuildMI(MBB, MI, DL, get(Opc)).addReg(SrcReg, KillFlag);
+      return;
+    }
+    if (In(SH::FR32RegClass, DestReg)) {
+      BuildMI(MBB, MI, DL, get(SH::LDS_FPUL), SH::FPUL)
+          .addReg(SrcReg, KillFlag);
+      BuildMI(MBB, MI, DL, get(SH::FSTS), DestReg)
+          .addReg(SH::FPUL, RegState::Kill);
+      return;
+    }
+  }
+  llvm_unreachable("cannot copy between these registers");
 }
 
+/// Store a register to a stack slot.
+void SuperHInstrInfo::storeRegToStackSlot(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MI, Register SrcReg,
+    bool IsKill, int FrameIndex, const TargetRegisterClass *RC, Register VReg,
+    MachineInstr::MIFlag Flags) const {
+  DebugLoc DL = MI != MBB.end() ? MI->getDebugLoc() : DebugLoc();
+  MachineFunction &MF = *MBB.getParent();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineMemOperand *MMO = MF.getMachineMemOperand(
+      MachinePointerInfo::getFixedStack(MF, FrameIndex),
+      MachineMemOperand::MOStore, MFI.getObjectSize(FrameIndex),
+      MFI.getObjectAlign(FrameIndex));
+  RegState KillFlag = getKillRegState(IsKill);
+
+  if (SH::GPRRegClass.hasSubClassEq(RC)) {
+    BuildMI(MBB, MI, DL, get(SH::MOVL_STD))
+        .addReg(SrcReg, KillFlag)
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .addMemOperand(MMO)
+        .setMIFlag(Flags);
+    return;
+  }
+  unsigned Opc = SH::FR32RegClass.hasSubClassEq(RC)    ? SH::FMOVS_ST
+                 : SH::DR64RegClass.hasSubClassEq(RC)  ? SH::FSTORE_D
+                 : SH::FPULCRegClass.hasSubClassEq(RC) ? SH::FPUL_STORE
+                                                       : 0;
+  assert(Opc && "cannot spill this register class");
+  BuildMI(MBB, MI, DL, get(Opc))
+      .addReg(SrcReg, KillFlag)
+      .addFrameIndex(FrameIndex)
+      .addMemOperand(MMO)
+      .setMIFlag(Flags);
+}
+
+/// Load a register from a stack slot.
 void SuperHInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
-                                           MachineBasicBlock::iterator II,
+                                           MachineBasicBlock::iterator MI,
                                            Register DestReg, int FrameIndex,
                                            const TargetRegisterClass *RC,
                                            Register VReg, unsigned SubReg,
                                            MachineInstr::MIFlag Flags) const {
-  const MachineFunction &MF = *MBB.getParent();
-  const MachineFrameInfo &MFI = MF.getFrameInfo();
-  uint64_t ObjectSize = MFI.getObjectSize(FrameIndex);
+  DebugLoc DL = MI != MBB.end() ? MI->getDebugLoc() : DebugLoc();
+  MachineFunction &MF = *MBB.getParent();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineMemOperand *MMO = MF.getMachineMemOperand(
+      MachinePointerInfo::getFixedStack(MF, FrameIndex),
+      MachineMemOperand::MOLoad, MFI.getObjectSize(FrameIndex),
+      MFI.getObjectAlign(FrameIndex));
 
-  LLVM_DEBUG(
-      dbgs() << "Load "
-             << (DestReg > RI.getNumRegs() ? "VREG" : RI.getName(DestReg))
-             << " from slot " << FrameIndex << " size=" << ObjectSize << "\n");
-
-  unsigned Opc;
-
-  if (SH::FR32RegClass.contains(DestReg)) {
-
-    // F32 Registers.
-    Opc = SH::MOVF32LF;
-  } else {
-    switch (ObjectSize) {
-    default:
-      llvm_unreachable("Cannot load this register from stack slot!");
-    case 1:
-      Opc = SH::MOVBLF;
-      break;
-    case 2:
-      Opc = SH::MOVWLF;
-      break;
-    case 4:
-      Opc = SH::MOVLLF;
-      break;
-    }
+  if (SH::GPRRegClass.hasSubClassEq(RC)) {
+    BuildMI(MBB, MI, DL, get(SH::MOVL_LDD), DestReg)
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .addMemOperand(MMO)
+        .setMIFlag(Flags);
+    return;
   }
-
-  BuildMI(MBB, II, DebugLoc(), get(Opc), DestReg)
+  unsigned Opc = SH::FR32RegClass.hasSubClassEq(RC)    ? SH::FMOVS_LD
+                 : SH::DR64RegClass.hasSubClassEq(RC)  ? SH::FLOAD_D
+                 : SH::FPULCRegClass.hasSubClassEq(RC) ? SH::FPUL_LOAD
+                                                       : 0;
+  assert(Opc && "cannot reload this register class");
+  BuildMI(MBB, MI, DL, get(Opc), DestReg)
       .addFrameIndex(FrameIndex)
-      .addImm(0)
-      .setMIFlags(Flags);
+      .addMemOperand(MMO)
+      .setMIFlag(Flags);
 }
 
+/// Return the register that MI loads from a stack slot, or 0.
+Register SuperHInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
+                                              int &FrameIndex) const {
+  switch (MI.getOpcode()) {
+  case SH::MOVL_LDD:
+    if (MI.getOperand(1).isFI() && MI.getOperand(2).isImm() &&
+        MI.getOperand(2).getImm() == 0) {
+      FrameIndex = MI.getOperand(1).getIndex();
+      return MI.getOperand(0).getReg();
+    }
+    return Register();
+  case SH::FMOVS_LD:
+  case SH::FLOAD_D:
+  case SH::FPUL_LOAD:
+    if (MI.getOperand(1).isFI()) {
+      FrameIndex = MI.getOperand(1).getIndex();
+      return MI.getOperand(0).getReg();
+    }
+    return Register();
+  default:
+    return Register();
+  }
+}
 
+/// Return the register that MI stores to a stack slot, or 0.
+Register SuperHInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
+                                             int &FrameIndex) const {
+  switch (MI.getOpcode()) {
+  case SH::MOVL_STD:
+    if (MI.getOperand(1).isFI() && MI.getOperand(2).isImm() &&
+        MI.getOperand(2).getImm() == 0) {
+      FrameIndex = MI.getOperand(1).getIndex();
+      return MI.getOperand(0).getReg();
+    }
+    return Register();
+  case SH::FMOVS_ST:
+  case SH::FSTORE_D:
+  case SH::FPUL_STORE:
+    if (MI.getOperand(1).isFI()) {
+      FrameIndex = MI.getOperand(1).getIndex();
+      return MI.getOperand(0).getReg();
+    }
+    return Register();
+  default:
+    return Register();
+  }
+}
 
+/// Return true if Opc is bt or bf.
+static bool isCondBranch(unsigned Opc) {
+  return Opc == SH::BT || Opc == SH::BF;
+}
 
-//===----------------------------------------------------------------------===//
-//                              Branch Analysis
-//===----------------------------------------------------------------------===//
-
+/// Read the branches at the end of MBB.
 bool SuperHInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
                                     MachineBasicBlock *&TBB,
                                     MachineBasicBlock *&FBB,
                                     SmallVectorImpl<MachineOperand> &Cond,
                                     bool AllowModify) const {
-  SmallVector<MachineInstr*, 2> BranchInstrs;
-  BranchType BT = analyzeBranch(MBB, TBB, FBB, Cond, AllowModify, BranchInstrs);
-
-  return (BT == BT_None) || (BT == BT_Indirect);
-}
-
-
-SuperHInstrInfo::BranchType 
-SuperHInstrInfo::analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&TBB,
-                           MachineBasicBlock *&FBB,
-                           SmallVectorImpl<MachineOperand> &Cond,
-                           bool AllowModify,
-                           SmallVectorImpl<MachineInstr *> &BranchInstrs) const {
-
-  // Start from the bottom of the block and work up, examining the
-  // terminator instructions.
-  MachineBasicBlock::reverse_iterator I = MBB.rbegin(), REnd = MBB.rend();
-
-  // Skip all the debug instructions.
-  while (I != REnd && I->isDebugInstr())
-    ++I;
-
-  // Block with no branches, which implies it's a fallthrough.
-  if (I == REnd || !isUnpredicatedTerminator(*I)) {
-    TBB = FBB = nullptr;
-    return BT_NoBranch;
-  }
-
-  MachineInstr *LastInst = &*I;
-  unsigned LastOpc = LastInst->getOpcode();
-  BranchInstrs.push_back(LastInst);
-
-  // Not an analyzable branch (e.g., indirect jump).
-  if (!isBranchAnalyzable(LastOpc))
-    return LastInst->isIndirectBranch() ? BT_Indirect : BT_None;
-
-  // Get the second to last instruction in the block.
-  unsigned SecondLastOpc = 0;
-  MachineInstr *SecondLastInst = nullptr;
-
-  // Skip past any debug instruction to see if the second last actual
-  // is a branch.
-  ++I;
-  while (I != REnd && I->isDebugInstr())
-    ++I;
-
-  if (I != REnd) {
-    SecondLastInst = &*I;
-    SecondLastOpc = isBranchAnalyzable(SecondLastInst->getOpcode()) ? 
-      SecondLastInst->getOpcode() : 0;
-
-    // Not an analyzable branch (must be an indirect jump).
-    if (isUnpredicatedTerminator(*SecondLastInst) && !SecondLastOpc)
-      return BT_None;
-  }
-
-  // If there is only one terminator instruction, process it.
-  if (!SecondLastOpc) {
-
-    // Unconditional branch.
-    if (LastInst->isUnconditionalBranch()) {
-      TBB = LastInst->getOperand(0).getMBB();
-      return BT_Uncond;
-    }
-
-    // Conditional branch
-    analyzeCondBr(LastInst, LastOpc, TBB, Cond);
-    return BT_Cond;
-  }
-
-  // If we reached here, there are two branches.
-  // If there are three terminators, we don't know what sort of block this is.
-  if (++I != REnd && isUnpredicatedTerminator(*I))
-    return BT_None;
-
-  BranchInstrs.insert(BranchInstrs.begin(), SecondLastInst);
-
-  // If second to last instruction is an unconditional branch,
-  // analyze it and remove the last instruction.
-  if (SecondLastInst->isUnconditionalBranch()) {
-    // Return if the last instruction cannot be removed.
-    if (!AllowModify)
-      return BT_None;
-
-    TBB = SecondLastInst->getOperand(0).getMBB();
-    LastInst->eraseFromParent();
-    BranchInstrs.pop_back();
-    return BT_Uncond;
-  }
-
-  // Conditional branch followed by an unconditional branch.
-  // The last one must be unconditional.
-  if (!LastInst->isUnconditionalBranch())
-    return BT_None;
-
-  analyzeCondBr(SecondLastInst, SecondLastOpc, TBB, Cond);
-  FBB = LastInst->getOperand(0).getMBB();
-
-  return BT_CondUncond;
-}
-
-unsigned SuperHInstrInfo::insertBranch(
-    MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB,
-    ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
-
-  // Shouldn't be a fall through.
-  assert(TBB && "insertBranch must not be told to insert a fallthrough");
-  assert(!BytesAdded && "code size not handled");
-
-  // All branch instructions take at least one cond
-  assert((Cond.size() <= 2) && "# of SH branch conditions must be <= 1!");
-
-  // Two-way conditional branch.
-  if (FBB) {
-    buildCondBr(MBB, TBB, DL, Cond);
-    BuildMI(&MBB, DL, get(SH::BR))
-        .addMBB(FBB)
-        ->setImplicitPhysRegDefsDead();
-    return 2;
-  }
-
-  // One-way unconditional branch
-  if (Cond.empty()) {
-    BuildMI(&MBB, DL, get(SH::BR))
-        .addMBB(TBB)
-        ->setImplicitPhysRegDefsDead();
-    return 1;
-  }
-
-  // One-way conditional branch.
-  buildCondBr(MBB, TBB, DL, Cond);
-  return 1;
-}
-
-unsigned SuperHInstrInfo::removeBranch(MachineBasicBlock &MBB,
-                                       int *BytesRemoved) const {
-  assert(!BytesRemoved && "code size not handled");
-
+  TBB = FBB = nullptr;
+  Cond.clear();
   MachineBasicBlock::iterator I = MBB.end();
-  unsigned Count = 0;
-
   while (I != MBB.begin()) {
     --I;
-
-    // Skip past debug instructions
     if (I->isDebugInstr())
       continue;
-
-    if (!isBranchAnalyzable(I->getOpcode()))
+    if (!isUnpredicatedTerminator(*I))
       break;
+    if (!I->isBranch() || I->isIndirectBranch())
+      return true;
+    unsigned Opc = I->getOpcode();
+    if (Opc == SH::BRA) {
+      if (!AllowModify) {
+        TBB = I->getOperand(0).getMBB();
+        // Anything after the branch is dead; keep going to see a
+        // conditional branch before it.
+        Cond.clear();
+        FBB = nullptr;
+        continue;
+      }
+      // Remove the instructions after the unconditional branch.
+      while (std::next(I) != MBB.end())
+        std::next(I)->eraseFromParent();
+      Cond.clear();
+      FBB = nullptr;
+      if (MBB.isLayoutSuccessor(I->getOperand(0).getMBB())) {
+        TBB = nullptr;
+        I->eraseFromParent();
+        I = MBB.end();
+        continue;
+      }
+      TBB = I->getOperand(0).getMBB();
+      continue;
+    }
+    if (isCondBranch(Opc)) {
+      if (!Cond.empty())
+        return true; // Two conditional branches.
+      FBB = TBB;
+      TBB = I->getOperand(0).getMBB();
+      Cond.push_back(MachineOperand::CreateImm(Opc));
+      continue;
+    }
+    return true;
+  }
+  return false;
+}
 
+/// Remove the branches at the end of MBB.
+unsigned SuperHInstrInfo::removeBranch(MachineBasicBlock &MBB,
+                                       int *BytesRemoved) const {
+  unsigned Count = 0;
+  int Bytes = 0;
+  MachineBasicBlock::iterator I = MBB.end();
+  while (I != MBB.begin()) {
+    --I;
+    if (I->isDebugInstr())
+      continue;
+    if (I->getOpcode() != SH::BRA && !isCondBranch(I->getOpcode()))
+      break;
+    Bytes += getInstSizeInBytes(*I);
     I->eraseFromParent();
     I = MBB.end();
     ++Count;
   }
-
+  if (BytesRemoved)
+    *BytesRemoved = Bytes;
   return Count;
 }
 
+/// Insert a conditional branch, an unconditional branch, or both.
+unsigned SuperHInstrInfo::insertBranch(
+    MachineBasicBlock &MBB, MachineBasicBlock *TBB, MachineBasicBlock *FBB,
+    ArrayRef<MachineOperand> Cond, const DebugLoc &DL, int *BytesAdded) const {
+  assert(TBB && "insertBranch must not be told to insert a fallthrough");
+  int Bytes = 0;
+  unsigned Count = 0;
+  if (Cond.empty()) {
+    MachineInstr &MI = *BuildMI(&MBB, DL, get(SH::BRA)).addMBB(TBB);
+    Bytes += getInstSizeInBytes(MI);
+    ++Count;
+  } else {
+    MachineInstr &MI = *BuildMI(&MBB, DL, get(Cond[0].getImm())).addMBB(TBB);
+    Bytes += getInstSizeInBytes(MI);
+    ++Count;
+    if (FBB) {
+      MachineInstr &MI2 = *BuildMI(&MBB, DL, get(SH::BRA)).addMBB(FBB);
+      Bytes += getInstSizeInBytes(MI2);
+      ++Count;
+    }
+  }
+  if (BytesAdded)
+    *BytesAdded = Bytes;
+  return Count;
+}
+
+/// Swap BT and BF.
 bool SuperHInstrInfo::reverseBranchCondition(
     SmallVectorImpl<MachineOperand> &Cond) const {
-  assert(Cond.size() == 2 && "Invalid SH branch condition!");
-  Cond[1].setImm(getOppositeCondCode((SHCC::CondCode)Cond[1].getImm()));
+  assert(Cond.size() == 1 && "invalid branch condition");
+  Cond[0].setImm(Cond[0].getImm() == SH::BT ? SH::BF : SH::BT);
   return false;
 }
 
-MachineBasicBlock *
-SuperHInstrInfo::getBranchDestBlock(const MachineInstr &MI) const {
-  LLVM_DEBUG(dbgs() << "getBranchDestBlock" << "\n");
-
-  if (MI.isBranch())
-    return MI.getOperand(0).getMBB();
-
-  llvm_unreachable("unimplemented branch instructions");
-}
-
-void SuperHInstrInfo::insertIndirectBranch(MachineBasicBlock &MBB,
-                                        MachineBasicBlock &NewDestBB,
-                                        MachineBasicBlock &RestoreBB,
-                                        const DebugLoc &DL, int64_t BrOffset,
-                                        RegScavenger *RS) const {
-  // NOTE:  If a BRA instruction would be in range, use that as an
-  //        "indirect" jump, otherwise we'll need to use JMP
-  //        and load the address from the constant pool.
-  if (isBranchOffsetInRange(SH::BRA, BrOffset)) {
-    BuildMI(&MBB, DL, get(SH::BRA)).addMBB(&NewDestBB);
-  } else {
-    BuildMI(&MBB, DL, get(SH::JMP)).addMBB(&NewDestBB);
+/// Return the size of an instruction in bytes. For the first instruction
+/// of a bundle (a delayed branch and its slot instruction, without a BUNDLE
+/// header), return the size of the whole bundle, as the asm printer does.
+unsigned SuperHInstrInfo::getInstSizeInBytes(const MachineInstr &MI) const {
+  if (MI.isBundle() || (MI.isBundledWithSucc() && !MI.isBundledWithPred())) {
+    unsigned Size = MI.isBundle() ? 0 : getSingleInstSize(MI);
+    MachineBasicBlock::const_instr_iterator I = MI.getIterator();
+    MachineBasicBlock::const_instr_iterator E = MI.getParent()->instr_end();
+    while (++I != E && I->isBundledWithPred())
+      Size += getSingleInstSize(*I);
+    return Size;
   }
+  return getSingleInstSize(MI);
 }
 
-bool SuperHInstrInfo::isBranchOffsetInRange(unsigned BranchOp,
-                                            int64_t BrOffset) const {
-
-  LLVM_DEBUG(dbgs() << "isBranchOffsetInRange " << BrOffset << "\n");
-  switch (BranchOp) {
+/// Return the size of one instruction in bytes, without the other
+/// instructions of its bundle.
+unsigned SuperHInstrInfo::getSingleInstSize(const MachineInstr &MI) const {
+  if (MI.isInlineAsm()) {
+    const MachineFunction &MF = *MI.getParent()->getParent();
+    return getInlineAsmLength(MI.getOperand(0).getSymbolName(),
+                              MF.getTarget().getMCAsmInfo());
+  }
+  switch (MI.getOpcode()) {
+  case SH::CONSTPOOL_ENTRY:
+    return MI.getOperand(2).getImm();
+  case SH::MOVi32:
+  case SH::FRAMEADDR:
+  case SH::FPUL_LOAD:
+  case SH::FPUL_STORE:
+    return 4;
+  case SH::FLOAD_D:
+  case SH::FSTORE_D:
+    return 6;
+  case SH::FPSCR_TOGGLE_PR:
+    return 10;
   default:
-    llvm_unreachable("unexpected opcode!");
-  case SH::BR:
-  case SH::BRCC:
-  case SH::BRSCC:
-    return true;
-  case SH::BF:
-  case SH::BT:
-  case SH::BFS:
-  case SH::BTS:
-    return isIntN(8, BrOffset);
-  case SH::BRA:
-  case SH::BSR:
-    return isIntN(12, BrOffset) && (BrOffset % 2 == 0); 
+    break;
+  }
+  const MCInstrDesc &Desc = MI.getDesc();
+  if (Desc.isPseudo() && Desc.getSize() == 0)
+    return 0;
+  unsigned Size = Desc.getSize();
+  // An empty delay slot will hold a nop.
+  if (Desc.hasDelaySlot() && !MI.isBundledWithSucc())
+    Size += 2;
+  return Size;
+}
+
+/// Put the constant Imm in Reg.
+void SuperHInstrInfo::loadImmediate(MachineBasicBlock &MBB,
+                                    MachineBasicBlock::iterator MI,
+                                    const DebugLoc &DL, Register Reg,
+                                    int64_t Imm,
+                                    MachineInstr::MIFlag Flag) const {
+  if (isInt<8>(Imm)) {
+    BuildMI(MBB, MI, DL, get(SH::MOVri), Reg).addImm(Imm).setMIFlag(Flag);
+    return;
+  }
+  BuildMI(MBB, MI, DL, get(SH::MOVi32), Reg)
+      .addImm(SignExtend64<32>(Imm))
+      .setMIFlag(Flag);
+}
+
+/// Set Dst to Base + Offset.
+void SuperHInstrInfo::addFrameOffset(MachineBasicBlock &MBB,
+                                     MachineBasicBlock::iterator MI,
+                                     const DebugLoc &DL, Register Dst,
+                                     Register Base, int64_t Offset) const {
+  if (isInt<8>(Offset) || Offset == 0) {
+    BuildMI(MBB, MI, DL, get(SH::MOVrr), Dst).addReg(Base);
+    if (Offset != 0)
+      BuildMI(MBB, MI, DL, get(SH::ADDri), Dst).addReg(Dst).addImm(Offset);
+    return;
+  }
+  loadImmediate(MBB, MI, DL, Dst, Offset);
+  BuildMI(MBB, MI, DL, get(SH::ADDrr), Dst).addReg(Dst).addReg(Base);
+}
+
+/// Push Reg on the stack.
+void SuperHInstrInfo::pushRegister(MachineBasicBlock &MBB,
+                                   MachineBasicBlock::iterator MI,
+                                   const DebugLoc &DL, MCRegister Reg) const {
+  auto F = MachineInstr::FrameSetup;
+  if (SH::GPRRegClass.contains(Reg)) {
+    BuildMI(MBB, MI, DL, get(SH::MOVL_STM), SH::R15)
+        .addReg(Reg, RegState::Kill)
+        .addReg(SH::R15)
+        .setMIFlag(F);
+  } else if (SH::FR32RegClass.contains(Reg)) {
+    BuildMI(MBB, MI, DL, get(SH::FMOVS_STM), SH::R15)
+        .addReg(Reg, RegState::Kill)
+        .addReg(SH::R15)
+        .setMIFlag(F);
+  } else if (Reg == SH::FPUL) {
+    BuildMI(MBB, MI, DL, get(SH::STS_FPUL_STM), SH::R15)
+        .addReg(Reg, RegState::Kill)
+        .addReg(SH::R15)
+        .setMIFlag(F);
+  } else {
+    unsigned Opc = Reg == SH::PR     ? SH::PR_STM
+                   : Reg == SH::MACH ? SH::MACH_STM
+                   : Reg == SH::MACL ? SH::MACL_STM
+                                     : 0;
+    assert(Opc && "cannot push this register");
+    BuildMI(MBB, MI, DL, get(Opc), SH::R15).addReg(SH::R15).setMIFlag(F);
   }
 }
 
+/// Pop Reg from the stack.
+void SuperHInstrInfo::popRegister(MachineBasicBlock &MBB,
+                                  MachineBasicBlock::iterator MI,
+                                  const DebugLoc &DL, MCRegister Reg) const {
+  auto F = MachineInstr::FrameDestroy;
+  if (SH::GPRRegClass.contains(Reg)) {
+    BuildMI(MBB, MI, DL, get(SH::MOVL_LDP), Reg)
+        .addReg(SH::R15, RegState::Define)
+        .addReg(SH::R15)
+        .setMIFlag(F);
+  } else if (SH::FR32RegClass.contains(Reg)) {
+    BuildMI(MBB, MI, DL, get(SH::FMOVS_LDP), Reg)
+        .addReg(SH::R15, RegState::Define)
+        .addReg(SH::R15)
+        .setMIFlag(F);
+  } else if (Reg == SH::FPUL) {
+    BuildMI(MBB, MI, DL, get(SH::LDS_FPUL_LDP), Reg)
+        .addReg(SH::R15, RegState::Define)
+        .addReg(SH::R15)
+        .setMIFlag(F);
+  } else {
+    unsigned Opc = Reg == SH::PR     ? SH::PR_LDP
+                   : Reg == SH::MACH ? SH::MACH_LDP
+                   : Reg == SH::MACL ? SH::MACL_LDP
+                                     : 0;
+    assert(Opc && "cannot pop this register");
+    BuildMI(MBB, MI, DL, get(Opc), SH::R15).addReg(SH::R15).setMIFlag(F);
+  }
+}
 
-bool SuperHInstrInfo::isBranchAnalyzable(unsigned Opc) const {
-  switch(Opc) {
+/// Expand the pseudo instructions after register allocation.
+bool SuperHInstrInfo::expandPostRAPseudo(MachineInstr &MI) const {
+  switch (MI.getOpcode()) {
+  case SH::MOVi32:
+    expandMOVi32(MI);
+    return true;
+  case SH::FLOAD_D:
+  case SH::FSTORE_D:
+  case SH::FPUL_LOAD:
+  case SH::FPUL_STORE:
+    expandMemPseudo(MI);
+    return true;
+  case SH::FPSCR_TOGGLE_PR:
+    expandTogglePR(MI);
+    return true;
   default:
     return false;
-  case SH::BR:
-  case SH::BRCC:
-  case SH::BRSCC:
-      return true;
   }
 }
 
-void 
-SuperHInstrInfo::analyzeCondBr(const MachineInstr *Inst, unsigned Opc,
-                   MachineBasicBlock *&MBB,
-                   SmallVectorImpl<MachineOperand> &Cond) const {
-  assert(isBranchAnalyzable(Opc) && "Not an analyzable branch");
-  int NumOp = Inst->getNumExplicitOperands();
+/// Expand MOVi32. The two-instruction forms do not change T.
+void SuperHInstrInfo::expandMOVi32(MachineInstr &MI) const {
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineFunction &MF = *MBB.getParent();
+  DebugLoc DL = MI.getDebugLoc();
+  Register Rd = MI.getOperand(0).getReg();
+  int32_t V = static_cast<int32_t>(MI.getOperand(1).getImm());
+  auto Mov = [&](int64_t C) {
+    BuildMI(MBB, MI, DL, get(SH::MOVri), Rd).addImm(C);
+  };
+  auto Op1 = [&](unsigned Opc) {
+    BuildMI(MBB, MI, DL, get(Opc), Rd).addReg(Rd, RegState::Kill);
+  };
 
-  MBB = Inst->getOperand(0).getMBB();
-  Cond.push_back(MachineOperand::CreateImm(Opc));
-
-  for (int i = 1; i < NumOp; i++)
-    Cond.push_back(Inst->getOperand(i));
+  if (isInt<8>(V)) {
+    Mov(V);
+  } else if (V >= 128 && V <= 255) {
+    Mov(V - 256);
+    Op1(SH::EXTUB);
+  } else if (V >= 0xff80 && V <= 0xffff) {
+    Mov(V - 0x10000);
+    Op1(SH::EXTUW);
+  } else if (isInt<8>(~V)) {
+    Mov(~V);
+    Op1(SH::NOT);
+  } else if ((V & 0xff) == 0 && isInt<8>(V >> 8) && (V >> 8 << 8) == V) {
+    Mov(V >> 8);
+    Op1(SH::SHLL8);
+  } else if ((V & 0xffff) == 0 && isInt<8>(V >> 16) && (V >> 16 << 16) == V) {
+    Mov(V >> 16);
+    Op1(SH::SHLL16);
+  } else if ((V & 3) == 0 && isInt<8>(V >> 2) && (V >> 2 << 2) == V) {
+    Mov(V >> 2);
+    Op1(SH::SHLL2);
+  } else {
+    // A load from the constant pool: mov.w for 16-bit values, else mov.l.
+    LLVMContext &Ctx = MF.getFunction().getContext();
+    MachineConstantPool *MCP = MF.getConstantPool();
+    bool Short = isInt<16>(V);
+    Type *Ty = Short ? Type::getInt16Ty(Ctx) : Type::getInt32Ty(Ctx);
+    unsigned CPI = MCP->getConstantPoolIndex(ConstantInt::get(Ty, V, true),
+                                             Align(Short ? 2 : 4));
+    BuildMI(MBB, MI, DL, get(Short ? SH::MOVW_PC : SH::MOVL_PC), Rd)
+        .addConstantPoolIndex(CPI);
+  }
+  MI.eraseFromParent();
 }
 
-void 
-SuperHInstrInfo::buildCondBr(MachineBasicBlock &MBB, MachineBasicBlock *TBB,
-                 const DebugLoc &DL, ArrayRef<MachineOperand> &Cond) const {
-  unsigned Opc = Cond[0].getImm();
-  const MCInstrDesc &MCID = get(Opc);
-  MachineInstrBuilder MIB = BuildMI(&MBB, DL, MCID);
+/// Expand the 64-bit floating-point loads and stores, and the spills of
+/// FPUL. They use @rn+ and @-rn, and give the address register back its
+/// value (unless the instruction kills it).
+void SuperHInstrInfo::expandMemPseudo(MachineInstr &MI) const {
+  MachineBasicBlock &MBB = *MI.getParent();
+  DebugLoc DL = MI.getDebugLoc();
+  MachineOperand &AddrMO = MI.getOperand(1);
+  Register A = AddrMO.getReg();
+  bool AddrKilled = AddrMO.isKill() && A != SH::R15;
+  Register V = MI.getOperand(0).getReg();
+  auto AddImm = [&](int64_t N) {
+    BuildMI(MBB, MI, DL, get(SH::ADDri), A).addReg(A).addImm(N);
+  };
 
-  MIB.addMBB(TBB);
-  for (unsigned i = 1; i < Cond.size(); ++i) {
-    assert((Cond[i].isImm() || Cond[i].isReg()) &&
-           "Cannot copy operand for conditional branch!");
-    MIB.add(Cond[i]);
+  switch (MI.getOpcode()) {
+  case SH::FLOAD_D:
+  case SH::FSTORE_D: {
+    // drN: frN is the high word, frN+1 the low word. In memory, the low
+    // word is first in little-endian mode.
+    Register Hi = RI.getSubReg(V, SH::sub_fhi);
+    Register Lo = RI.getSubReg(V, SH::sub_flo);
+    Register First = STI.isLittleEndian() ? Lo : Hi;
+    Register Second = STI.isLittleEndian() ? Hi : Lo;
+    if (MI.getOpcode() == SH::FLOAD_D) {
+      BuildMI(MBB, MI, DL, get(SH::FMOVS_LDP), First)
+          .addReg(A, RegState::Define)
+          .addReg(A);
+      BuildMI(MBB, MI, DL, get(SH::FMOVS_LD), Second).addReg(A);
+      if (!AddrKilled)
+        AddImm(-4);
+    } else {
+      bool Kill = MI.getOperand(0).isKill();
+      AddImm(8);
+      BuildMI(MBB, MI, DL, get(SH::FMOVS_STM), A)
+          .addReg(Second, getKillRegState(Kill))
+          .addReg(A);
+      BuildMI(MBB, MI, DL, get(SH::FMOVS_STM), A)
+          .addReg(First, getKillRegState(Kill))
+          .addReg(A);
+    }
+    break;
   }
-  MIB->setImplicitPhysRegDefsDead();
+  case SH::FPUL_LOAD:
+    BuildMI(MBB, MI, DL, get(SH::LDS_FPUL_LDP), SH::FPUL)
+        .addReg(A, RegState::Define)
+        .addReg(A);
+    if (!AddrKilled)
+      AddImm(-4);
+    break;
+  case SH::FPUL_STORE:
+    AddImm(4);
+    BuildMI(MBB, MI, DL, get(SH::STS_FPUL_STM), A)
+        .addReg(SH::FPUL, getKillRegState(MI.getOperand(0).isKill()))
+        .addReg(A);
+    break;
+  }
+  MI.eraseFromParent();
+}
+
+/// Expand a change of FPSCR.PR: fpchg on the SH-4A, else
+///   sts fpscr,t1; mov #8,t2; shll16 t2; xor t2,t1; lds t1,fpscr
+void SuperHInstrInfo::expandTogglePR(MachineInstr &MI) const {
+  MachineBasicBlock &MBB = *MI.getParent();
+  DebugLoc DL = MI.getDebugLoc();
+  if (STI.hasSH4A()) {
+    BuildMI(MBB, MI, DL, get(SH::FPCHG));
+    MI.eraseFromParent();
+    return;
+  }
+  Register T1 = MI.getOperand(0).getReg();
+  Register T2 = MI.getOperand(1).getReg();
+  BuildMI(MBB, MI, DL, get(SH::FPSCR_ST), T1);
+  BuildMI(MBB, MI, DL, get(SH::MOVri), T2).addImm(8);
+  BuildMI(MBB, MI, DL, get(SH::SHLL16), T2).addReg(T2, RegState::Kill);
+  BuildMI(MBB, MI, DL, get(SH::XORrr), T1)
+      .addReg(T1, RegState::Kill)
+      .addReg(T2, RegState::Kill);
+  BuildMI(MBB, MI, DL, get(SH::FPSCR_LD)).addReg(T1, RegState::Kill);
+  MI.eraseFromParent();
 }

@@ -6,38 +6,35 @@
 //
 //===----------------------------------------------------------------------===//
 
-#ifndef LLVM_SUPERH_MCINST_LOWER_H
-#define LLVM_SUPERH_MCINST_LOWER_H
-
-#include "SuperHSubtarget.h"
-#include "llvm/Support/Compiler.h"
+#ifndef LLVM_LIB_TARGET_SUPERH_SUPERHMCINSTLOWER_H
+#define LLVM_LIB_TARGET_SUPERH_SUPERHMCINSTLOWER_H
 
 namespace llvm {
 
 class AsmPrinter;
-class MachineInstr;
-class MachineOperand;
 class MCContext;
 class MCInst;
 class MCOperand;
-class MCSymbol;
+class MachineInstr;
+class MachineOperand;
 
-/// Lowers `MachineInstr` objects into `MCInst` objects.
+/// Lower a MachineInstr to an MCInst.
 class SuperHMCInstLower {
+  MCContext &Ctx;
+  AsmPrinter &Printer;
+
 public:
   SuperHMCInstLower(MCContext &Ctx, AsmPrinter &Printer)
       : Ctx(Ctx), Printer(Printer) {}
 
-  /// Lowers a `MachineInstr` into a `MCInst`.
-  void lowerInstruction(const MachineInstr &MI, MCInst &OutMI) const;
-  MCOperand lowerSymbolOperand(const MachineOperand &MO, MCSymbol *Sym,
-                               const SuperHSubtarget &Subtarget) const;
+  /// Lower MI to OutMI.
+  void lower(const MachineInstr &MI, MCInst &OutMI) const;
 
-private:
-  MCContext &Ctx;
-  AsmPrinter &Printer;
+  /// Lower one operand. Return false if the operand has no MC form (an
+  /// implicit register or a register mask).
+  bool lowerOperand(const MachineOperand &MO, MCOperand &MCOp) const;
 };
 
-} // end namespace llvm
+} // namespace llvm
 
-#endif // LLVM_SUPERH_MCINST_LOWER_H
+#endif // LLVM_LIB_TARGET_SUPERH_SUPERHMCINSTLOWER_H
