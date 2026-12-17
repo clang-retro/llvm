@@ -102,6 +102,8 @@ enum MachineTypes : unsigned {
   IMAGE_FILE_MACHINE_ARM64EC = 0xA641,
   IMAGE_FILE_MACHINE_ARM64X = 0xA64E,
   IMAGE_FILE_MACHINE_EBC = 0xEBC,
+  IMAGE_FILE_MACHINE_ALPHA = 0x184,
+  IMAGE_FILE_MACHINE_ALPHA64 = 0x284,
   IMAGE_FILE_MACHINE_I386 = 0x14C,
   IMAGE_FILE_MACHINE_IA64 = 0x200,
   IMAGE_FILE_MACHINE_M32R = 0x9041,
@@ -436,6 +438,34 @@ enum RelocationTypesMips : unsigned {
   IMAGE_REL_MIPS_PAIR = 0x0025,
 };
 
+/// Relocation types for Windows NT on DEC Alpha (IMAGE_FILE_MACHINE_ALPHA).
+enum RelocationTypesAlpha : unsigned {
+  IMAGE_REL_ALPHA_ABSOLUTE = 0x0000,
+  IMAGE_REL_ALPHA_REFLONG = 0x0001,
+  IMAGE_REL_ALPHA_REFQUAD = 0x0002,
+  IMAGE_REL_ALPHA_GPREL32 = 0x0003,
+  IMAGE_REL_ALPHA_LITERAL = 0x0004,
+  IMAGE_REL_ALPHA_LITUSE = 0x0005,
+  IMAGE_REL_ALPHA_GPDISP = 0x0006,
+  IMAGE_REL_ALPHA_BRADDR = 0x0007,
+  IMAGE_REL_ALPHA_HINT = 0x0008,
+  IMAGE_REL_ALPHA_INLINE_REFLONG = 0x0009,
+  IMAGE_REL_ALPHA_REFHI = 0x000A,
+  IMAGE_REL_ALPHA_REFLO = 0x000B,
+  IMAGE_REL_ALPHA_PAIR = 0x000C,
+  IMAGE_REL_ALPHA_MATCH = 0x000D,
+  IMAGE_REL_ALPHA_SECTION = 0x000E,
+  IMAGE_REL_ALPHA_SECREL = 0x000F,
+  IMAGE_REL_ALPHA_REFLONGNB = 0x0010,
+  IMAGE_REL_ALPHA_SECRELLO = 0x0011,
+  IMAGE_REL_ALPHA_SECRELHI = 0x0012,
+  IMAGE_REL_ALPHA_REFQ3 = 0x0013,
+  IMAGE_REL_ALPHA_REFQ2 = 0x0014,
+  IMAGE_REL_ALPHA_REFQ1 = 0x0015,
+  IMAGE_REL_ALPHA_GPRELLO = 0x0016,
+  IMAGE_REL_ALPHA_GPRELHI = 0x0017,
+};
+
 /// Relocation types for Windows NT on PowerPC (little-endian). The low byte is
 /// the type. The flag bits above the low byte can be added to a type.
 enum RelocationTypesPPC : unsigned {
@@ -475,6 +505,42 @@ enum RelocationTypesPPC : unsigned {
   /// holds the address of the symbol.
   IMAGE_REL_PPC_TOCDEFN = 0x0800,
 };
+
+/// Returns true if the SymbolTableIndex field of a relocation of type \p Type
+/// holds a value and not a symbol index. This is so for the PAIR relocations
+/// of MIPS, PowerPC and Alpha (the low 16 bits of the address) and for the
+/// Alpha MATCH (byte offset of the matching instruction), LITUSE (kind of the
+/// use) and GPDISP (byte offset of the second instruction) relocations.
+inline bool relocationHasValue(uint16_t Machine, uint16_t Type) {
+  switch (Machine) {
+  case IMAGE_FILE_MACHINE_R4000:
+    return Type == IMAGE_REL_MIPS_PAIR;
+  case IMAGE_FILE_MACHINE_POWERPC:
+  case IMAGE_FILE_MACHINE_POWERPCFP:
+    return (Type & IMAGE_REL_PPC_TYPEMASK) == IMAGE_REL_PPC_PAIR;
+  case IMAGE_FILE_MACHINE_ALPHA:
+    return Type == IMAGE_REL_ALPHA_PAIR || Type == IMAGE_REL_ALPHA_MATCH ||
+           Type == IMAGE_REL_ALPHA_LITUSE || Type == IMAGE_REL_ALPHA_GPDISP;
+  default:
+    return false;
+  }
+}
+
+/// Returns the value in the SymbolTableIndex field \p Index of a relocation
+/// for which relocationHasValue() is true. The value of a PAIR relocation is
+/// a signed 16-bit number. The other values are unsigned.
+inline int64_t getRelocationValue(uint16_t Machine, uint16_t Type,
+                                  uint32_t Index) {
+  bool IsPair =
+      (Machine == IMAGE_FILE_MACHINE_R4000 && Type == IMAGE_REL_MIPS_PAIR) ||
+      ((Machine == IMAGE_FILE_MACHINE_POWERPC ||
+        Machine == IMAGE_FILE_MACHINE_POWERPCFP) &&
+       (Type & IMAGE_REL_PPC_TYPEMASK) == IMAGE_REL_PPC_PAIR) ||
+      (Machine == IMAGE_FILE_MACHINE_ALPHA && Type == IMAGE_REL_ALPHA_PAIR);
+  if (IsPair)
+    return static_cast<int16_t>(Index);
+  return Index;
+}
 
 enum DynamicRelocationType : unsigned {
   IMAGE_DYNAMIC_RELOCATION_GUARD_RF_PROLOGUE = 1,

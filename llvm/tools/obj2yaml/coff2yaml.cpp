@@ -224,7 +224,8 @@ void COFFDumper::dumpSections(unsigned NumSections) {
       COFFYAML::Relocation Rel;
       object::symbol_iterator Sym = Reloc.getSymbol();
       if (Sym == Obj.symbol_end()) {
-        // A MIPS PAIR relocation has a displacement, not a symbol.
+        // Some relocations hold a value in SymbolTableIndex (for example
+        // PAIR).
         Rel.SymbolTableIndex = reloc->SymbolTableIndex;
         Rel.VirtualAddress = reloc->VirtualAddress;
         Rel.Type = reloc->Type;

@@ -12,6 +12,8 @@
 ; RUN: llvm-readobj %t.a | FileCheck --check-prefix=MIPS %s
 ; RUN: llvm-dlltool -m mips -d %s -l %t.a
 ; RUN: llvm-readobj %t.a | FileCheck --check-prefix=MIPS %s
+; RUN: llvm-dlltool -m alpha -d %s -l %t.a
+; RUN: llvm-readobj %t.a | FileCheck --check-prefix=ALPHA %s
 
 LIBRARY test.dll
 EXPORTS
@@ -25,3 +27,4 @@ TestFunction
 ; ARMCE: Arch: arm{{$}}
 ; ARM64: Format: COFF-ARM64
 ; MIPS: Format: COFF-MIPS
+; ALPHA: Format: COFF-Alpha

@@ -583,6 +583,14 @@ std::string Triple::computeDataLayout(StringRef ABIName) const {
     return "e-m:e-p:32:32:32-a:0-n16:32-"
            "i64:64:64-i32:32:32-i16:16:16-i1:8:8-f32:32:32-f64:64:64-"
            "v32:32:32-v64:64:64-v512:512:512-v1024:1024:1024-v2048:2048:2048";
+  case Triple::alpha:
+    // DEC Alpha: 64-bit registers. Windows NT uses 32-bit pointers (sign
+    // extended in the registers); the other systems use 64-bit pointers.
+    // Stack alignment is 16 bytes.
+    if (isOSWindows())
+      return "e" + getManglingComponent(*this).str() +
+             "-p:32:32-i64:64-n64-S128";
+    return "e-m:e-p:64:64-i64:64-n64-S128";
   case Triple::ia64:
     // IA-64 (Itanium): little-endian LP64, 80-bit long double (carried over
     // from the pre-removal backend's "e-f80:128:128"), 128-bit stack align.

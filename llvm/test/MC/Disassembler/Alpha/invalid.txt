@@ -1,0 +1,11 @@
+# Test that the Alpha disassembler rejects reserved encodings.
+
+# RUN: llvm-mc -triple=alpha-pc-windows-gnu -disassemble %s 2>&1 | FileCheck %s
+
+## Opcode 0x01 is reserved.
+# CHECK: warning: invalid instruction encoding
+0x00 0x00 0x00 0x04
+
+## LDBU needs the BWX extension, which EV4 does not have.
+# CHECK: warning: invalid instruction encoding
+0x01 0x00 0x30 0x28
