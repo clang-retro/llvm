@@ -11,8 +11,11 @@ speculation. This page tells how. Refer to
 The MachinePipeliner pass sends a single-block loop that ends with
 `br.cond` to itself to the target. The target accepts the loop if:
 
-- The loop condition is a compare in the loop, and only the branch reads
-  it.
+- The loop condition is a compare in the loop, or a compare and up to
+  three parallel compares (`cmp.and`, `cmp.or`) to the same predicate.
+  Only the branch reads the condition. The code after the loop can read
+  the result of the first compare: the target computes it again after
+  the loop.
 - The schedule puts the compare in the last stage. Thus, when a check
   finds a NaT, no earlier iteration has a stage that is not complete.
 - The stages before the last one (the speculative stages) have no store,
@@ -24,6 +27,8 @@ The MachinePipeliner pass sends a single-block loop that ends with
   next iteration. This stage also runs before the first iteration
   starts, with values that are not correct.
 - No FP value goes to the next iteration.
+- The code after the loop can read a general register PHI of the loop. It
+  gets the value of the PHI in the last iteration.
 - The loop does not use `ar.ec` and has no call or inline assembly.
 
 `-mllvm -ia64-pipeline-while-loops=false` disables these loops.
@@ -35,7 +40,9 @@ The last stage is `L` (the number of stages minus one).
 - Stages `0` to `L - 1` have no qualifying predicate. Their loads become
   `ld.s`. These stages run for iterations that the loop condition does
   not yet permit.
-- Stage `L` runs under `p(16+L)`. The compare writes `p(15+L)`.
+- Stage `L` runs under `p(16+L)`. The compare writes `p(15+L)`. The
+  parallel compares of the loop condition also write `p(15+L)`. A stop
+  comes between the compare and the parallel compares.
 - `br.wtop` closes the loop. It branches on `p(15+L)`. When the predicate
   is 1, it rotates the registers. When the predicate is 0 and `ar.ec` is
   more than 1, it decreases `ar.ec`, rotates the registers and branches.
@@ -58,6 +65,51 @@ iteration:
         adds r8 = 8, r8
         (p17) br.wtop.sptk .LBB1_2
 ```
+
+## Search loops
+
+A search loop has two exits. For example, `strchr` stops at the key and
+at the end of the string. The loop has two blocks, and the pipeliner
+accepts only a loop with one block. The IR pass `ia64-loop-exit-merge`
+makes the two blocks one block before instruction selection.
+
+- The pass examines innermost loops with two blocks: a header and a
+  latch that both exit.
+- If the latch has no instruction that can fault or has side effects,
+  the pass moves the latch into the header.
+- Else, if the header has no such instruction, the pass runs the header
+  once before the loop. Then the latch comes first in the iteration, and
+  the pass moves the header into it. This is the usual shape after loop
+  rotation: the latch loads the value that the header tests.
+- The new block exits if one of the two exit conditions is true:
+  `or i1 %e1, freeze(%e2)`. A new block after the loop then goes to the
+  first exit if `%e1` is true, else to the second exit. With one exit
+  block, `select` gives the values of its PHIs.
+- The moved block runs in the iteration that leaves through the first
+  exit. Its instructions do not fault, and the pass removes their poison
+  flags.
+- The pass moves at most 8 instructions. Loads cannot move in IR, so a
+  loop that loads in both blocks (`strcmp`) does not change.
+
+The backend makes the `or` a compare and a parallel compare. Example
+(`strchr`, 4 stages):
+
+```
+.LBB0_4:
+        (p19) chk.s.m r9, .LBB0_10
+        (p19) chk.s.m r10, .LBB0_10
+        (p19) cmp.ne p18, p0 = r3, r9
+        ld1.s r15 = [r32]
+        sxt1 r14 = r11
+        adds r32 = 1, r32
+        ;;
+        (p19) cmp.ne.and p18, p0 = 0, r10
+        (p18) br.wtop.sptk .LBB0_4
+```
+
+`-mllvm -ia64-loop-exit-merge=false` disables the pass.
+`-mllvm -ia64-loop-exit-merge-max=N` sets the maximum number of
+instructions to move.
 
 ## Speculation and recovery
 
@@ -101,11 +153,13 @@ iteration, and a Ski test can compare its results with the plain loop.
 
 ## Limits
 
-- A general register value of the kernel must not live longer than the
-  initiation interval, as in counted loops. A walk along a list keeps the
-  pointer for the next iteration and for the compare, so a copy can make
-  the kernel two cycles long. This loop is not faster than the plain
-  loop.
+- A general register value that lives for more than one iteration of the
+  kernel goes through PHIs, and the register allocator can add copies.
+  A copy can add one cycle to the kernel. A walk along a list is not
+  faster than the plain loop. Rotating general registers will remove
+  these copies.
+- The compare and the parallel compares of the loop condition need two
+  instruction groups.
 - If a general register value of a speculative stage is NaT and the
   register allocator spills it with `st8`, the store causes a NaT
   consumption fault. Kernels are small, so the allocator usually does

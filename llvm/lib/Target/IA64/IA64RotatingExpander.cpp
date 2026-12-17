@@ -109,7 +109,7 @@ IA64RotatingExpander::IA64RotatingExpander(
 /// than their results: loads become ld.s, and nothing else can fault or
 /// store.
 bool IA64RotatingExpander::analyzeWhileInstr(MachineInstr &MI, const Slot &S) {
-  if (&MI == ExitCmp)
+  if (llvm::is_contained(ExitChain, &MI))
     return S.Stage == NumStages - 1 ||
            reject("a loop condition that is not in the last stage");
   if (!isSpeculative(S.Stage))
@@ -129,7 +129,6 @@ bool IA64RotatingExpander::analyzeWhileInstr(MachineInstr &MI, const Slot &S) {
 /// it needs. Return false if the expander cannot keep the value.
 bool IA64RotatingExpander::analyzeValue(Register Reg, Value &V) {
   const Slot &D = Slots.find(V.Def)->second;
-  int DefCycle = D.Stage * II + D.Offset;
   // Check a use in the slot U of a value from Carried (0 or 1) source
   // iterations before.
   auto CheckUse = [&](const Slot &U, int Carried) {
@@ -144,10 +143,9 @@ bool IA64RotatingExpander::analyzeValue(Register Reg, Value &V) {
       V.Hi = std::max(V.Hi, Dist);
       return true;
     }
-    // A general register value that lives longer than II cycles needs a
-    // copy in each iteration, after its definition is complete.
-    if (U.Stage * II + U.Offset + Carried * II - DefCycle > II)
-      return reject("a general register value that lives longer than II");
+    // A general register value that a use reads D > 1 iterations of the
+    // kernel later goes through a chain of D PHIs (see olderValue). The
+    // register allocator makes a copy for each PHI that it cannot coalesce.
     return true;
   };
 
@@ -156,6 +154,10 @@ bool IA64RotatingExpander::analyzeValue(Register Reg, Value &V) {
       V.LiveOut = true;
       continue;
     }
+    // expandWhile copies the first compare of the loop condition to the
+    // code after the loop that reads its predicate.
+    if (CondLiveOut && &UseMI == ExitChain.front())
+      V.LiveOut = true;
     if (UseMI.isPHI())
       continue; // V.Phi: its uses follow.
     const Slot *U = getSlot(&UseMI);
@@ -167,6 +169,8 @@ bool IA64RotatingExpander::analyzeValue(Register Reg, Value &V) {
   if (V.Phi) {
     for (MachineInstr &UseMI :
          MRI.use_nodbg_instructions(V.Phi->getOperand(0).getReg())) {
+      if (UseMI.getParent() != &Loop)
+        continue; // V.PhiLiveOut.
       const Slot *U = getSlot(&UseMI);
       if (!U)
         return reject("a PHI use that the schedule does not hold");
@@ -184,6 +188,13 @@ bool IA64RotatingExpander::analyzeValue(Register Reg, Value &V) {
   return true;
 }
 
+/// Return true if an instruction after the loop reads \p Reg.
+bool IA64RotatingExpander::hasUseAfterLoop(Register Reg) const {
+  return llvm::any_of(
+      MRI.use_nodbg_instructions(Reg),
+      [&](const MachineInstr &MI) { return MI.getParent() != &Loop; });
+}
+
 bool IA64RotatingExpander::analyze() {
   if (NumStages < 2 || NumStages > NumRotPRs)
     return reject("the number of stages");
@@ -191,9 +202,13 @@ bool IA64RotatingExpander::analyze() {
   // check finds a NaT, no earlier iteration has a stage to finish, and the
   // recovery code can start the kernel again.
   if (IsWhile) {
-    ExitCmp = MRI.getUniqueVRegDef(EndLoop.getOperand(0).getReg());
-    if (!ExitCmp || ExitCmp->getParent() != &Loop)
+    if (!TII.getLoopConditionChain(MRI, EndLoop.getOperand(0).getReg(), Loop,
+                                   ExitChain))
       return reject("the loop condition");
+    ExitCmp = ExitChain.back();
+    for (MachineInstr *MI : ExitChain)
+      ExitPreds.push_back(MI->getOperand(0).getReg());
+    CondLiveOut = hasUseAfterLoop(ExitPreds.front());
   }
   for (MachineBasicBlock *Pred : Loop.predecessors()) {
     if (Pred == &Loop)
@@ -232,7 +247,7 @@ bool IA64RotatingExpander::analyze() {
       return reject("an instruction that the schedule does not hold");
     if (IsWhile && !analyzeWhileInstr(MI, *S))
       return false;
-    if (&MI == ExitCmp)
+    if (llvm::is_contained(ExitChain, &MI))
       continue; // It writes p(15+L): see expandWhile.
     // The speculative stages of a while loop run in each iteration of the
     // kernel: they are not predicated, so their values need no old value.
@@ -289,9 +304,21 @@ bool IA64RotatingExpander::analyze() {
       return reject("a loop value from a speculative stage after the first");
     It->second.Phi = &Phi;
     It->second.Init = Phi.getOperand(LoopIdx == 1 ? 3 : 1).getReg();
-    for (MachineInstr &UseMI : MRI.use_nodbg_instructions(Res))
-      if (UseMI.getParent() != &Loop || UseMI.isPHI())
+    for (MachineInstr &UseMI : MRI.use_nodbg_instructions(Res)) {
+      if (UseMI.getParent() == &Loop) {
+        if (UseMI.isPHI())
+          return reject("a PHI that is used by a PHI");
+        // expandWhile copies the first compare of the loop condition to the
+        // code after the loop.
+        if (!CondLiveOut || &UseMI != ExitChain.front())
+          continue;
+      }
+      // expandWhile gives the code after a while loop the value of the PHI
+      // in the last iteration.
+      if (!IsWhile || It->second.IsFP)
         return reject("a PHI that is used after the loop");
+      It->second.PhiLiveOut = true;
+    }
   }
 
   // A tied definition keeps its value if it reads the PHI of its register.
@@ -363,11 +390,12 @@ Register IA64RotatingExpander::prevValue(Register Reg,
 /// from the last iteration of the kernel. Return its result.
 Register IA64RotatingExpander::makePhi(Register Init, Register Next) {
   Register Res = MRI.createVirtualRegister(MRI.getRegClass(Next));
-  BuildMI(Loop, Loop.begin(), DebugLoc(), TII.get(TargetOpcode::PHI), Res)
-      .addReg(Init)
-      .addMBB(EntryBB)
-      .addReg(Next)
-      .addMBB(LatchBB);
+  NewPhis.insert(
+      BuildMI(Loop, Loop.begin(), DebugLoc(), TII.get(TargetOpcode::PHI), Res)
+          .addReg(Init)
+          .addMBB(EntryBB)
+          .addReg(Next)
+          .addMBB(LatchBB));
   return Res;
 }
 
@@ -378,6 +406,11 @@ Register
 IA64RotatingExpander::olderValue(Register Reg, int Back,
                                  SmallVectorImpl<MachineInstr *> &New) {
   Register R = prevValue(Reg, New);
+  if (Back <= 0)
+    return R;
+  Register &Cached = OlderValues[{Reg, Back}];
+  if (Cached)
+    return Cached;
   Register Init = Values.find(Reg)->second.Init;
   for (int I = 0; I < Back; ++I) {
     if (!Init) {
@@ -387,6 +420,7 @@ IA64RotatingExpander::olderValue(Register Reg, int Back,
     }
     R = makePhi(Init, R);
   }
+  Cached = R;
   return R;
 }
 
@@ -413,7 +447,9 @@ Register IA64RotatingExpander::mapUse(Register Reg, int UseStage,
   int Dist = UseStage + Carried - V.Stage;
   if (V.IsFP)
     return IA64::FRRotRegClass.getRegister(V.Rot + Dist);
-  return Dist == 0 ? Reg : prevValue(Reg, New);
+  if (Dist == 0)
+    return Reg;
+  return Dist == 1 ? prevValue(Reg, New) : olderValue(Reg, Dist - 1, New);
 }
 
 /// Map the operands of the body instructions and predicate each one with
@@ -438,11 +474,12 @@ IA64RotatingExpander::rewriteBody(SmallVectorImpl<MachineInstr *> &New) {
     for (MachineOperand &MO : MI->operands()) {
       if (!MO.isReg() || !MO.getReg().isVirtual())
         continue;
+      // The loop condition and its parts go to p(15+L).
+      if (llvm::is_contained(ExitPreds, MO.getReg())) {
+        MO.setReg(IA64::PRRotRegClass.getRegister(NumStages - 2));
+        continue;
+      }
       if (MO.isDef()) {
-        if (MI == ExitCmp) {
-          MO.setReg(IA64::PRRotRegClass.getRegister(NumStages - 2));
-          continue;
-        }
         const Value &V = Values.find(MO.getReg())->second;
         if (V.IsFP)
           MO.setReg(IA64::FRRotRegClass.getRegister(V.Rot));
@@ -588,9 +625,7 @@ void IA64RotatingExpander::expand(LiveIntervals &LIS,
   // the debug values of the body go away: no register holds the value of
   // one iteration all through the loop.
   for (MachineInstr &MI : llvm::make_early_inc_range(Loop)) {
-    if (MI.isPHI() && !PrevValue.empty() &&
-        llvm::is_contained(llvm::make_second_range(PrevValue),
-                           MI.getOperand(0).getReg()))
+    if (NewPhis.contains(&MI))
       continue;
     if (MI.isPHI() || MI.isDebugInstr() || MI.isTerminator())
       MI.eraseFromParent();
@@ -653,6 +688,9 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
   MRI.freezeReservedRegs();
   DebugLoc DL = EndLoop.getDebugLoc();
   SmallVector<MachineInstr *, 16> New;
+  // The loop condition is in rotating predicates: compute it again after
+  // the loop from the last values (analyzeValue made them live out).
+  TII.rematerializeConditionUses(*ExitChain.front(), New);
 
   SetVector<Register> Regs;
   SmallVector<MachineInstr *, 32> Orig;
@@ -741,13 +779,19 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
     return R;
   };
 
-  // The uses after the loop of the values of the body.
+  // The uses after the loop of the values of the body and of the PHIs.
   DenseMap<Register, SmallVector<MachineOperand *, 2>> OutUses;
-  for (auto &[Reg, V] : Values)
+  auto AddOutUses = [&](Register Reg) {
+    for (MachineOperand &MO : MRI.use_operands(Reg))
+      if (MO.getParent()->getParent() != &Loop)
+        OutUses[Reg].push_back(&MO);
+  };
+  for (auto &[Reg, V] : Values) {
     if (V.LiveOut)
-      for (MachineOperand &MO : MRI.use_operands(Reg))
-        if (MO.getParent()->getParent() != &Loop)
-          OutUses[Reg].push_back(&MO);
+      AddOutUses(Reg);
+    if (V.PhiLiveOut)
+      AddOutUses(V.Phi->getOperand(0).getReg());
+  }
 
   // The blocks.
   auto NewBlock = [&](MachineFunction::iterator Where) {
@@ -802,6 +846,8 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
   // Recovery: new registers for the copy of the body, and the PHIs in the
   // init block that start the kernel again with its values.
   DenseMap<Register, Register> Copy;
+  // The values of the loop PHIs for the iteration that recovery runs.
+  DenseMap<Register, Register> PhiValue;
   if (NeedRecovery) {
     for (MachineInstr *MI : Orig)
       for (const MachineOperand &MO : MI->defs())
@@ -849,7 +895,6 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
     }
     // The values of the loop PHIs for the iteration that recovery runs.
     New.push_back(BuildMI(Recovery, DL, TII.get(IA64::CLRRRB)));
-    DenseMap<Register, Register> PhiValue;
     for (auto &[Reg, V] : Values) {
       if (!V.Phi)
         continue;
@@ -886,9 +931,36 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
         BuildMI(Recovery, DL, TII.get(IA64::BR_NOTCALL)).addMBB(Merge));
   }
 
+  // Give the uses after the loop of \p Reg the value \p Kernel from the
+  // kernel, or \p Rec from recovery.
+  auto SetOut = [&](Register Reg, Register Kernel, Register Rec) {
+    Register Out = Kernel;
+    if (NeedRecovery) {
+      Out = MRI.createVirtualRegister(MRI.getRegClass(Reg));
+      New.push_back(
+          BuildMI(*Merge, Merge->begin(), DL, TII.get(TargetOpcode::PHI), Out)
+              .addReg(Kernel)
+              .addMBB(KExit)
+              .addReg(Rec)
+              .addMBB(Recovery));
+    }
+    for (MachineOperand *MO : OutUses[Reg])
+      MO->setReg(Out);
+    Regs.insert(Out);
+  };
+
   // The values after the loop: from the kernel (the last iteration whose
   // stage 1 ran), or from recovery.
   for (auto &[Reg, V] : Values) {
+    if (V.PhiLiveOut) {
+      // The value of the PHI in the last iteration is the value of Reg one
+      // iteration before it.
+      Register Res = V.Phi->getOperand(0).getReg();
+      Register Kernel = Steps.count(Reg)
+                            ? StepBack(*KExit, Reg, Reg, L - V.Stage + 1)
+                            : olderValue(Reg, L - V.Stage, New);
+      SetOut(Res, Kernel, PhiValue.lookup(Res));
+    }
     if (!V.LiveOut)
       continue;
     Register Kernel;
@@ -904,19 +976,7 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
     } else {
       Kernel = Reg;
     }
-    Register Out = Kernel;
-    if (NeedRecovery) {
-      Out = MRI.createVirtualRegister(MRI.getRegClass(Reg));
-      New.push_back(
-          BuildMI(*Merge, Merge->begin(), DL, TII.get(TargetOpcode::PHI), Out)
-              .addReg(Kernel)
-              .addMBB(KExit)
-              .addReg(Copy[Reg])
-              .addMBB(Recovery));
-    }
-    for (MachineOperand *MO : OutUses[Reg])
-      MO->setReg(Out);
-    Regs.insert(Out);
+    SetOut(Reg, Kernel, Copy.lookup(Reg));
   }
   // After the loop: set the rotating register bases to zero, then give back
   // p16-p63 (pr names the rotated predicates).

@@ -81,11 +81,43 @@ public:
     }
   }
 };
+
+/// A loop condition can be a compare and then parallel compares (cmp.and,
+/// cmp.or) to the same predicate: the parallel compare reads the predicate
+/// as its old value. The pipeliner must keep the chain in one stage, because
+/// a predicate does not go from one stage to the next. This mutation gives
+/// the edges of the chain the latency 0. The stop pass then puts a stop
+/// between the plain compare and the parallel compare.
+class IA64ParallelCompareChain : public ScheduleDAGMutation {
+public:
+  /// Set the latency of the edges from a compare to the parallel compare
+  /// that reads its predicate.
+  void apply(ScheduleDAGInstrs *DAG) override {
+    for (SUnit &SU : DAG->SUnits) {
+      MachineInstr *MI = SU.getInstr();
+      if (!MI || IA64::getParCmpType(MI->getDesc()) == IA64::ParCmpNone ||
+          !MI->getOperand(0).isReg() || !MI->getOperand(0).isTied())
+        continue;
+      // The old value of the predicate.
+      Register Old = MI->getOperand(MI->findTiedOperandIdx(0)).getReg();
+      for (SDep &Pred : SU.Preds) {
+        if (Pred.getKind() != SDep::Data || Pred.getReg() != Old)
+          continue;
+        for (SDep &Succ : Pred.getSUnit()->Succs)
+          if (Succ.getSUnit() == &SU && Succ.getKind() == SDep::Data &&
+              Succ.getReg() == Pred.getReg())
+            Succ.setLatency(0);
+        Pred.setLatency(0);
+      }
+    }
+  }
+};
 } // end anonymous namespace
 
 void IA64Subtarget::getSMSMutations(
     std::vector<std::unique_ptr<ScheduleDAGMutation>> &Mutations) const {
   Mutations.push_back(std::make_unique<IA64LoopCarriedLatency>());
+  Mutations.push_back(std::make_unique<IA64ParallelCompareChain>());
 }
 
 void IA64Subtarget::adjustSchedDependency(

@@ -18,6 +18,7 @@
 #include "llvm/ADT/ArrayRef.h"
 #include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/SetVector.h"
+#include "llvm/ADT/SmallPtrSet.h"
 #include "llvm/ADT/SmallVector.h"
 #include "llvm/CodeGen/Register.h"
 
@@ -51,6 +52,8 @@ private:
     // its value before the loop.
     MachineInstr *Phi = nullptr;
     Register Init;
+    // In a while loop: the code after the loop reads the result of Phi.
+    bool PhiLiveOut = false;
     // For an FP value: the rotating register (0-95) that the definition
     // writes, and the lowest and highest offsets from it that hold the value.
     int Rot = 0;
@@ -70,16 +73,29 @@ private:
   MachineBasicBlock *Exit = nullptr;
   // True for a while loop (br.wtop): see expandWhile.
   bool IsWhile;
-  // For a while loop: the compare that gives the loop condition.
+  // For a while loop: the compare that gives the loop condition (the last
+  // of ExitChain), and the compare and parallel compares that compute it.
   MachineInstr *ExitCmp = nullptr;
+  SmallVector<MachineInstr *, 4> ExitChain;
+  // The predicates that ExitChain writes.
+  SmallVector<Register, 4> ExitPreds;
+  // The code after the loop reads the result of the first instruction of
+  // ExitChain.
+  bool CondLiveOut = false;
   // The blocks that the PHIs of the loop name: the block before the loop
   // and the block with the loop branch.
   MachineBasicBlock *EntryBB = nullptr;
   MachineBasicBlock *LatchBB = nullptr;
   // The new PHIs: the value of a general register in the last iteration.
   DenseMap<Register, Register> PrevValue;
+  /// The PHIs that makePhi made.
+  SmallPtrSet<MachineInstr *, 8> NewPhis;
+  /// The PHI chains that olderValue made, by register and distance.
+  DenseMap<std::pair<Register, int>, Register> OlderValues;
 
   bool analyzeValue(Register Reg, Value &V);
+  /// Return true if an instruction after the loop reads \p Reg.
+  bool hasUseAfterLoop(Register Reg) const;
   Register prevValue(Register Reg, SmallVectorImpl<MachineInstr *> &New);
   Register mapUse(Register Reg, int UseStage,
                   SmallVectorImpl<MachineInstr *> &New);

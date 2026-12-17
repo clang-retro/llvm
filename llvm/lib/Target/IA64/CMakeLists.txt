@@ -26,6 +26,7 @@ add_llvm_target(IA64CodeGen
   IA64ISelDAGToDAG.cpp
   IA64ISelLowering.cpp
   IA64InstrInfo.cpp
+  IA64LoopExitMerge.cpp
   IA64LoopVersioning.cpp
   IA64MCInstLower.cpp
   IA64MachineFunctionInfo.cpp
