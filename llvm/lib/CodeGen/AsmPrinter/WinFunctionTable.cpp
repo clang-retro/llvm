@@ -29,9 +29,10 @@ WinFunctionTable::WinFunctionTable(AsmPrinter *A) : Asm(A) {}
 WinFunctionTable::~WinFunctionTable() = default;
 
 // Returns true for the Windows NT targets that use the five-word function
-// table entry: MIPS and PowerPC.
+// table entry: MIPS and PowerPC. Windows CE uses a different (two-word)
+// entry, and it does not need a table to run C programs.
 bool WinFunctionTable::isNeeded(const Triple &TT) {
-  return TT.isOSWindows() && TT.isOSBinFormatCOFF() &&
+  return TT.isOSWindowsNT() && TT.isOSBinFormatCOFF() &&
          (TT.getArch() == Triple::mipsel || TT.getArch() == Triple::ppcle);
 }
 

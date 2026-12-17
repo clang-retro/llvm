@@ -16,7 +16,7 @@ puts it.
 | OS/2 1.x | `i8086-pc-os2` | OMF | JWlink or `wlink` | NE program | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
 | OS/2 2.0 to 4.x, ArcaOS | `i386-pc-os2` | ELF | JWlink or `wlink` | LX program or DLL | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
 | Win32s, NT 3.1 to 11, 95/98/ME | `i386-pc-windowsX.Y-gnu` (and `i486`, `i586`, `i686`, `x86_64`) | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
-| Windows CE 5.0 to 7, Windows Mobile 5 to 6.5 | `armv4t-pc-wince5.0-gnu` (and later ARM), `i486-pc-wince5.0-gnu` | COFF | lld | PE (subsystem Windows CE) | [wince-sdk](https://github.com/clang-retro/wince-sdk) |
+| Windows CE 5.0 to 7, Windows Mobile 5 to 6.5 | `armv4t-pc-wince5.0-gnu` (and later ARM), `i486-pc-wince5.0-gnu`, `mipsel-pc-wince5.0-gnu` | COFF | lld | PE (subsystem Windows CE) | [wince-sdk](https://github.com/clang-retro/wince-sdk) |
 | AmigaOS (Kickstart 1.3 to 3.x) | `m68k-amigaos` | ELF | lld, then `llvm-elf2hunk` | Hunk executable | [amiga-sdk](https://clang-retro.github.io/amiga-sdk/) |
 | Atari ST, STe, TT, Falcon | `m68k-atari-tos` | ELF | lld with `tos.ld`, then `llvm-elf2tos` | GEMDOS PRG | [atari-sdk](https://clang-retro.github.io/atari-sdk/) |
 | Philips CD-i (CD-RTOS), OS-9/68K | `m68k-cdi`, `m68k-os9` | ELF | lld with `os9.ld`, then `llvm-elf2os9` | OS-9 program module | [cdi-sdk](https://clang-retro.github.io/cdi-sdk/) |
@@ -126,6 +126,18 @@ the subsystem version of the program. For these targets, clang:
 
 `llvm-dlltool -m arm-wince` makes the import libraries. On x86, Windows
 CE uses `__cdecl` for `WINAPI`; the wince-sdk headers do this.
+
+On MIPS (`mipsel-pc-wince5.0-gnu`), Windows CE uses the o32 ABI of
+Windows NT on MIPS and `IMAGE_FILE_MACHINE_R4000` objects. The
+differences from Windows NT are:
+
+- the default is MIPSII with software floating point. Use
+  `-mhard-float` for a device with an FPU (`_MIPS_FP_`), and
+  `-march=mips4` for MIPSIV;
+- clang defines `MIPS`, `_MIPS_`, `_M_MRX000` and `MIPSII` or `MIPSIV`;
+- there is no `.pdata` function table, because CE uses SjLj exceptions.
+
+`llvm-dlltool -m r4000` makes the MIPS import libraries.
 
 ## AmigaOS and Atari TOS
 

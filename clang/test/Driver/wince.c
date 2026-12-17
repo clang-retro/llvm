@@ -8,6 +8,10 @@
 // RUN:   -fuse-ld=lld %s 2>&1 | FileCheck %s --check-prefixes=CHECK,ARM,V50
 // RUN: %clang -### --target=i486-pc-wince5.0-gnu --sysroot=%S/Inputs/basic_cross_linux_tree \
 // RUN:   -fuse-ld=lld -shared %s 2>&1 | FileCheck %s --check-prefixes=X86DLL
+// RUN: %clang -### --target=mipsel-pc-wince5.0-gnu --sysroot=%S/Inputs/basic_cross_linux_tree \
+// RUN:   -fuse-ld=lld %s 2>&1 | FileCheck %s --check-prefixes=MIPS
+// RUN: %clang -### --target=mipsel-pc-wince5.0-gnu -mhard-float -c %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefixes=MIPSFP
 
 // ARM: "-cc1" "-triple" "armv{{[45][te]*}}-pc-wince{{[0-9.]*}}-gnu"
 // ARM-SAME: "-target-abi" "apcs-gnu"
@@ -27,3 +31,16 @@
 // X86DLL-SAME: "--subsystem" "windowsce"
 // X86DLL-SAME: "-e" "_DllMainCRTStartup"
 // X86DLL-NOT: "--image-base" "0x10000"
+
+// MIPS: "-cc1" "-triple" "mipsel-pc-wince5.0-gnu"
+// MIPS-SAME: "-target-cpu" "mips2"
+// MIPS-SAME: "-msoft-float"
+// MIPS-SAME: "-mfloat-abi" "soft"
+// MIPS-SAME: "-femulated-tls"
+// MIPS-SAME: "-exception-model=sjlj"
+// MIPS: "-m" "mipspe"
+// MIPS-SAME: "--subsystem" "windowsce"
+// MIPS-SAME: "--image-base" "0x10000"
+// MIPS-SAME: "-lcoredll"
+
+// MIPSFP: "-mfloat-abi" "hard"
