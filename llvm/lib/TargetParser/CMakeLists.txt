@@ -20,6 +20,7 @@ add_llvm_component_library(LLVMTargetParser
   RISCVISAInfo.cpp
   RISCVTargetParser.cpp
   SparcTargetParser.cpp
+  SuperHTargetParser.cpp
   SubtargetFeature.cpp
   Triple.cpp
   TargetDataLayout.cpp
