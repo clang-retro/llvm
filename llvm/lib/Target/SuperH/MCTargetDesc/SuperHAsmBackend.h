@@ -30,7 +30,6 @@ public:
   SuperHAsmBackend(const MCSubtargetInfo &STI, const MCInstrInfo *TII, uint8_t OSABI);
   ~SuperHAsmBackend() override = default;
 
-  std::optional<MCFixupKind> getFixupKind(StringRef Name) const override;
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
 
   void applyFixup(const MCFragment &, const MCFixup &, const MCValue &Target,

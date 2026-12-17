@@ -31,15 +31,13 @@ public:
   void relocate(uint8_t *loc, const Relocation &rel,
                         uint64_t val) const override;
 
-  template <class RelTy>
-  void scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
+  /// Scan the relocations of an allocated section.
+  void scanSectionImpl(InputSectionBase &sec, ArrayRef<ELF64LE::Rela> rels,
                        unsigned shard);
 
+  /// Scan the relocations of an allocated section (REL or RELA).
   void scanSection(InputSectionBase &sec, unsigned shard) override {
-    if (ctx.arg.ekind == ELF32BEKind)
-      elf::scanSection1<ELF32BE, SuperH>(*this, sec, shard);
-    else
-      elf::scanSection1<ELF32LE, SuperH>(*this, sec, shard);
+    elf::scanSection1(*this, sec, shard);
   }
 };
 } // namespace
@@ -99,13 +97,12 @@ int64_t SuperH::getImplicitAddend(const uint8_t *buf, RelType type) const {
   }
 }
 
-template <class RelTy>
-void SuperH::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
-                              unsigned shard) {
+void SuperH::scanSectionImpl(InputSectionBase &sec,
+                             ArrayRef<ELF64LE::Rela> rels, unsigned shard) {
   RelocScan rs(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());
   for (auto it = rels.begin(); it != rels.end(); ++it) {
-    const RelTy &rel = *it;
+    const ELF64LE::Rela &rel = *it;
     RelType type = rel.getType(false);
     if (type == R_SH_NONE)
       continue;
@@ -116,7 +113,7 @@ void SuperH::scanSectionImpl(InputSectionBase &sec, Relocs<RelTy> rels,
     if (sym.isUndefined() && symIdx != 0 &&
         rs.maybeReportUndefined(cast<Undefined>(sym), offset))
       continue;
-    int64_t addend = rs.getAddend(rel, type);
+    int64_t addend = rel.r_addend;
 
     RelExpr expr;
     switch (type) {

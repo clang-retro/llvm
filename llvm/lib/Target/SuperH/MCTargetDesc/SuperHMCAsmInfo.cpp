@@ -16,11 +16,9 @@
 
 using namespace llvm;
 
-void SuperHMCAsmInfo::anchor() {}
-
 SuperHMCAsmInfo::SuperHMCAsmInfo(const Triple &TheTriple,
                                  const MCTargetOptions &Options)
-    : MCAsmInfoELF(Options) {
+    : MCAsmInfoELF(TheTriple, Options) {
   this->IsLittleEndian = TheTriple.isLittleEndian();
   this->CommentString = "!";
   this->InternalSymbolPrefix = ".L";

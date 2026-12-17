@@ -26,9 +26,6 @@ class Triple;
 //
 //===----------------------------------------------------------------------===//
 class SuperHMCAsmInfo : public MCAsmInfoELF {
-private:
-  void anchor() override;
-
 public:
   explicit SuperHMCAsmInfo(const Triple &TheTriple,
                            const MCTargetOptions &Options);

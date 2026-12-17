@@ -44,7 +44,15 @@ SuperHAsmBackend::SuperHAsmBackend(const MCSubtargetInfo &STI, const MCInstrInfo
     : MCAsmBackend(STI.getTargetTriple().isLittleEndian()
                        ? llvm::endianness::little
                        : llvm::endianness::big),
-      STI(STI), TII(TII), OSABI(OSABI) {}
+      STI(STI), TII(TII), OSABI(OSABI) {
+  constexpr EnumStringDef<uint16_t> RelocKindDefs[] = {
+#define ELF_RELOC(X, Y) {{#X}, Y},
+#include "llvm/BinaryFormat/ELFRelocs/SuperH.def"
+#undef ELF_RELOC
+  };
+  static constexpr auto RelocKinds = BUILD_ENUM_STRINGS(RelocKindDefs);
+  TargetRelocKinds = RelocKinds;
+}
 
 bool SuperHAsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
                                     const MCSubtargetInfo *STI) const {
@@ -61,21 +69,6 @@ bool SuperHAsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
   OS.write_zeros(Count & 1);
   return true;
 }
-std::optional<MCFixupKind>
-SuperHAsmBackend::getFixupKind(StringRef Name) const {
-  if (STI.getTargetTriple().isOSBinFormatELF()) {
-    unsigned Type;
-    Type = llvm::StringSwitch<unsigned>(Name)
-#define ELF_RELOC(NAME, ID) .Case(#NAME, ID)
-#include "llvm/BinaryFormat/ELFRelocs/SuperH.def"
-#undef ELF_RELOC
-               .Default(-1u);
-    if (Type != -1u)
-      return static_cast<MCFixupKind>(FirstLiteralRelocationKind + Type);
-  }
-  return std::nullopt;
-}
-
 MCFixupKindInfo SuperHAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   // clang-format off
   const static MCFixupKindInfo Infos[SH::NumTargetFixupKinds] = {
