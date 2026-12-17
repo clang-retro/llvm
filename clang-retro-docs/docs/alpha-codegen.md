@@ -72,10 +72,27 @@ From the top of the frame to `sp`:
 4. The outgoing stack arguments (at `sp`).
 
 The prologue does `lda sp, -size(sp)`, then saves the callee-saved
-registers. A frame of 32 KB or more uses `ldah` and `lda`. A function with
-a variable-sized object (`alloca` with a variable size) sets `fp` to `sp`
-after the saves. The epilogue sets `sp` from `fp`, restores the registers,
-then releases the frame.
+registers with `stq` and `stt` relative to `sp`. A function with a
+variable-sized object (`alloca` with a variable size) sets `fp` to `sp`
+after the saves (`bis sp, sp, fp`). The epilogue sets `sp` from `fp`,
+restores the registers, then releases the frame.
+
+A frame of 32 KB or more is allocated in two steps. The first step moves
+`sp` by the size of the save area. Then the prologue saves the registers.
+The second step (`ldah` and `lda`) moves `sp` by the remainder. Thus each
+save has a 16-bit displacement from `sp`, as the Windows NT unwinder
+requires. The epilogue does the steps in the opposite order.
+
+## Function tables
+
+Each function gets an entry in `.pdata` for the Windows NT unwinder. The
+entry has five 32-bit words: the start address, the end address, the
+exception handler (0), the handler data (0) and the address after the
+prologue. Each address has an `IMAGE_REL_ALPHA_REFLONG` relocation. The
+prologue ends after the saves of the callee-saved registers and the
+`bis sp, sp, fp`. The code is shared with MIPS and PowerPC
+(`llvm/lib/CodeGen/AsmPrinter/WinFunctionTable.cpp`). lld sorts the
+entries (see [DEC Alpha in lld](alpha-lld.md)).
 
 An offset of 32 KB or more from `sp` or `fp` uses `ldah at, hi(sp)`, then
 `lo(at)` in the memory instruction.

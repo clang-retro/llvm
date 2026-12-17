@@ -15,6 +15,7 @@ define i32 @stack_args(i32 %x) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -32(sp)
 ; CHECK-NEXT:    stq ra, 24(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    lda v0, 7(zero)
 ; CHECK-NEXT:    stq v0, 8(sp)
 ; CHECK-NEXT:    lda v0, 6(zero)
@@ -29,6 +30,7 @@ define i32 @stack_args(i32 %x) {
 ; CHECK-NEXT:    ldq ra, 24(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 32(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end0:
   %r = call i32 @ext8(i32 %x, i32 1, i32 2, i32 3, i32 4, i32 5, i32 6, i32 7)
   %s = add i32 %r, 1
   ret i32 %s
@@ -37,10 +39,12 @@ define i32 @stack_args(i32 %x) {
 define i32 @incoming_stack(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f,
 ; CHECK-LABEL: incoming_stack:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end1:
 ; CHECK-NEXT:    ldq v0, 8(sp)
 ; CHECK-NEXT:    ldq t0, 0(sp)
 ; CHECK-NEXT:    addl t0, v0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end1:
                            i32 %g, i32 %h) {
   %r = add i32 %g, %h
   ret i32 %r
@@ -49,8 +53,10 @@ define i32 @incoming_stack(i32 %a, i32 %b, i32 %c, i32 %d, i32 %e, i32 %f,
 define double @mixed_args(i32 %a, double %b, float %c, i64 %d) {
 ; CHECK-LABEL: mixed_args:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end2:
 ; CHECK-NEXT:    addt f17, f18, f0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end2:
   %e = fpext float %c to double
   %f = fadd double %b, %e
   ret double %f
@@ -61,6 +67,7 @@ define double @call_mixed() {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -16(sp)
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end3:
 ; CHECK-NEXT:    ldah v0, %hi(.LCPI3_0)(zero)
 ; CHECK-NEXT:    ldt f17, %lo(.LCPI3_0)(v0)
 ; CHECK-NEXT:    ldah v0, %hi(.LCPI3_1)(zero)
@@ -71,6 +78,7 @@ define double @call_mixed() {
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end3:
   %r = call double @dbl(i32 1, double 2.0, float 3.0, i64 4)
   ret double %r
 }
@@ -80,12 +88,14 @@ define i32 @indirect(ptr %f) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -16(sp)
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end4:
 ; CHECK-NEXT:    bis a0, a0, t12
 ; CHECK-NEXT:    lda a0, 1(zero)
 ; CHECK-NEXT:    jsr ra, (t12), 0
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end4:
   %r = call i32 %f(i32 1)
   ret i32 %r
 }
@@ -97,6 +107,7 @@ define i32 @callee_saved(i32 %a, i32 %b) {
 ; CHECK-NEXT:    stq ra, 40(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:    stq s0, 32(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:    stq s1, 24(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end5:
 ; CHECK-NEXT:    bis a0, a0, s0
 ; CHECK-NEXT:    stq zero, 8(sp)
 ; CHECK-NEXT:    stq zero, 0(sp)
@@ -115,6 +126,7 @@ define i32 @callee_saved(i32 %a, i32 %b) {
 ; CHECK-NEXT:    ldq ra, 40(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 48(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end5:
   %x1 = mul i32 %a, %b
   %x2 = mul i32 %x1, %a
   %y = call i32 @ext8(i32 %x1, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0, i32 0)
@@ -126,8 +138,10 @@ define i32 @callee_saved(i32 %a, i32 %b) {
 define i64 @unsigned_arg(i32 zeroext %a) {
 ; CHECK-LABEL: unsigned_arg:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end6:
 ; CHECK-NEXT:    zapnot a0, 15, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end6:
   %r = zext i32 %a to i64
   ret i64 %r
 }

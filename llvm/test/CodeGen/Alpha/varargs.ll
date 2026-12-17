@@ -13,6 +13,7 @@ define i32 @vf(i32 %n, ...) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -128(sp)
 ; CHECK-NEXT:    stq ra, 24(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    stq a1, 88(sp)
 ; CHECK-NEXT:    stt f17, 40(sp)
 ; CHECK-NEXT:    stq a2, 96(sp)
@@ -35,6 +36,7 @@ define i32 @vf(i32 %n, ...) {
 ; CHECK-NEXT:    ldq ra, 24(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 128(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end0:
   %ap = alloca [8 x i8], align 8
   %aq = alloca [8 x i8], align 8
   call void @llvm.va_start(ptr %ap)
@@ -50,6 +52,7 @@ define void @callpf(double %d) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -16(sp)
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end1:
 ; CHECK-NEXT:    ldah v0, %hi(s)(zero)
 ; CHECK-NEXT:    lda a0, %lo(s)(v0)
 ; CHECK-NEXT:    fmov f16, f17
@@ -57,6 +60,7 @@ define void @callpf(double %d) {
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end1:
   call i32 (ptr, ...) @printf(ptr @s, double %d)
   ret void
 }

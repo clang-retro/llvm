@@ -12,6 +12,7 @@ define i32 @local(i32 %x) {
 ; CHECK-NEXT:    lda sp, -64(sp)
 ; CHECK-NEXT:    stq ra, 56(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:    stq s0, 48(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    lda v0, 8(sp)
 ; CHECK-NEXT:    s4addl a0, v0, s0
 ; CHECK-NEXT:    lda t0, 5(zero)
@@ -23,6 +24,7 @@ define i32 @local(i32 %x) {
 ; CHECK-NEXT:    ldq ra, 56(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 64(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end0:
   %a = alloca [10 x i32]
   %p = getelementptr [10 x i32], ptr %a, i32 0, i32 %x
   store i32 5, ptr %p
@@ -34,17 +36,19 @@ define i32 @local(i32 %x) {
 define void @large_frame() {
 ; CHECK-LABEL: large_frame:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:    lda sp, -16(sp)
+; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:    ldah sp, -1(sp)
-; CHECK-NEXT:    lda sp, 25520(sp)
-; CHECK-NEXT:    ldah at, 1(sp)
-; CHECK-NEXT:    stq ra, -25528(at) # 8-byte Folded Spill
+; CHECK-NEXT:    lda sp, 25536(sp)
+; CHECK-NEXT:  .Lprolog_end1:
 ; CHECK-NEXT:    lda a0, 8(sp)
 ; CHECK-NEXT:    bsr ra, use
-; CHECK-NEXT:    ldah at, 1(sp)
-; CHECK-NEXT:    ldq ra, -25528(at) # 8-byte Folded Reload
 ; CHECK-NEXT:    ldah sp, 1(sp)
-; CHECK-NEXT:    lda sp, -25520(sp)
+; CHECK-NEXT:    lda sp, -25536(sp)
+; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
+; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end1:
   %a = alloca [40000 x i8]
   call void @use(ptr %a)
   ret void
@@ -57,6 +61,7 @@ define void @dynamic(i32 %n) {
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:    stq fp, 0(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:    bis sp, sp, fp
+; CHECK-NEXT:  .Lprolog_end2:
 ; CHECK-NEXT:    addl a0, 15, v0
 ; CHECK-NEXT:    bic v0, 15, v0
 ; CHECK-NEXT:    subl sp, v0, a0
@@ -67,6 +72,7 @@ define void @dynamic(i32 %n) {
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end2:
   %a = alloca i8, i32 %n
   call void @use(ptr %a)
   ret void
@@ -75,6 +81,8 @@ define void @dynamic(i32 %n) {
 define void @leaf() {
 ; CHECK-LABEL: leaf:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end3:
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end3:
   ret void
 }

@@ -12,19 +12,23 @@ define i32 @fcmp_olt(double %a, double %b) {
 ; EV4-LABEL: fcmp_olt:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end0:
 ; EV4-NEXT:    cmptlt/su f16, f17, f0
 ; EV4-NEXT:    stt f0, 8(sp)
 ; EV4-NEXT:    ldq v0, 8(sp)
 ; EV4-NEXT:    cmpult zero, v0, v0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end0:
 ;
 ; FIX-LABEL: fcmp_olt:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end0:
 ; FIX-NEXT:    cmptlt/su f16, f17, f0
 ; FIX-NEXT:    ftoit f0, v0
 ; FIX-NEXT:    cmpult zero, v0, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end0:
   %c = fcmp olt double %a, %b
   %r = zext i1 %c to i32
   ret i32 %r
@@ -33,6 +37,7 @@ define i32 @fcmp_olt(double %a, double %b) {
 define i32 @fbr(double %a, double %b) {
 ; CHECK-LABEL: fbr:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end1:
 ; CHECK-NEXT:    cmptle/su f16, f17, f0
 ; CHECK-NEXT:    fbne f0, .LBB1_2
 ; CHECK-NEXT:  # %bb.1: # %t
@@ -41,6 +46,7 @@ define i32 @fbr(double %a, double %b) {
 ; CHECK-NEXT:  .LBB1_2: # %f
 ; CHECK-NEXT:    lda v0, 2(zero)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end1:
   %c = fcmp ugt double %a, %b
   br i1 %c, label %t, label %f
 t:
@@ -52,10 +58,12 @@ f:
 define double @fsel(double %a, double %b, double %x, double %y) {
 ; CHECK-LABEL: fsel:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end2:
 ; CHECK-NEXT:    fmov f19, f0
 ; CHECK-NEXT:    cmptle/su f17, f16, f1
 ; CHECK-NEXT:    fcmovne f1, f18, f0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end2:
   %c = fcmp oge double %a, %b
   %r = select i1 %c, double %x, double %y
   ret double %r
@@ -65,6 +73,7 @@ define float @fsel_int(float %a, float %b, i32 %c) {
 ; EV4-LABEL: fsel_int:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end3:
 ; EV4-NEXT:    fmov f17, f0
 ; EV4-NEXT:    cmpeq a2, 0, v0
 ; EV4-NEXT:    stq v0, 8(sp)
@@ -72,14 +81,17 @@ define float @fsel_int(float %a, float %b, i32 %c) {
 ; EV4-NEXT:    fcmovne f1, f16, f0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end3:
 ;
 ; FIX-LABEL: fsel_int:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end3:
 ; FIX-NEXT:    fmov f17, f0
 ; FIX-NEXT:    cmpeq a2, 0, v0
 ; FIX-NEXT:    itoft v0, f1
 ; FIX-NEXT:    fcmovne f1, f16, f0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end3:
   %t = icmp eq i32 %c, 0
   %r = select i1 %t, float %a, float %b
   ret float %r
@@ -89,6 +101,7 @@ define i64 @isel_fp(double %a, i64 %x, i64 %y) {
 ; EV4-LABEL: isel_fp:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end4:
 ; EV4-NEXT:    bis a2, a2, v0
 ; EV4-NEXT:    cmpteq/su f16, f31, f0
 ; EV4-NEXT:    stt f0, 8(sp)
@@ -97,15 +110,18 @@ define i64 @isel_fp(double %a, i64 %x, i64 %y) {
 ; EV4-NEXT:    cmovne t0, a1, v0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end4:
 ;
 ; FIX-LABEL: isel_fp:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end4:
 ; FIX-NEXT:    bis a2, a2, v0
 ; FIX-NEXT:    cmpteq/su f16, f31, f0
 ; FIX-NEXT:    ftoit f0, t0
 ; FIX-NEXT:    cmpeq t0, 0, t0
 ; FIX-NEXT:    cmovne t0, a1, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end4:
   %c = fcmp une double %a, 0.0
   %r = select i1 %c, i64 %x, i64 %y
   ret i64 %r
@@ -115,17 +131,21 @@ define double @i2d(i32 %a) {
 ; EV4-LABEL: i2d:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end5:
 ; EV4-NEXT:    stq a0, 8(sp)
 ; EV4-NEXT:    ldt f0, 8(sp)
 ; EV4-NEXT:    cvtqt f0, f0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end5:
 ;
 ; FIX-LABEL: i2d:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end5:
 ; FIX-NEXT:    itoft a0, f0
 ; FIX-NEXT:    cvtqt f0, f0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end5:
   %r = sitofp i32 %a to double
   ret double %r
 }
@@ -134,19 +154,23 @@ define float @u2f(i32 %a) {
 ; EV4-LABEL: u2f:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end6:
 ; EV4-NEXT:    zapnot a0, 15, v0
 ; EV4-NEXT:    stq v0, 8(sp)
 ; EV4-NEXT:    ldt f0, 8(sp)
 ; EV4-NEXT:    cvtqs f0, f0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end6:
 ;
 ; FIX-LABEL: u2f:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end6:
 ; FIX-NEXT:    zapnot a0, 15, v0
 ; FIX-NEXT:    itoft v0, f0
 ; FIX-NEXT:    cvtqs f0, f0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end6:
   %r = uitofp i32 %a to float
   ret float %r
 }
@@ -155,18 +179,22 @@ define i32 @d2i(double %a) {
 ; EV4-LABEL: d2i:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end7:
 ; EV4-NEXT:    cvttq/c f16, f0
 ; EV4-NEXT:    stt f0, 8(sp)
 ; EV4-NEXT:    ldl v0, 8(sp)
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end7:
 ;
 ; FIX-LABEL: d2i:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end7:
 ; FIX-NEXT:    cvttq/c f16, f0
 ; FIX-NEXT:    ftoit f0, v0
 ; FIX-NEXT:    sextl v0, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end7:
   %r = fptosi double %a to i32
   ret i32 %r
 }
@@ -175,17 +203,21 @@ define i64 @f2l(float %a) {
 ; EV4-LABEL: f2l:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end8:
 ; EV4-NEXT:    cvttq/c f16, f0
 ; EV4-NEXT:    stt f0, 8(sp)
 ; EV4-NEXT:    ldq v0, 8(sp)
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end8:
 ;
 ; FIX-LABEL: f2l:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end8:
 ; FIX-NEXT:    cvttq/c f16, f0
 ; FIX-NEXT:    ftoit f0, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end8:
   %r = fptosi float %a to i64
   ret i64 %r
 }
@@ -194,18 +226,22 @@ define i32 @d2u(double %a) {
 ; EV4-LABEL: d2u:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end9:
 ; EV4-NEXT:    cvttq/c f16, f0
 ; EV4-NEXT:    stt f0, 8(sp)
 ; EV4-NEXT:    ldl v0, 8(sp)
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end9:
 ;
 ; FIX-LABEL: d2u:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end9:
 ; FIX-NEXT:    cvttq/c f16, f0
 ; FIX-NEXT:    ftoit f0, v0
 ; FIX-NEXT:    sextl v0, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end9:
   %r = fptoui double %a to i32
   ret i32 %r
 }
@@ -214,15 +250,19 @@ define i64 @bc(double %a) {
 ; EV4-LABEL: bc:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end10:
 ; EV4-NEXT:    stt f16, 8(sp)
 ; EV4-NEXT:    ldq v0, 8(sp)
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end10:
 ;
 ; FIX-LABEL: bc:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end10:
 ; FIX-NEXT:    ftoit f16, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end10:
   %r = bitcast double %a to i64
   ret i64 %r
 }
@@ -231,10 +271,12 @@ define float @bc32(i32 %a) {
 ; CHECK-LABEL: bc32:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -16(sp)
+; CHECK-NEXT:  .Lprolog_end11:
 ; CHECK-NEXT:    stl a0, 8(sp)
 ; CHECK-NEXT:    lds f0, 8(sp)
 ; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end11:
   %r = bitcast i32 %a to float
   ret float %r
 }
@@ -242,17 +284,21 @@ define float @bc32(i32 %a) {
 define double @zero() {
 ; CHECK-LABEL: zero:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end12:
 ; CHECK-NEXT:    fmov f31, f0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end12:
   ret double 0.0
 }
 
 define double @one() {
 ; CHECK-LABEL: one:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end13:
 ; CHECK-NEXT:    ldah v0, %hi(.LCPI13_0)(zero)
 ; CHECK-NEXT:    ldt f0, %lo(.LCPI13_0)(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end13:
   ret double 1.0
 }
 
@@ -260,6 +306,7 @@ define i1 @one_ueq(double %a, double %b) {
 ; EV4-LABEL: one_ueq:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end14:
 ; EV4-NEXT:    cmptun/su f16, f17, f0
 ; EV4-NEXT:    stt f0, 8(sp)
 ; EV4-NEXT:    cmpteq/su f16, f17, f0
@@ -273,9 +320,11 @@ define i1 @one_ueq(double %a, double %b) {
 ; EV4-NEXT:    cmovne t0, t1, v0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end14:
 ;
 ; FIX-LABEL: one_ueq:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end14:
 ; FIX-NEXT:    cmpteq/su f16, f17, f0
 ; FIX-NEXT:    cmptun/su f16, f17, f1
 ; FIX-NEXT:    ftoit f1, v0
@@ -286,6 +335,7 @@ define i1 @one_ueq(double %a, double %b) {
 ; FIX-NEXT:    mov zero, v0
 ; FIX-NEXT:    cmovne t0, t1, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end14:
   %c = fcmp one double %a, %b
   ret i1 %c
 }
@@ -295,15 +345,19 @@ define double @sq(double %a) {
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
 ; EV4-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
+; EV4-NEXT:  .Lprolog_end15:
 ; EV4-NEXT:    bsr ra, sqrt
 ; EV4-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end15:
 ;
 ; FIX-LABEL: sq:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end15:
 ; FIX-NEXT:    sqrtt/su f16, f0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end15:
   %r = call double @llvm.sqrt.f64(double %a)
   ret double %r
 }
@@ -313,6 +367,7 @@ define i64 @u2d64(double %a) {
 ; EV4-LABEL: u2d64:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -32(sp)
+; EV4-NEXT:  .Lprolog_end16:
 ; EV4-NEXT:    ldah v0, %hi(.LCPI16_0)(zero)
 ; EV4-NEXT:    ldt f0, %lo(.LCPI16_0)(v0)
 ; EV4-NEXT:    subt f16, f0, f1
@@ -332,9 +387,11 @@ define i64 @u2d64(double %a) {
 ; EV4-NEXT:    cmovne t0, t1, v0
 ; EV4-NEXT:    lda sp, 32(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end16:
 ;
 ; FIX-LABEL: u2d64:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end16:
 ; FIX-NEXT:    ldah v0, %hi(.LCPI16_0)(zero)
 ; FIX-NEXT:    ldt f0, %lo(.LCPI16_0)(v0)
 ; FIX-NEXT:    subt f16, f0, f1
@@ -350,6 +407,7 @@ define i64 @u2d64(double %a) {
 ; FIX-NEXT:    ftoit f0, t1
 ; FIX-NEXT:    cmovne t0, t1, v0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end16:
   %r = fptoui double %a to i64
   ret i64 %r
 }
@@ -358,6 +416,7 @@ define double @ul2d(i64 %a) {
 ; EV4-LABEL: ul2d:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
+; EV4-NEXT:  .Lprolog_end17:
 ; EV4-NEXT:    ldah v0, 17712(zero)
 ; EV4-NEXT:    sll v0, 32, v0
 ; EV4-NEXT:    srl a0, 32, t0
@@ -376,9 +435,11 @@ define double @ul2d(i64 %a) {
 ; EV4-NEXT:    addt f1, f0, f0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end17:
 ;
 ; FIX-LABEL: ul2d:
 ; FIX:       # %bb.0:
+; FIX-NEXT:  .Lprolog_end17:
 ; FIX-NEXT:    ldah v0, 17712(zero)
 ; FIX-NEXT:    sll v0, 32, v0
 ; FIX-NEXT:    srl a0, 32, t0
@@ -394,6 +455,7 @@ define double @ul2d(i64 %a) {
 ; FIX-NEXT:    itoft v0, f1
 ; FIX-NEXT:    addt f1, f0, f0
 ; FIX-NEXT:    ret
+; FIX-NEXT:  .Lfunc_table_end17:
   %r = uitofp i64 %a to double
   ret double %r
 }

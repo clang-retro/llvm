@@ -13,9 +13,11 @@
 define i32 @load_global() {
 ; CHECK-LABEL: load_global:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    ldah v0, %hi(g)(zero)
 ; CHECK-NEXT:    ldl v0, %lo(g)(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end0:
   %v = load i32, ptr @g
   ret i32 %v
 }
@@ -23,9 +25,11 @@ define i32 @load_global() {
 define void @store_global(i32 %v) {
 ; CHECK-LABEL: store_global:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end1:
 ; CHECK-NEXT:    ldah v0, %hi(g)(zero)
 ; CHECK-NEXT:    stl a0, %lo(g)(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end1:
   store i32 %v, ptr @g
   ret void
 }
@@ -33,9 +37,11 @@ define void @store_global(i32 %v) {
 define i32 @load_global_offset() {
 ; CHECK-LABEL: load_global_offset:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end2:
 ; CHECK-NEXT:    ldah v0, %hi(arr+20)(zero)
 ; CHECK-NEXT:    ldl v0, %lo(arr+20)(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end2:
   %v = load i32, ptr getelementptr (i32, ptr @arr, i32 5)
   ret i32 %v
 }
@@ -43,17 +49,21 @@ define i32 @load_global_offset() {
 define ptr @global_address() {
 ; CHECK-LABEL: global_address:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end3:
 ; CHECK-NEXT:    ldah v0, %hi(arr)(zero)
 ; CHECK-NEXT:    lda v0, %lo(arr)(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end3:
   ret ptr @arr
 }
 
 define i32 @load_offset(ptr %p) {
 ; CHECK-LABEL: load_offset:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end4:
 ; CHECK-NEXT:    ldl v0, 12(a0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end4:
   %q = getelementptr i32, ptr %p, i32 3
   %v = load i32, ptr %q
   ret i32 %v
@@ -62,8 +72,10 @@ define i32 @load_offset(ptr %p) {
 define i64 @load_i64(ptr %p) {
 ; CHECK-LABEL: load_i64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end5:
 ; CHECK-NEXT:    ldq v0, 0(a0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end5:
   %v = load i64, ptr %p
   ret i64 %v
 }
@@ -71,9 +83,11 @@ define i64 @load_i64(ptr %p) {
 define i64 @load_zext_i32(ptr %p) {
 ; CHECK-LABEL: load_zext_i32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end6:
 ; CHECK-NEXT:    ldl v0, 0(a0)
 ; CHECK-NEXT:    zapnot v0, 15, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end6:
   %v = load i32, ptr %p
   %r = zext i32 %v to i64
   ret i64 %r
@@ -82,8 +96,10 @@ define i64 @load_zext_i32(ptr %p) {
 define void @store_i64(ptr %p, i64 %v) {
 ; CHECK-LABEL: store_i64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end7:
 ; CHECK-NEXT:    stq a1, 0(a0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end7:
   store i64 %v, ptr %p
   ret void
 }
@@ -91,14 +107,18 @@ define void @store_i64(ptr %p, i64 %v) {
 define i32 @load_u8(ptr %p) {
 ; EV4-LABEL: load_u8:
 ; EV4:       # %bb.0:
+; EV4-NEXT:  .Lprolog_end8:
 ; EV4-NEXT:    ldq_u v0, 0(a0)
 ; EV4-NEXT:    extbl v0, a0, v0
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end8:
 ;
 ; BWX-LABEL: load_u8:
 ; BWX:       # %bb.0:
+; BWX-NEXT:  .Lprolog_end8:
 ; BWX-NEXT:    ldbu v0, 0(a0)
 ; BWX-NEXT:    ret
+; BWX-NEXT:  .Lfunc_table_end8:
   %v = load i8, ptr %p
   %r = zext i8 %v to i32
   ret i32 %r
@@ -107,17 +127,21 @@ define i32 @load_u8(ptr %p) {
 define i32 @load_s8(ptr %p) {
 ; EV4-LABEL: load_s8:
 ; EV4:       # %bb.0:
+; EV4-NEXT:  .Lprolog_end9:
 ; EV4-NEXT:    ldq_u v0, 0(a0)
 ; EV4-NEXT:    extbl v0, a0, v0
 ; EV4-NEXT:    sll v0, 56, v0
 ; EV4-NEXT:    sra v0, 56, v0
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end9:
 ;
 ; BWX-LABEL: load_s8:
 ; BWX:       # %bb.0:
+; BWX-NEXT:  .Lprolog_end9:
 ; BWX-NEXT:    ldbu v0, 0(a0)
 ; BWX-NEXT:    sextb v0, v0
 ; BWX-NEXT:    ret
+; BWX-NEXT:  .Lfunc_table_end9:
   %v = load i8, ptr %p
   %r = sext i8 %v to i32
   ret i32 %r
@@ -126,14 +150,18 @@ define i32 @load_s8(ptr %p) {
 define i32 @load_u16(ptr %p) {
 ; EV4-LABEL: load_u16:
 ; EV4:       # %bb.0:
+; EV4-NEXT:  .Lprolog_end10:
 ; EV4-NEXT:    ldq_u v0, 0(a0)
 ; EV4-NEXT:    extwl v0, a0, v0
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end10:
 ;
 ; BWX-LABEL: load_u16:
 ; BWX:       # %bb.0:
+; BWX-NEXT:  .Lprolog_end10:
 ; BWX-NEXT:    ldwu v0, 0(a0)
 ; BWX-NEXT:    ret
+; BWX-NEXT:  .Lfunc_table_end10:
   %v = load i16, ptr %p
   %r = zext i16 %v to i32
   ret i32 %r
@@ -142,17 +170,21 @@ define i32 @load_u16(ptr %p) {
 define void @store_i8(ptr %p, i8 %v) {
 ; EV4-LABEL: store_i8:
 ; EV4:       # %bb.0:
+; EV4-NEXT:  .Lprolog_end11:
 ; EV4-NEXT:    insbl a1, a0, v0
 ; EV4-NEXT:    ldq_u t0, 0(a0)
 ; EV4-NEXT:    mskbl t0, a0, t0
 ; EV4-NEXT:    bis t0, v0, v0
 ; EV4-NEXT:    stq_u v0, 0(a0)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end11:
 ;
 ; BWX-LABEL: store_i8:
 ; BWX:       # %bb.0:
+; BWX-NEXT:  .Lprolog_end11:
 ; BWX-NEXT:    stb a1, 0(a0)
 ; BWX-NEXT:    ret
+; BWX-NEXT:  .Lfunc_table_end11:
   store i8 %v, ptr %p
   ret void
 }
@@ -160,17 +192,21 @@ define void @store_i8(ptr %p, i8 %v) {
 define void @store_i16(ptr %p, i16 %v) {
 ; EV4-LABEL: store_i16:
 ; EV4:       # %bb.0:
+; EV4-NEXT:  .Lprolog_end12:
 ; EV4-NEXT:    inswl a1, a0, v0
 ; EV4-NEXT:    ldq_u t0, 0(a0)
 ; EV4-NEXT:    mskwl t0, a0, t0
 ; EV4-NEXT:    bis t0, v0, v0
 ; EV4-NEXT:    stq_u v0, 0(a0)
 ; EV4-NEXT:    ret
+; EV4-NEXT:  .Lfunc_table_end12:
 ;
 ; BWX-LABEL: store_i16:
 ; BWX:       # %bb.0:
+; BWX-NEXT:  .Lprolog_end12:
 ; BWX-NEXT:    stw a1, 0(a0)
 ; BWX-NEXT:    ret
+; BWX-NEXT:  .Lfunc_table_end12:
   store i16 %v, ptr %p
   ret void
 }
