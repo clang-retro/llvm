@@ -284,6 +284,10 @@ public:
   void getBaserels(std::vector<Baserel> *res);
   bool isCOMDAT() const;
   void applyRelocation(uint8_t *off, const coff_relocation &rel) const;
+  void readMipsPairs();
+  int16_t getMipsPairDisplacement(const coff_relocation &rel) const;
+  uint32_t getMipsRefHiValue(const coff_relocation &rel, const uint8_t *loc,
+                             uint64_t target) const;
   void applyRelX64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                    uint64_t p, uint64_t imageBase) const;
   void applyRelX86(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
@@ -569,6 +573,13 @@ static const uint8_t importThunkARM64[] = {
     0x00, 0x02, 0x1f, 0xd6, // br   x16
 };
 
+static const uint8_t importThunkMIPS[] = {
+    0x00, 0x00, 0x08, 0x3c, // lui $t0, %hi(__imp_X)
+    0x00, 0x00, 0x08, 0x8d, // lw  $t0, %lo(__imp_X)($t0)
+    0x08, 0x00, 0x00, 0x01, // jr  $t0
+    0x00, 0x00, 0x00, 0x00, // nop (branch delay slot)
+};
+
 static const uint8_t importThunkARM64EC[] = {
     0x0b, 0x00, 0x00, 0x90, // adrp x11, 0x0
     0x6b, 0x01, 0x40, 0xf9, // ldr  x11, [x11]
@@ -626,6 +637,21 @@ public:
   void getBaserels(std::vector<Baserel> *res) override;
   void writeTo(uint8_t *buf) const override;
   MachineTypes getMachine() const override { return ARMNT; }
+};
+
+// Windows-specific.
+// The import thunk for MIPS (Windows NT 3.1 to 4.0 on MIPS R4000).
+// It loads the address from the IAT entry and jumps to it.
+class ImportThunkChunkMIPS : public ImportThunkChunk {
+public:
+  explicit ImportThunkChunkMIPS(COFFLinkerContext &ctx, Defined *s)
+      : ImportThunkChunk(ctx, s) {
+    setAlignment(4);
+  }
+  size_t getSize() const override { return sizeof(importThunkMIPS); }
+  void getBaserels(std::vector<Baserel> *res) override;
+  void writeTo(uint8_t *buf) const override;
+  MachineTypes getMachine() const override { return R4000; }
 };
 
 class ImportThunkChunkARM64 : public ImportThunkChunk {
@@ -855,12 +881,17 @@ private:
 class Baserel {
 public:
   Baserel(uint32_t v, uint8_t ty) : rva(v), type(ty) {}
+  // An IMAGE_REL_BASED_HIGHADJ entry has a second 16-bit slot. The slot
+  // holds the low 16 bits of the full address, for the carry calculation.
+  Baserel(uint32_t v, uint8_t ty, uint16_t low)
+      : rva(v), type(ty), highAdjLow(low) {}
   explicit Baserel(uint32_t v, llvm::COFF::MachineTypes machine)
       : Baserel(v, getDefaultType(machine)) {}
   static uint8_t getDefaultType(llvm::COFF::MachineTypes machine);
 
   uint32_t rva;
   uint8_t type;
+  uint16_t highAdjLow = 0;
 };
 
 // This is a placeholder Chunk, to allow attaching a DefinedSynthetic to a
