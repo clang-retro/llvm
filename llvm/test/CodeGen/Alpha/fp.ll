@@ -59,8 +59,8 @@ define double @fsel(double %a, double %b, double %x, double %y) {
 ; CHECK-LABEL: fsel:
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:  .Lprolog_end2:
-; CHECK-NEXT:    fmov f19, f0
 ; CHECK-NEXT:    cmptle/su f17, f16, f1
+; CHECK-NEXT:    fmov f19, f0
 ; CHECK-NEXT:    fcmovne f1, f18, f0
 ; CHECK-NEXT:    ret
 ; CHECK-NEXT:  .Lfunc_table_end2:
@@ -102,8 +102,8 @@ define i64 @isel_fp(double %a, i64 %x, i64 %y) {
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
 ; EV4-NEXT:  .Lprolog_end4:
-; EV4-NEXT:    bis a2, a2, v0
 ; EV4-NEXT:    cmpteq/su f16, f31, f0
+; EV4-NEXT:    bis a2, a2, v0
 ; EV4-NEXT:    stt f0, 8(sp)
 ; EV4-NEXT:    ldq t0, 8(sp)
 ; EV4-NEXT:    cmpeq t0, 0, t0
@@ -115,8 +115,8 @@ define i64 @isel_fp(double %a, i64 %x, i64 %y) {
 ; FIX-LABEL: isel_fp:
 ; FIX:       # %bb.0:
 ; FIX-NEXT:  .Lprolog_end4:
-; FIX-NEXT:    bis a2, a2, v0
 ; FIX-NEXT:    cmpteq/su f16, f31, f0
+; FIX-NEXT:    bis a2, a2, v0
 ; FIX-NEXT:    ftoit f0, t0
 ; FIX-NEXT:    cmpeq t0, 0, t0
 ; FIX-NEXT:    cmovne t0, a1, v0
@@ -308,15 +308,15 @@ define i1 @one_ueq(double %a, double %b) {
 ; EV4-NEXT:    lda sp, -16(sp)
 ; EV4-NEXT:  .Lprolog_end14:
 ; EV4-NEXT:    cmptun/su f16, f17, f0
-; EV4-NEXT:    stt f0, 8(sp)
-; EV4-NEXT:    cmpteq/su f16, f17, f0
-; EV4-NEXT:    stt f0, 0(sp)
-; EV4-NEXT:    ldq v0, 8(sp)
-; EV4-NEXT:    ldq t0, 0(sp)
-; EV4-NEXT:    bis t0, v0, v0
-; EV4-NEXT:    cmpeq v0, 0, t0
-; EV4-NEXT:    lda t1, -1(zero)
+; EV4-NEXT:    cmpteq/su f16, f17, f1
 ; EV4-NEXT:    mov zero, v0
+; EV4-NEXT:    stt f0, 8(sp)
+; EV4-NEXT:    stt f1, 0(sp)
+; EV4-NEXT:    ldq t0, 8(sp)
+; EV4-NEXT:    ldq t1, 0(sp)
+; EV4-NEXT:    bis t1, t0, t0
+; EV4-NEXT:    lda t1, -1(zero)
+; EV4-NEXT:    cmpeq t0, 0, t0
 ; EV4-NEXT:    cmovne t0, t1, v0
 ; EV4-NEXT:    lda sp, 16(sp)
 ; EV4-NEXT:    ret
@@ -325,14 +325,14 @@ define i1 @one_ueq(double %a, double %b) {
 ; FIX-LABEL: one_ueq:
 ; FIX:       # %bb.0:
 ; FIX-NEXT:  .Lprolog_end14:
-; FIX-NEXT:    cmpteq/su f16, f17, f0
-; FIX-NEXT:    cmptun/su f16, f17, f1
-; FIX-NEXT:    ftoit f1, v0
-; FIX-NEXT:    ftoit f0, t0
-; FIX-NEXT:    bis t0, v0, v0
-; FIX-NEXT:    cmpeq v0, 0, t0
-; FIX-NEXT:    lda t1, -1(zero)
+; FIX-NEXT:    cmptun/su f16, f17, f0
+; FIX-NEXT:    cmpteq/su f16, f17, f1
 ; FIX-NEXT:    mov zero, v0
+; FIX-NEXT:    ftoit f0, t0
+; FIX-NEXT:    ftoit f1, t1
+; FIX-NEXT:    bis t1, t0, t0
+; FIX-NEXT:    lda t1, -1(zero)
+; FIX-NEXT:    cmpeq t0, 0, t0
 ; FIX-NEXT:    cmovne t0, t1, v0
 ; FIX-NEXT:    ret
 ; FIX-NEXT:  .Lfunc_table_end14:
@@ -369,22 +369,22 @@ define i64 @u2d64(double %a) {
 ; EV4-NEXT:    lda sp, -32(sp)
 ; EV4-NEXT:  .Lprolog_end16:
 ; EV4-NEXT:    ldah v0, %hi(.LCPI16_0)(zero)
+; EV4-NEXT:    cvttq/c f16, f10
+; EV4-NEXT:    ldah t0, -32768(zero)
 ; EV4-NEXT:    ldt f0, %lo(.LCPI16_0)(v0)
+; EV4-NEXT:    sll t0, 32, t0
 ; EV4-NEXT:    subt f16, f0, f1
+; EV4-NEXT:    cmptlt/su f16, f0, f0
 ; EV4-NEXT:    cvttq/c f1, f1
 ; EV4-NEXT:    stt f1, 24(sp)
-; EV4-NEXT:    cmptlt/su f16, f0, f0
 ; EV4-NEXT:    stt f0, 8(sp)
-; EV4-NEXT:    cvttq/c f16, f0
-; EV4-NEXT:    stt f0, 16(sp)
-; EV4-NEXT:    ldah v0, -32768(zero)
-; EV4-NEXT:    sll v0, 32, v0
-; EV4-NEXT:    ldq t0, 24(sp)
-; EV4-NEXT:    xor t0, v0, v0
-; EV4-NEXT:    ldq t0, 8(sp)
-; EV4-NEXT:    cmpult zero, t0, t0
-; EV4-NEXT:    ldq t1, 16(sp)
-; EV4-NEXT:    cmovne t0, t1, v0
+; EV4-NEXT:    stt f10, 16(sp)
+; EV4-NEXT:    ldq v0, 24(sp)
+; EV4-NEXT:    ldq t1, 8(sp)
+; EV4-NEXT:    ldq t2, 16(sp)
+; EV4-NEXT:    xor v0, t0, v0
+; EV4-NEXT:    cmpult zero, t1, t0
+; EV4-NEXT:    cmovne t0, t2, v0
 ; EV4-NEXT:    lda sp, 32(sp)
 ; EV4-NEXT:    ret
 ; EV4-NEXT:  .Lfunc_table_end16:
@@ -393,19 +393,19 @@ define i64 @u2d64(double %a) {
 ; FIX:       # %bb.0:
 ; FIX-NEXT:  .Lprolog_end16:
 ; FIX-NEXT:    ldah v0, %hi(.LCPI16_0)(zero)
+; FIX-NEXT:    cvttq/c f16, f10
+; FIX-NEXT:    ldah t1, -32768(zero)
 ; FIX-NEXT:    ldt f0, %lo(.LCPI16_0)(v0)
+; FIX-NEXT:    sll t1, 32, t1
 ; FIX-NEXT:    subt f16, f0, f1
-; FIX-NEXT:    cvttq/c f1, f1
-; FIX-NEXT:    ftoit f1, v0
-; FIX-NEXT:    ldah t0, -32768(zero)
-; FIX-NEXT:    sll t0, 32, t0
-; FIX-NEXT:    xor v0, t0, v0
 ; FIX-NEXT:    cmptlt/su f16, f0, f0
+; FIX-NEXT:    ftoit f10, t2
+; FIX-NEXT:    cvttq/c f1, f1
 ; FIX-NEXT:    ftoit f0, t0
 ; FIX-NEXT:    cmpult zero, t0, t0
-; FIX-NEXT:    cvttq/c f16, f0
-; FIX-NEXT:    ftoit f0, t1
-; FIX-NEXT:    cmovne t0, t1, v0
+; FIX-NEXT:    ftoit f1, v0
+; FIX-NEXT:    xor v0, t1, v0
+; FIX-NEXT:    cmovne t0, t2, v0
 ; FIX-NEXT:    ret
 ; FIX-NEXT:  .Lfunc_table_end16:
   %r = fptoui double %a to i64
@@ -417,20 +417,20 @@ define double @ul2d(i64 %a) {
 ; EV4:       # %bb.0:
 ; EV4-NEXT:    lda sp, -16(sp)
 ; EV4-NEXT:  .Lprolog_end17:
-; EV4-NEXT:    ldah v0, 17712(zero)
-; EV4-NEXT:    sll v0, 32, v0
-; EV4-NEXT:    srl a0, 32, t0
-; EV4-NEXT:    bis t0, v0, v0
+; EV4-NEXT:    ldah t0, 17712(zero)
+; EV4-NEXT:    ldah t1, 17200(zero)
+; EV4-NEXT:    srl a0, 32, v0
+; EV4-NEXT:    zapnot a0, 15, t2
+; EV4-NEXT:    sll t0, 32, t0
+; EV4-NEXT:    sll t1, 32, t1
+; EV4-NEXT:    bis v0, t0, v0
 ; EV4-NEXT:    stq v0, 8(sp)
-; EV4-NEXT:    ldah v0, 17200(zero)
-; EV4-NEXT:    sll v0, 32, v0
-; EV4-NEXT:    zapnot a0, 15, t0
-; EV4-NEXT:    bis t0, v0, v0
+; EV4-NEXT:    bis t2, t1, v0
 ; EV4-NEXT:    stq v0, 0(sp)
 ; EV4-NEXT:    ldah v0, %hi(.LCPI17_0)(zero)
-; EV4-NEXT:    ldt f0, %lo(.LCPI17_0)(v0)
-; EV4-NEXT:    ldt f1, 8(sp)
-; EV4-NEXT:    subt f1, f0, f0
+; EV4-NEXT:    ldt f0, 8(sp)
+; EV4-NEXT:    ldt f1, %lo(.LCPI17_0)(v0)
+; EV4-NEXT:    subt f0, f1, f0
 ; EV4-NEXT:    ldt f1, 0(sp)
 ; EV4-NEXT:    addt f1, f0, f0
 ; EV4-NEXT:    lda sp, 16(sp)
@@ -441,16 +441,16 @@ define double @ul2d(i64 %a) {
 ; FIX:       # %bb.0:
 ; FIX-NEXT:  .Lprolog_end17:
 ; FIX-NEXT:    ldah v0, 17712(zero)
-; FIX-NEXT:    sll v0, 32, v0
 ; FIX-NEXT:    srl a0, 32, t0
+; FIX-NEXT:    sll v0, 32, v0
 ; FIX-NEXT:    bis t0, v0, v0
+; FIX-NEXT:    zapnot a0, 15, t0
 ; FIX-NEXT:    itoft v0, f0
 ; FIX-NEXT:    ldah v0, %hi(.LCPI17_0)(zero)
 ; FIX-NEXT:    ldt f1, %lo(.LCPI17_0)(v0)
-; FIX-NEXT:    subt f0, f1, f0
 ; FIX-NEXT:    ldah v0, 17200(zero)
 ; FIX-NEXT:    sll v0, 32, v0
-; FIX-NEXT:    zapnot a0, 15, t0
+; FIX-NEXT:    subt f0, f1, f0
 ; FIX-NEXT:    bis t0, v0, v0
 ; FIX-NEXT:    itoft v0, f1
 ; FIX-NEXT:    addt f1, f0, f0

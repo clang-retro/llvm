@@ -21,7 +21,9 @@ The work is in steps. Each step is a separate pull request.
 | A4a | lld: relocations, import thunks and `.pdata` sort | Done |
 | A4b | Clang target, `va_arg` and driver (`alpha-pc-windows`) | Done |
 | A5a | `.pdata` function tables and an unwinder-compatible prologue | Done |
-| A5b | Redistributable sysroot and packaging | Not started |
+| A5b | Redistributable sysroot (win32-sdk `win-alpha`) and packaging | In progress |
+| A6 | Local test on the es40 emulator (win32-sdk `tools/es40-test.py`) | In progress |
+| A7 | Scheduling models (EV4, EV5, EV6) | Done |
 
 The code generator has its own page: [DEC Alpha code generator](alpha-codegen.md).
 The linker has its own page: [DEC Alpha in lld](alpha-lld.md).

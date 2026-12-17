@@ -17,14 +17,14 @@ define i32 @stack_args(i32 %x) {
 ; CHECK-NEXT:    stq ra, 24(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    lda v0, 7(zero)
-; CHECK-NEXT:    stq v0, 8(sp)
-; CHECK-NEXT:    lda v0, 6(zero)
-; CHECK-NEXT:    stq v0, 0(sp)
+; CHECK-NEXT:    lda t0, 6(zero)
 ; CHECK-NEXT:    lda a1, 1(zero)
 ; CHECK-NEXT:    lda a2, 2(zero)
 ; CHECK-NEXT:    lda a3, 3(zero)
 ; CHECK-NEXT:    lda a4, 4(zero)
 ; CHECK-NEXT:    lda a5, 5(zero)
+; CHECK-NEXT:    stq v0, 8(sp)
+; CHECK-NEXT:    stq t0, 0(sp)
 ; CHECK-NEXT:    bsr ra, ext8
 ; CHECK-NEXT:    addl v0, 1, v0
 ; CHECK-NEXT:    ldq ra, 24(sp) # 8-byte Folded Reload
@@ -69,11 +69,11 @@ define double @call_mixed() {
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:  .Lprolog_end3:
 ; CHECK-NEXT:    ldah v0, %hi(.LCPI3_0)(zero)
-; CHECK-NEXT:    ldt f17, %lo(.LCPI3_0)(v0)
-; CHECK-NEXT:    ldah v0, %hi(.LCPI3_1)(zero)
-; CHECK-NEXT:    lds f18, %lo(.LCPI3_1)(v0)
+; CHECK-NEXT:    ldah t0, %hi(.LCPI3_1)(zero)
 ; CHECK-NEXT:    lda a0, 1(zero)
 ; CHECK-NEXT:    lda a3, 4(zero)
+; CHECK-NEXT:    ldt f17, %lo(.LCPI3_0)(v0)
+; CHECK-NEXT:    lds f18, %lo(.LCPI3_1)(t0)
 ; CHECK-NEXT:    bsr ra, dbl
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)
@@ -109,15 +109,15 @@ define i32 @callee_saved(i32 %a, i32 %b) {
 ; CHECK-NEXT:    stq s1, 24(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:  .Lprolog_end5:
 ; CHECK-NEXT:    bis a0, a0, s0
-; CHECK-NEXT:    stq zero, 8(sp)
-; CHECK-NEXT:    stq zero, 0(sp)
 ; CHECK-NEXT:    mull a0, a1, a0
-; CHECK-NEXT:    mull a0, s0, s1
 ; CHECK-NEXT:    mov zero, a1
 ; CHECK-NEXT:    mov zero, a2
 ; CHECK-NEXT:    mov zero, a3
 ; CHECK-NEXT:    mov zero, a4
 ; CHECK-NEXT:    mov zero, a5
+; CHECK-NEXT:    stq zero, 8(sp)
+; CHECK-NEXT:    stq zero, 0(sp)
+; CHECK-NEXT:    mull a0, s0, s1
 ; CHECK-NEXT:    bsr ra, ext8
 ; CHECK-NEXT:    addl v0, s1, v0
 ; CHECK-NEXT:    addl v0, s0, v0

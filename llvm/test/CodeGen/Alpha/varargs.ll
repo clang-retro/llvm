@@ -14,6 +14,9 @@ define i32 @vf(i32 %n, ...) {
 ; CHECK-NEXT:    lda sp, -128(sp)
 ; CHECK-NEXT:    stq ra, 24(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:  .Lprolog_end0:
+; CHECK-NEXT:    lda v0, 8(zero)
+; CHECK-NEXT:    lda t0, 80(sp)
+; CHECK-NEXT:    lda a0, 8(sp)
 ; CHECK-NEXT:    stq a1, 88(sp)
 ; CHECK-NEXT:    stt f17, 40(sp)
 ; CHECK-NEXT:    stq a2, 96(sp)
@@ -24,13 +27,10 @@ define i32 @vf(i32 %n, ...) {
 ; CHECK-NEXT:    stt f20, 64(sp)
 ; CHECK-NEXT:    stq a5, 120(sp)
 ; CHECK-NEXT:    stt f21, 72(sp)
-; CHECK-NEXT:    lda v0, 8(zero)
 ; CHECK-NEXT:    stl v0, 20(sp)
-; CHECK-NEXT:    lda v0, 80(sp)
-; CHECK-NEXT:    stl v0, 16(sp)
+; CHECK-NEXT:    stl t0, 16(sp)
 ; CHECK-NEXT:    ldq v0, 16(sp)
 ; CHECK-NEXT:    stq v0, 8(sp)
-; CHECK-NEXT:    lda a0, 8(sp)
 ; CHECK-NEXT:    bsr ra, vuse
 ; CHECK-NEXT:    mov zero, v0
 ; CHECK-NEXT:    ldq ra, 24(sp) # 8-byte Folded Reload
@@ -53,9 +53,9 @@ define void @callpf(double %d) {
 ; CHECK-NEXT:    lda sp, -16(sp)
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:  .Lprolog_end1:
+; CHECK-NEXT:    fmov f16, f17
 ; CHECK-NEXT:    ldah v0, %hi(s)(zero)
 ; CHECK-NEXT:    lda a0, %lo(s)(v0)
-; CHECK-NEXT:    fmov f16, f17
 ; CHECK-NEXT:    bsr ra, printf
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)

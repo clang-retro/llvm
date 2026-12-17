@@ -171,10 +171,10 @@ define void @store_i8(ptr %p, i8 %v) {
 ; EV4-LABEL: store_i8:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:  .Lprolog_end11:
-; EV4-NEXT:    insbl a1, a0, v0
-; EV4-NEXT:    ldq_u t0, 0(a0)
-; EV4-NEXT:    mskbl t0, a0, t0
-; EV4-NEXT:    bis t0, v0, v0
+; EV4-NEXT:    ldq_u v0, 0(a0)
+; EV4-NEXT:    insbl a1, a0, t0
+; EV4-NEXT:    mskbl v0, a0, v0
+; EV4-NEXT:    bis v0, t0, v0
 ; EV4-NEXT:    stq_u v0, 0(a0)
 ; EV4-NEXT:    ret
 ; EV4-NEXT:  .Lfunc_table_end11:
@@ -193,10 +193,10 @@ define void @store_i16(ptr %p, i16 %v) {
 ; EV4-LABEL: store_i16:
 ; EV4:       # %bb.0:
 ; EV4-NEXT:  .Lprolog_end12:
-; EV4-NEXT:    inswl a1, a0, v0
-; EV4-NEXT:    ldq_u t0, 0(a0)
-; EV4-NEXT:    mskwl t0, a0, t0
-; EV4-NEXT:    bis t0, v0, v0
+; EV4-NEXT:    ldq_u v0, 0(a0)
+; EV4-NEXT:    inswl a1, a0, t0
+; EV4-NEXT:    mskwl v0, a0, v0
+; EV4-NEXT:    bis v0, t0, v0
 ; EV4-NEXT:    stq_u v0, 0(a0)
 ; EV4-NEXT:    ret
 ; EV4-NEXT:  .Lfunc_table_end12:

@@ -16,10 +16,10 @@ define i32 @local(i32 %x) {
 ; CHECK-NEXT:    stq s0, 48(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    lda v0, 8(sp)
-; CHECK-NEXT:    s4addl a0, v0, s0
 ; CHECK-NEXT:    lda t0, 5(zero)
-; CHECK-NEXT:    stl t0, 0(s0)
+; CHECK-NEXT:    s4addl a0, v0, s0
 ; CHECK-NEXT:    bis v0, v0, a0
+; CHECK-NEXT:    stl t0, 0(s0)
 ; CHECK-NEXT:    bsr ra, use
 ; CHECK-NEXT:    ldl v0, 0(s0)
 ; CHECK-NEXT:    ldq s0, 48(sp) # 8-byte Folded Reload
@@ -109,8 +109,8 @@ define void @vla_scope(i32 %n) {
 ; CHECK-NEXT:    stq fp, 8(sp) # 8-byte Folded Spill
 ; CHECK-NEXT:    bis sp, sp, fp
 ; CHECK-NEXT:  .Lprolog_end4:
-; CHECK-NEXT:    bis sp, sp, s0
 ; CHECK-NEXT:    addl a0, 15, v0
+; CHECK-NEXT:    bis sp, sp, s0
 ; CHECK-NEXT:    bic v0, 15, v0
 ; CHECK-NEXT:    subl sp, v0, a0
 ; CHECK-NEXT:    bis a0, a0, sp

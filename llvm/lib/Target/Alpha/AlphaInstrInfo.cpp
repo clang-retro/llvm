@@ -353,3 +353,12 @@ void AlphaInstrInfo::addImmediate(MachineBasicBlock &MBB,
         .addReg(SrcReg)
         .setMIFlag(Flag);
 }
+
+bool AlphaInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
+                                          const MachineBasicBlock *MBB,
+                                          const MachineFunction &MF) const {
+  if (MI.getFlag(MachineInstr::FrameSetup) ||
+      MI.getFlag(MachineInstr::FrameDestroy))
+    return true;
+  return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
+}

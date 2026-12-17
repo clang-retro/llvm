@@ -258,6 +258,29 @@ Clang changes the software names (`v0`, `a0`, `sp`) to `$N`. Thus a
 variable such as `register void *p __asm__("v0")` works. A clobber list
 can name the registers in the same way.
 
+## Scheduling
+
+`AlphaSchedule.td` has a scheduling model for each processor family. The
+`-mcpu` option selects the model:
+
+| Model | CPUs | Issue | Order | Load | Integer multiply | FP add and multiply |
+| --- | --- | --- | --- | --- | --- | --- |
+| `EV4Model` | `generic`, `ev4`, `ev45` | 2 | In order | 3 | 21 to 23 (not pipelined) | 6 |
+| `EV5Model` | `ev5`, `ev56`, `pca56` | 4 | In order | 2 | 8 to 14 | 4 |
+| `EV6Model` | `ev6`, `ev67` | 4 | Out of order | 3 | 7 | 4 |
+
+The latencies are in clocks, for a hit in the first-level cache. The
+floating-point divider and the square root are not pipelined. One
+multiclass (`AlphaSchedRW`) gives the instruction classes of all the
+models. The models are not complete: an instruction without a class has a
+latency of one clock.
+
+The machine scheduler runs for all the models. The post-RA scheduler runs
+for EV4 and EV5, which issue in order. The schedulers do not move
+instructions across the instructions of the prologue and the epilogue
+(`AlphaInstrInfo::isSchedulingBoundary`), so the prologue keeps the shape
+that the Windows NT unwinder reads.
+
 ## Limits
 
 These items are not complete:

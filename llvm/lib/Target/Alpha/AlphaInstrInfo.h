@@ -34,6 +34,14 @@ public:
   /// Return the register information.
   const AlphaRegisterInfo &getRegisterInfo() const { return RI; }
 
+  /// Return true if the scheduler must not move instructions across MI.
+  /// The instructions of the prologue and the epilogue stay in place, so
+  /// that the Windows NT unwinder reads the prologue as the .pdata entry
+  /// gives it.
+  bool isSchedulingBoundary(const MachineInstr &MI,
+                            const MachineBasicBlock *MBB,
+                            const MachineFunction &MF) const override;
+
   /// Copy SrcReg to DestReg: BIS for integer registers, CPYS for
   /// floating-point registers.
   void copyPhysReg(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
