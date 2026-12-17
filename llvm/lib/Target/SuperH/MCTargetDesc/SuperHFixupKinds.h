@@ -1,52 +1,103 @@
-//===-- SuperHFixupKinds.h - SuperH Specific Fixup Entries ------*- C++ -*-===//
+//===-- SuperHFixupKinds.h - SuperH fixup kinds -----------------*- C++ -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
+//
+// The SuperH fixups. All of them are PC-relative fields of a 16-bit
+// instruction. The value of a fixup is the target minus the address of the
+// instruction.
+//
+//===----------------------------------------------------------------------===//
 
-#ifndef LLVM_SUPERH_FIXUP_KINDS_H
-#define LLVM_SUPERH_FIXUP_KINDS_H
+#ifndef LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHFIXUPKINDS_H
+#define LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHFIXUPKINDS_H
 
 #include "llvm/MC/MCFixup.h"
 
 namespace llvm {
 namespace SH {
 
-// clang-format off
-
-/// The set of supported fixups.
 enum Fixups {
-  fixup_32 = FirstTargetFixupKind,
-  
-  /// A fixup that represents a PC-relative address scaled by 2.
-  fixup_pcrel4_by2,
+  /// bt, bf, bt/s, bf/s: a signed 8-bit field, target = PC + 4 + disp * 2.
+  /// The relocation is R_SH_DIR8WPN.
+  fixup_sh_branch8 = FirstTargetFixupKind,
+  /// bra, bsr: a signed 12-bit field, target = PC + 4 + disp * 2.
+  /// The relocation is R_SH_IND12W.
+  fixup_sh_branch12,
+  /// mov.w @(disp,pc): an unsigned 8-bit field, target = PC + 4 + disp * 2.
+  /// The relocation is R_SH_DIR8WPZ.
+  fixup_sh_pcrel8w,
+  /// mov.l @(disp,pc), mova: an unsigned 8-bit field,
+  /// target = (PC & ~3) + 4 + disp * 4. The relocation is R_SH_DIR8WPL.
+  fixup_sh_pcrel8l,
 
-  /// A fixup that represents a PC-relative address scaled by 4.
-  fixup_pcrel4_by4,
-
-  /// A fixup that represents a PC-relative address scaled by 4.
-  fixup_pcrel8_by4,
-
-  /// A fixup that represents a PC-relative address scaled by 2,
-  /// with a 4-byte offset.
-  fixup_pcrel8_4by2,
-
-  /// A fixup that represents a PC-relative address scaled by 4,
-  /// with a 4-byte offset.
-  fixup_pcrel8_4by4,
-
-  /// A fixup that represents a PC-relative address scaled by 2,
-  /// with a 4-byte offset.
-  fixup_pcrel12_4by2,
-
-  // Marker
   LastTargetFixupKind,
-  NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind,
+  NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind
 };
 
-} // namespace SuperH
+/// Return the field value of a PC-relative operand of kind \p Kind.
+/// \p Offset is the target minus the address of the instruction, and
+/// \p Address is the address of the instruction (only bits 0-1 are used).
+/// Return false if the target is out of range or misaligned.
+inline bool encodePCRel(unsigned Kind, int64_t Offset, uint64_t Address,
+                        uint64_t &Field) {
+  int64_t Disp;
+  switch (Kind) {
+  case fixup_sh_branch8:
+  case fixup_sh_branch12:
+  case fixup_sh_pcrel8w:
+    if (Offset & 1)
+      return false;
+    Disp = (Offset - 4) / 2;
+    break;
+  case fixup_sh_pcrel8l:
+    Disp = Offset + int64_t(Address & 3) - 4;
+    if (Disp & 3)
+      return false;
+    Disp /= 4;
+    break;
+  default:
+    return false;
+  }
+  switch (Kind) {
+  case fixup_sh_branch8:
+    if (!isInt<8>(Disp))
+      return false;
+    Field = uint64_t(Disp) & 0xff;
+    return true;
+  case fixup_sh_branch12:
+    if (!isInt<12>(Disp))
+      return false;
+    Field = uint64_t(Disp) & 0xfff;
+    return true;
+  default:
+    if (!isUInt<8>(Disp))
+      return false;
+    Field = uint64_t(Disp);
+    return true;
+  }
+}
+
+/// Return the target minus the address of the instruction for the field
+/// value \p Field of a PC-relative operand of kind \p Kind at \p Address.
+inline int64_t decodePCRelOffset(unsigned Kind, uint64_t Field,
+                                 uint64_t Address) {
+  switch (Kind) {
+  case fixup_sh_branch8:
+    return 4 + 2 * int64_t(int8_t(Field));
+  case fixup_sh_branch12:
+    return 4 + 2 * SignExtend64<12>(Field);
+  case fixup_sh_pcrel8w:
+    return 4 + 2 * int64_t(Field);
+  default:
+    return 4 + 4 * int64_t(Field) - int64_t(Address & 3);
+  }
+}
+
+} // namespace SH
 } // namespace llvm
 
-#endif // LLVM_SUPERH_FIXUP_KINDS_H
+#endif // LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHFIXUPKINDS_H

@@ -461,8 +461,38 @@ std::optional<StringRef> ELFObjectFileBase::tryGetCPUName() const {
     return StringRef("future");
   case ELF::EM_BPF:
     return StringRef("v4");
+  case ELF::EM_SH:
+    return getSuperHCPUName();
   default:
     return std::nullopt;
+  }
+}
+
+/// Return the SuperH CPU of the machine field of e_flags, as GNU as sets
+/// it.
+std::optional<StringRef> ELFObjectFileBase::getSuperHCPUName() const {
+  switch (getPlatformFlags() & ELF::EF_SH_MACH_MASK) {
+  case ELF::EF_SH1:
+    return StringRef("sh1");
+  case ELF::EF_SH2:
+    return StringRef("sh2");
+  case ELF::EF_SH2E:
+    return StringRef("sh2e");
+  case ELF::EF_SH3:
+    return StringRef("sh3");
+  case ELF::EF_SH3E:
+    return StringRef("sh3e");
+  case ELF::EF_SH4:
+    return StringRef("sh4");
+  case ELF::EF_SH4_NOFPU:
+    return StringRef("sh4-nofpu");
+  case ELF::EF_SH4A:
+    return StringRef("sh4a");
+  case ELF::EF_SH4A_NOFPU:
+    return StringRef("sh4a-nofpu");
+  default:
+    // Unknown or a variant without its own CPU: use the largest set.
+    return StringRef("sh4a");
   }
 }
 

@@ -69,6 +69,7 @@ class LLVM_ABI ELFObjectFileBase : public ObjectFile {
   SubtargetFeatures getSparcFeatures() const;
 
   StringRef getAMDGPUCPUName() const;
+  std::optional<StringRef> getSuperHCPUName() const;
   StringRef getNVPTXCPUName() const;
 
 protected:

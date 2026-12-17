@@ -1,0 +1,27 @@
+# RUN: llvm-mc -triple=sh4el-unknown-elf -mcpu=sh1 --disassemble %s 2>/dev/null \
+# RUN:   | FileCheck --check-prefix=SH1 %s
+# RUN: llvm-mc -triple=sh4el-unknown-elf -mcpu=sh1 --disassemble %s 2>&1 >/dev/null \
+# RUN:   | FileCheck --check-prefix=SH1-ERR %s
+# RUN: llvm-mc -triple=sh4el-unknown-elf -mcpu=sh4 --disassemble %s 2>/dev/null \
+# RUN:   | FileCheck --check-prefix=SH4 %s
+# RUN: llvm-mc -triple=sh4el-unknown-elf -mcpu=sh4 --disassemble %s 2>&1 >/dev/null \
+# RUN:   | FileCheck --check-prefix=SH4-ERR %s
+
+# The decoder accepts only the instructions of the CPU, as GNU objdump -m
+# does. Warnings go to stderr, so a separate run checks them.
+
+# SH1-ERR: [[@LINE+3]]:1: warning: invalid instruction encoding
+# SH4: mul.l r1,r2
+0x17 0x02
+
+# SH1-ERR: [[@LINE+2]]:1: warning: invalid instruction encoding
+# SH4: fadd fr1,fr2
+0x10 0xf2
+
+# SH1-ERR: [[@LINE+2]]:1: warning: invalid instruction encoding
+# SH4-ERR: [[@LINE+1]]:1: warning: invalid instruction encoding
+0x63 0x01
+
+# SH1: nop
+# SH4: nop
+0x09 0x00

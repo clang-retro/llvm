@@ -1,22 +1,21 @@
-//===-- SuperHSchedule.td - SuperH Scheduling Definitions ------*- tablegen -*-===//
+//===-- SuperHSchedule.td - SuperH scheduling model --------*- tablegen -*-===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-///
-/// \file
-/// This file contains SuperH scheduler definitions.
-///
+//
+// The scheduling model of the SH-4. The SH-4 issues two instructions in a
+// clock when they are in different groups.
+//
 //===----------------------------------------------------------------------===//
 
-/// SuperH Base Scheduling Model.
-class SuperHSchedModel : SchedMachineModel {
-  let LoadLatency = 4;  // Word (Rn)
-  let HighLatency = 16; // Long ABS
-  let PostRAScheduler = 0;
+def SH4Model : SchedMachineModel {
+  let IssueWidth = 2;
+  let MicroOpBufferSize = 0;
+  let LoadLatency = 2;
+  let MispredictPenalty = 2;
   let CompleteModel = 0;
+  let PostRAScheduler = 1;
 }
-
-def GenericSuperHModel : SuperHSchedModel;

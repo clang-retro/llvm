@@ -1,36 +1,31 @@
-//===-- SuperHMCTargetDesc.cpp - SuperH Target Descriptions ---------*- C++
-//-*-===//
+//===-- SuperHMCTargetDesc.cpp - SuperH target descriptions ---------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 //
 //===----------------------------------------------------------------------===//
-///
-/// \file
-/// This file provides SuperH target specific descriptions.
-///
+//
+// This file registers the SuperH MC components for the big-endian (sheb)
+// and the little-endian (shel) targets.
+//
 //===----------------------------------------------------------------------===//
 
 #include "SuperHMCTargetDesc.h"
+#include "SuperHFixupKinds.h"
 #include "SuperHInstPrinter.h"
 #include "SuperHMCAsmInfo.h"
-#include "SuperHMCOptions.h"
-#include "SuperHTargetStreamer.h"
 #include "TargetInfo/SuperHTargetInfo.h"
-
+#include "llvm/BinaryFormat/ELF.h"
+#include "llvm/MC/MCDwarf.h"
+#include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCELFStreamer.h"
-#include "llvm/MC/MCInstPrinter.h"
+#include "llvm/MC/MCInstrAnalysis.h"
 #include "llvm/MC/MCInstrInfo.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
-#include "llvm/MC/MCSymbol.h"
-#include "llvm/MC/MachineLocation.h"
 #include "llvm/MC/TargetRegistry.h"
-#include "llvm/Support/CommandLine.h"
-#include "llvm/Support/ErrorHandling.h"
-#include "llvm/Support/FormattedStream.h"
-#include "llvm/Option/LibraryOptions.h"
+#include "llvm/Support/Compiler.h"
 
 using namespace llvm;
 
@@ -44,26 +39,29 @@ using namespace llvm;
 #define GET_REGINFO_MC_DESC
 #include "SuperHGenRegisterInfo.inc"
 
-#define OPTIONS_STRUCT_DEFS
-#include "SuperHMCOptions.inc"
-
+/// Make the instruction table.
 static MCInstrInfo *createSuperHMCInstrInfo() {
   MCInstrInfo *X = new MCInstrInfo();
   InitSuperHMCInstrInfo(X);
   return X;
 }
 
+/// Make the register table. PR holds the return address.
 static MCRegisterInfo *createSuperHMCRegisterInfo(const Triple &TT) {
   MCRegisterInfo *X = new MCRegisterInfo();
-  InitSuperHMCRegisterInfo(X, SH::R0);
+  InitSuperHMCRegisterInfo(X, SH::PR);
   return X;
 }
 
+/// Make the subtarget information. An empty CPU name is "generic" (SH-1).
 static MCSubtargetInfo *
 createSuperHMCSubtargetInfo(const Triple &TT, StringRef CPU, StringRef FS) {
-  return createSuperHMCSubtargetInfoImpl(TT, CPU, CPU, FS);
+  if (CPU.empty())
+    CPU = "generic";
+  return createSuperHMCSubtargetInfoImpl(TT, CPU, /*TuneCPU=*/CPU, FS);
 }
 
+/// Make the instruction printer of the GNU syntax.
 static MCInstPrinter *createSuperHMCInstPrinter(const Triple &T,
                                                 unsigned SyntaxVariant,
                                                 const MCAsmInfo &MAI,
@@ -72,61 +70,98 @@ static MCInstPrinter *createSuperHMCInstPrinter(const Triple &T,
   return new SuperHInstPrinter(MAI, MII, MRI);
 }
 
+/// Make the assembly properties.
 static MCAsmInfo *createSuperHMCAsmInfo(const MCRegisterInfo &MRI,
                                         const Triple &TT,
                                         const MCTargetOptions &Options) {
   MCAsmInfo *MAI = new SuperHMCAsmInfo(TT, Options);
+  // At function entry the CFA is the stack pointer.
+  MAI->addInitialFrameState(MCCFIInstruction::cfiDefCfa(
+      nullptr, MRI.getDwarfRegNum(SH::R15, true), 0));
   return MAI;
 }
 
-static MCTargetStreamer *createNullTargetStreamer(MCStreamer &S) {
-  return new SuperHTargetStreamer(S);
+namespace {
+/// The instruction analysis. It finds the targets of the PC-relative
+/// branches for the disassembler.
+class SuperHMCInstrAnalysis : public MCInstrAnalysis {
+public:
+  /// Make the analysis for the instruction table \p Info.
+  explicit SuperHMCInstrAnalysis(const MCInstrInfo *Info)
+      : MCInstrAnalysis(Info) {}
+
+  /// Set \p Target to the target of a bt, bf, bra or bsr at \p Addr.
+  bool evaluateBranch(const MCInst &Inst, uint64_t Addr, uint64_t Size,
+                      uint64_t &Target) const override {
+    switch (Inst.getOpcode()) {
+    case SH::BT:
+    case SH::BF:
+    case SH::BTS:
+    case SH::BFS:
+    case SH::BRA:
+    case SH::BSR:
+      if (!Inst.getOperand(0).isImm())
+        return false;
+      Target = Addr + Inst.getOperand(0).getImm();
+      return true;
+    default:
+      return false;
+    }
+  }
+};
+} // end anonymous namespace
+
+/// Return the e_flags machine value of GNU as for the subtarget \p STI.
+static unsigned getEFlags(const MCSubtargetInfo &STI) {
+  bool FPU = STI.hasFeature(SuperH::FeatureFPU);
+  if (STI.hasFeature(SuperH::FeatureSH4A))
+    return FPU ? ELF::EF_SH4A : ELF::EF_SH4A_NOFPU;
+  if (STI.hasFeature(SuperH::FeatureSH4))
+    return FPU ? ELF::EF_SH4 : ELF::EF_SH4_NOFPU;
+  if (STI.hasFeature(SuperH::FeatureSH3))
+    return FPU ? ELF::EF_SH3E : ELF::EF_SH3;
+  if (STI.hasFeature(SuperH::FeatureSH2))
+    return FPU ? ELF::EF_SH2E : ELF::EF_SH2;
+  return ELF::EF_SH1;
 }
 
-static MCTargetStreamer *createTargetAsmStreamer(MCStreamer &S,
-                                                 formatted_raw_ostream &OS,
-                                                 MCInstPrinter *InstPrint) {
-  return new SuperHTargetAsmStreamer(S, OS);
-}
+namespace {
+/// The target streamer of the object path. It sets e_flags to the CPU, as
+/// GNU as does with --isa.
+class SuperHTargetELFStreamer : public MCTargetStreamer {
+public:
+  /// Make the streamer and set e_flags.
+  SuperHTargetELFStreamer(MCStreamer &S, const MCSubtargetInfo &STI)
+      : MCTargetStreamer(S) {
+    ELFObjectWriter &W = static_cast<MCELFStreamer &>(S).getWriter();
+    W.setELFHeaderEFlags(getEFlags(STI));
+  }
+};
+} // end anonymous namespace
 
+/// Make the target streamer of the object path.
 static MCTargetStreamer *
-createTargetObjectStreamer(MCStreamer &S, const MCSubtargetInfo &STI) {
+createSuperHObjectTargetStreamer(MCStreamer &S, const MCSubtargetInfo &STI) {
   return new SuperHTargetELFStreamer(S, STI);
+}
+
+/// Make the instruction analysis.
+static MCInstrAnalysis *createSuperHMCInstrAnalysis(const MCInstrInfo *Info) {
+  return new SuperHMCInstrAnalysis(Info);
 }
 
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeSuperHTargetMC() {
   for (Target *T : {&getTheSuperHTarget(), &getTheSuperHLETarget()}) {
-
-    // Register the MC instruction info.
-    TargetRegistry::RegisterMCInstrInfo(*T, createSuperHMCInstrInfo);
-
-    // Register the MC register info.
-    TargetRegistry::RegisterMCRegInfo(*T, createSuperHMCRegisterInfo);
-
-    // Register the MC subtarget info.
-    TargetRegistry::RegisterMCSubtargetInfo(*T, createSuperHMCSubtargetInfo);
-
-    // Register the MCCodeEmitter.
-    TargetRegistry::RegisterMCCodeEmitter(*T, createSuperHMCCodeEmitter);
-
-    // Register the AsmBackend
-    TargetRegistry::RegisterMCAsmBackend(*T, createSuperHAsmBackend);
-
-    // Register the MC asm info.
     TargetRegistry::RegisterMCAsmInfo(*T, createSuperHMCAsmInfo);
-
-    // Register the object target streamer.
-    TargetRegistry::RegisterObjectTargetStreamer(*T,
-                                                 createTargetObjectStreamer);
-
-    // Register the asm streamer.
-    TargetRegistry::RegisterAsmTargetStreamer(*T, createTargetAsmStreamer);
-
-    // Register the null streamer.
-    TargetRegistry::RegisterNullTargetStreamer(*T, createNullTargetStreamer);
-
-    // Register the MCInstPrinter.
+    TargetRegistry::RegisterMCInstrInfo(*T, createSuperHMCInstrInfo);
+    TargetRegistry::RegisterMCRegInfo(*T, createSuperHMCRegisterInfo);
+    TargetRegistry::RegisterMCSubtargetInfo(*T, createSuperHMCSubtargetInfo);
     TargetRegistry::RegisterMCInstPrinter(*T, createSuperHMCInstPrinter);
+    TargetRegistry::RegisterMCInstrAnalysis(*T, createSuperHMCInstrAnalysis);
+    TargetRegistry::RegisterMCCodeEmitter(*T, createSuperHMCCodeEmitter);
+    TargetRegistry::RegisterMCAsmBackend(*T, createSuperHAsmBackend);
+    TargetRegistry::RegisterObjectTargetStreamer(
+        *T, createSuperHObjectTargetStreamer);
   }
 }
