@@ -232,6 +232,8 @@ private:
   void createMiscChunks();
   void createImportTables();
   void appendImportThunks();
+  void addPPCImportTOCEntries();
+  void definePPCTOCBase();
   void locateImportTables();
   void createExportTable();
   StringRef getMergeDestination(StringRef fromSection, StringRef toSection);
@@ -1197,6 +1199,9 @@ void Writer::createSections() {
     pSec->chunks.push_back(c);
   }
 
+  if (ctx.ppcTOC)
+    addPPCImportTOCEntries();
+
   fixPartialSectionChars(".rsrc", data | r);
   fixPartialSectionChars(".edata", data | r);
   // Even in non MinGW cases, we might need to link against GNU import
@@ -1209,6 +1214,9 @@ void Writer::createSections() {
     addSyntheticIdata();
 
   sortSections();
+
+  if (ctx.ppcTOC)
+    definePPCTOCBase();
 
   if (hasIdata)
     locateImportTables();
@@ -1407,6 +1415,38 @@ void Writer::createImportTables() {
       idata.add(impSym);
     }
   }
+}
+
+/// Windows NT on PowerPC: add a ".toc" entry for each import glue that is
+/// used. An import descriptor that is used also makes its glue used.
+void Writer::addPPCImportTOCEntries() {
+  const uint32_t chars = IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ;
+  for (ImportFile *file : ctx.importFileInstances) {
+    if (!file->live || !file->thunkSym || !file->auxThunkSym)
+      continue;
+    ImportThunkChunk *thunk =
+        cast<DefinedImportThunk>(file->thunkSym)->getChunk();
+    if (thunk->getMachine() != IMAGE_FILE_MACHINE_POWERPC)
+      continue;
+    auto *glue = static_cast<ImportThunkChunkPPC *>(thunk);
+    if (cast<DefinedImportThunk>(file->auxThunkSym)->getChunk()->live)
+      glue->live = true;
+    if (glue->live)
+      createPartialSection(".toc", chars)->chunks.push_back(glue->tocEntry);
+  }
+  fixPartialSectionChars(".toc", chars);
+}
+
+/// Windows NT on PowerPC: put ".TOC." 32 KB after the start of the first
+/// ".toc" chunk. The ".toc" chunks are together, because they are in one
+/// partial section.
+void Writer::definePPCTOCBase() {
+  PartialSection *pSec = findPartialSection(
+      ".toc", IMAGE_SCN_CNT_INITIALIZED_DATA | IMAGE_SCN_MEM_READ);
+  if (!pSec || pSec->chunks.empty())
+    return;
+  replaceSymbol<DefinedSynthetic>(ctx.ppcTOC, ".TOC.", pSec->chunks.front(),
+                                  0x8000);
 }
 
 void Writer::appendImportThunks() {

@@ -74,6 +74,11 @@ public:
   std::map<llvm::codeview::GUID, TpiSource *> typeServerSourceMappings;
   std::map<uint32_t, TpiSource *> precompSourceMappings;
 
+  /// Windows NT on PowerPC: the symbol ".TOC.", the TOC base of the image.
+  /// It is 32 KB after the start of the merged ".toc" sections, so that a
+  /// signed 16-bit offset from r2 can get to 64 KB of TOC entries.
+  Symbol *ppcTOC = nullptr;
+
   /// List of all output sections. After output sections are finalized, this
   /// can be indexed by getOutputSection.
   std::vector<OutputSection *> outputSections;

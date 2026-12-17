@@ -36,7 +36,15 @@ constexpr std::string_view NullThunkDataSuffix = "_NULL_THUNK_DATA";
 
 class LLVM_ABI COFFImportFile : public SymbolicFile {
 private:
+  /// The symbols of a short import. On PowerPC, the index of ECAuxSymbol is
+  /// used for the "..name" entry point of the import glue.
   enum SymbolIndex { ImpSymbol, ThunkSymbol, ECAuxSymbol, ECThunkSymbol };
+
+  /// Return true if the import is for Windows NT on PowerPC.
+  bool isPPC() const {
+    return getMachine() == COFF::IMAGE_FILE_MACHINE_POWERPC ||
+           getMachine() == COFF::IMAGE_FILE_MACHINE_POWERPCFP;
+  }
 
 public:
   COFFImportFile(MemoryBufferRef Source)
@@ -62,6 +70,8 @@ public:
       Symb.p = ImpSymbol + 1;
     else if (COFF::isArm64EC(getMachine()))
       Symb.p = ECThunkSymbol + 1;
+    else if (isPPC())
+      Symb.p = ECAuxSymbol + 1;
     else
       Symb.p = ThunkSymbol + 1;
     return BasicSymbolRef(Symb, this);
