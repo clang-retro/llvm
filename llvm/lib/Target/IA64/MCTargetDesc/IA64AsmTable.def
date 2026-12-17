@@ -2134,4 +2134,12 @@ IA64_ASM("br.clr", "tgt21", B, 0x08800000000)
 IA64_ASM("br.clr", "b2", B, 0x00900000000)
 IA64_ASM("brl.clr", "tgt60", L, 0x18800000000)
 
+// Forms with no unit, and other pseudo-ops of GNU as. chk.s with a general
+// register and hint go in a slot of either unit. 'mov pr = r2' sets all the
+// predicates.
+IA64_ASM("chk.s", "r2, tgt21m", MI, 0x00200000000)
+IA64_ASM("hint", "@pause", MIF, 0x0000c000000)
+IA64_ASM("hint", "0", MIF, 0x0000c000000)
+IA64_ASM("mov", "pr = r2", I, 0x16ff001fc0)
+
 #undef IA64_ASM

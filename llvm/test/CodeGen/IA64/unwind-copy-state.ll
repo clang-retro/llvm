@@ -27,9 +27,8 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    adds r8 = 0, r0
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    cmp.ne p6, p0 = r3, r8
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    (p6) brl.cond.sptk .LBB0_2
-; CHECK-NEXT:    (p0) brl.cond.sptk .LBB0_1
+; CHECK-NEXT:    (p6) br.cond.sptk .LBB0_2
+; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_1
 ; CHECK-NEXT:  .LBB0_2: // %b
 ; CHECK-NEXT:    adds out0 = 22, r0
 ; CHECK-NEXT:    mov r32 = r1
@@ -42,12 +41,11 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    .copy_state 1
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:  .LBB0_1: // %a
 ; CHECK-NEXT:    adds out0 = 11, r0
-; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    br.call.sptk rp = ext1#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32
@@ -56,7 +54,6 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    .copy_state 1
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp multi_epilogue#
 entry:

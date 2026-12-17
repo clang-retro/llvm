@@ -16,7 +16,6 @@ define i1 @and_i1(i1 %a, i1 %b) {
 ; CHECK-NEXT:    and r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp and_i1#
   %r = and i1 %a, %b
@@ -33,7 +32,6 @@ define i1 @or_i1(i1 %a, i1 %b) {
 ; CHECK-NEXT:    or r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp or_i1#
   %r = or i1 %a, %b
@@ -50,7 +48,6 @@ define i1 @xor_i1(i1 %a, i1 %b) {
 ; CHECK-NEXT:    xor r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp xor_i1#
   %r = xor i1 %a, %b

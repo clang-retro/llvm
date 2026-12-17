@@ -17,7 +17,6 @@ define i64 @sext_i32_i64(i32 %a) {
 ; CHECK-NEXT:    sxt4 r8 = r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp sext_i32_i64#
   %r = sext i32 %a to i64
@@ -34,7 +33,6 @@ define i64 @zext_i32_i64(i32 %a) {
 ; CHECK-NEXT:    zxt4 r8 = r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp zext_i32_i64#
   %r = zext i32 %a to i64
@@ -51,7 +49,6 @@ define i64 @sext_i16_i64(i16 %a) {
 ; CHECK-NEXT:    sxt2 r8 = r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp sext_i16_i64#
   %r = sext i16 %a to i64
@@ -68,7 +65,6 @@ define i64 @zext_i8_i64(i8 %a) {
 ; CHECK-NEXT:    zxt1 r8 = r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp zext_i8_i64#
   %r = zext i8 %a to i64
@@ -85,7 +81,6 @@ define i32 @trunc_i64_i32(i64 %a) {
 ; CHECK-NEXT:    mov r8 = r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp trunc_i64_i32#
   %r = trunc i64 %a to i32

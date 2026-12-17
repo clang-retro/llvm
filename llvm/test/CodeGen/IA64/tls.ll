@@ -55,7 +55,6 @@ define ptr @addr_ext() {
 ; PIC-NEXT:    mov rp = r34
 ; PIC-NEXT:    .restore sp
 ; PIC-NEXT:    add r12 = 32, r12
-; PIC-NEXT:    ;;
 ; PIC-NEXT:    br.ret.sptk.many rp
 ; PIC-NEXT:    .endp addr_ext#
   ret ptr @ext_tls
@@ -81,6 +80,7 @@ define ptr @addr_loc() {
 ; PIC-NEXT:    .prologue
 ; PIC-NEXT:    .save ar.pfs, r33
 ; PIC-NEXT:    alloc r33 = ar.pfs,0,3,2,0
+; PIC-NEXT:    ;;
 ; PIC-NEXT:    .save rp, r34
 ; PIC-NEXT:    mov r34 = rp
 ; PIC-NEXT:    .fframe 32
@@ -101,7 +101,6 @@ define ptr @addr_loc() {
 ; PIC-NEXT:    mov rp = r34
 ; PIC-NEXT:    .restore sp
 ; PIC-NEXT:    add r12 = 32, r12
-; PIC-NEXT:    ;;
 ; PIC-NEXT:    br.ret.sptk.many rp
 ; PIC-NEXT:    .endp addr_loc#
   ret ptr @loc_tls

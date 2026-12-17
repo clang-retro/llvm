@@ -127,14 +127,33 @@ The list of forms comes from the instructions that GNU `objdump` decodes
 from random slots of each unit. Each form was checked against GNU `as`
 2.45 with three sets of operands.
 
+The parser also accepts these pseudo-ops of GNU `as`:
+
+- `br.<hints>` and `brl.<hints>` (for example `br.sptk`), which are
+  `br.cond.<hints>` and `brl.cond.<hints>`.
+- The inverse parallel compares: `<rel>.andcm`, `<rel>.orcm` and
+  `<rel>.and.orcm` of `cmp`, `cmp4`, `tbit` and `tnat`.
+- `chk.s r2, target` and `hint` with no unit. The slot gives the unit.
+- `mov pr = r2` with no mask (all predicates).
+- The FP class names of `fclass`: `@pos`, `@neg`, `@zero`, `@unorm`,
+  `@norm`, `@inf`, `@snan`, `@qnan` and `@nat`, joined with `|`.
+
+## Dependency checks
+
+The assembler finds the dependency violations of each instruction group.
+In the `.auto` mode (the default), it puts a stop before an instruction
+that violates a dependency. In the `.explicit` mode, it gives a warning.
+Refer to [ia64-dependency-checks.md](ia64-dependency-checks.md) for the
+rules and the differences from GNU `as`.
+
 ## Limits
 
-- The assembler does not add stops for dependencies (the `-xauto` mode
-  of GNU `as`). The source must have a `;;` where a dependency needs one.
-  The code generator puts these stops in its output, and it puts a stop
-  before and after each inline assembly statement. The assembler adds a
-  stop before `alloc` and after `srlz.i`, `flushrs`, `cover`, `clrrrb` and
-  `rfi`, as GNU `as` does.
+- The dependency checks do not find all violations. Refer to
+  [ia64-dependency-checks.md](ia64-dependency-checks.md). The code
+  generator puts the stops in its output, and it puts a stop before and
+  after each inline assembly statement. The assembler adds a stop before
+  `alloc` and after `srlz.i`, `flushrs`, `cover`, `clrrrb` and `rfi`, as
+  GNU `as` does.
 - No personality routines or language-specific data (`.personality`
   and `.handlerdata`). C++ exceptions need them.
 - The unwind information needs the size of each procedure. Data of
@@ -143,6 +162,8 @@ from random slots of each unit. Each form was checked against GNU `as`
 - No `ld8.mov` (`@ltoffx`), no rotating register names (`.rotr`,
   `.rotf`, `.rotp`) and no instructions with branch tags (`brp`,
   `mov.ret b = r, tag`).
+- `hint` with no unit takes only 0 and `@pause`, and it does not go in
+  the L slot of an MLX bundle.
 - No `lfetch.count` and no `mov dahr = imm` (Itanium 9500). `hint.m`
   takes only 0 (`@pause`).
 - The DWARF line table has one row for each bundle.
@@ -154,5 +175,6 @@ from random slots of each unit. Each form was checked against GNU `as`
 - `llvm/test/MC/IA64`: the instruction formats, bundles and stops, the
   relocations, the unwind sections and the errors. `insns2.s` has one
   form of each instruction of part 2 of the table, with the bytes of GNU
-  `as`.
+  `as`. `pseudo.s` has the pseudo-ops. `depcheck.s` and
+  `depcheck-auto.s` have the dependency checks.
 - `llvm/test/CodeGen/IA64/obj-*.ll`: objects from the code generator.

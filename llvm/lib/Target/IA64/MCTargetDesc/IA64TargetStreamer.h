@@ -73,6 +73,10 @@ public:
   virtual void emitBundleTemplate(unsigned Code) {}
   /// End the explicit bundle: "}".
   virtual void emitBundleEnd() {}
+  /// The number of instruction groups that the streamer ended by itself,
+  /// such as at a label. The assembly parser uses it for its dependency
+  /// checks. The text streamer ends no groups.
+  virtual unsigned getGroupBreaks() { return 0; }
 };
 
 // Textual (.s) output for GNU gas.

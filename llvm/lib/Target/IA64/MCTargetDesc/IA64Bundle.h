@@ -29,8 +29,10 @@ namespace IA64 {
 /// instruction can go in an M or an I slot. An L+X instruction (movl, brl)
 /// fills slots 1 and 2 of an MLX bundle.
 /// UnitAny (break) goes in any slot but L+X; UnitMIF (nop) goes in an M, I
-/// or F slot. The assembly parser makes these two for the forms of break and
-/// nop with no unit.
+/// or F slot. UnitMI (chk.s with a general register) goes in an M or I
+/// slot: its slot is the I-unit encoding, and the bundle sets the M-unit
+/// opcode bit (MUnitBit) in an M slot. The assembly parser makes these three
+/// for the forms of break, nop, hint and chk.s with no unit.
 enum UnitKind : uint8_t {
   UnitA,
   UnitI,
@@ -39,8 +41,13 @@ enum UnitKind : uint8_t {
   UnitB,
   UnitLX,
   UnitAny,
-  UnitMIF
+  UnitMIF,
+  UnitMI
 };
+
+/// The bit that changes the I-unit encoding of a UnitMI instruction into its
+/// M-unit encoding (major opcode 0 to 1).
+constexpr uint64_t MUnitBit = uint64_t(1) << 37;
 
 /// A bundle template: the unit of each slot and the stops. Bit K of Stops is
 /// a stop after slot K. In an MLX bundle, slot 1 is UnitLX and holds the L

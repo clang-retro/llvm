@@ -17,7 +17,6 @@ define x86_fp80 @add_f80(x86_fp80 %a, x86_fp80 %b) {
 ; CHECK-NEXT:    fadd f8 = f8, f9
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r32
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp add_f80#
   %r = fadd x86_fp80 %a, %b
@@ -34,7 +33,6 @@ define x86_fp80 @load_f80(ptr %p) {
 ; CHECK-NEXT:    ldfe f8 = [r32]
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp load_f80#
   %v = load x86_fp80, ptr %p
@@ -51,7 +49,6 @@ define void @store_f80(x86_fp80 %v, ptr %p) {
 ; CHECK-NEXT:    stfe [r34] = f8
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r35
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp store_f80#
   store x86_fp80 %v, ptr %p

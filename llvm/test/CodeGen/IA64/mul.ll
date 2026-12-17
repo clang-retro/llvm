@@ -109,7 +109,6 @@ define i64 @popcnt_i64(i64 %a) {
 ; CHECK-NEXT:    popcnt r8 = r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp popcnt_i64#
   %r = call i64 @llvm.ctpop.i64(i64 %a)

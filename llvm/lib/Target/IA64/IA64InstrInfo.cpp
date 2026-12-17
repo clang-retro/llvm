@@ -153,14 +153,16 @@ void IA64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
   }
 }
 
-// The two branch forms our selector emits: 'BRL_NOTCALL' is the unconditional
-// '(p0) brl.cond TBB' (operand 0 = target block); 'BRLCOND_NOTCALL' is the
-// conditional '($qp) brl.cond TBB' (operand 0 = predicate, operand 1 = target).
+/// True if \p Opc is an unconditional direct branch: '(p0) br.cond TBB' or
+/// '(p0) brl.cond TBB'. Operand 0 is the target block.
 static bool isUncondBranchOpcode(unsigned Opc) {
-  return Opc == IA64::BRL_NOTCALL;
+  return Opc == IA64::BR_NOTCALL || Opc == IA64::BRL_NOTCALL;
 }
+
+/// True if \p Opc is a conditional direct branch: '($qp) br.cond TBB' or
+/// '($qp) brl.cond TBB'. Operand 0 is the predicate, operand 1 the target.
 static bool isCondBranchOpcode(unsigned Opc) {
-  return Opc == IA64::BRLCOND_NOTCALL;
+  return Opc == IA64::BRCOND_NOTCALL || Opc == IA64::BRLCOND_NOTCALL;
 }
 
 // The branch condition for IA-64 is the single qualifying predicate register.
@@ -268,17 +270,17 @@ unsigned IA64InstrInfo::insertBranch(
   if (Cond.empty()) {
     // Unconditional branch.
     assert(!FBB && "Unconditional branch with multiple successors!");
-    BuildMI(&MBB, DL, get(IA64::BRL_NOTCALL)).addMBB(TBB);
+    BuildMI(&MBB, DL, get(IA64::BR_NOTCALL)).addMBB(TBB);
     return 1;
   }
 
-  // Conditional branch '($qp) brl.cond TBB'.
-  BuildMI(&MBB, DL, get(IA64::BRLCOND_NOTCALL)).add(Cond[0]).addMBB(TBB);
+  // Conditional branch '($qp) br.cond TBB'.
+  BuildMI(&MBB, DL, get(IA64::BRCOND_NOTCALL)).add(Cond[0]).addMBB(TBB);
   if (!FBB)
     return 1;
 
   // Two-way branch: append the unconditional branch to the false target.
-  BuildMI(&MBB, DL, get(IA64::BRL_NOTCALL)).addMBB(FBB);
+  BuildMI(&MBB, DL, get(IA64::BR_NOTCALL)).addMBB(FBB);
   return 2;
 }
 
