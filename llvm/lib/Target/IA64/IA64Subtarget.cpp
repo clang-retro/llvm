@@ -24,7 +24,14 @@ using namespace llvm;
 
 void IA64Subtarget::anchor() {}
 
+/// Return \p CPU, or "generic" when it is empty, so that the subtarget uses
+/// the scheduling model of the generic processor (Itanium 2).
+static StringRef cpuOrGeneric(StringRef CPU) {
+  return CPU.empty() ? StringRef("generic") : CPU;
+}
+
 IA64Subtarget::IA64Subtarget(const Triple &TT, StringRef CPU, StringRef TuneCPU,
                              StringRef FS, const TargetMachine &TM)
-    : IA64GenSubtargetInfo(TT, CPU, TuneCPU, FS), FrameLowering(),
-      InstrInfo(*this), TLInfo(TM, *this) {}
+    : IA64GenSubtargetInfo(TT, cpuOrGeneric(CPU),
+                           cpuOrGeneric(TuneCPU.empty() ? CPU : TuneCPU), FS),
+      FrameLowering(), InstrInfo(*this), TLInfo(TM, *this) {}

@@ -6,10 +6,10 @@
 ; CHECK:      Machine: EM_IA_64 (0x32)
 ; CHECK:      Flags [ (0x10)
 ; CHECK:      Section ({{[0-9]+}}) .rela.text {
-; CHECK-NEXT:   0x10 R_IA64_LTOFF_TPREL22 tv 0x0
-; CHECK-NEXT:   0x21 R_IA64_LTOFF22 g 0x0
-; CHECK-NEXT:   0x42 R_IA64_PCREL21B callee 0x0
-; CHECK-NEXT:   0x61 R_IA64_TPREL64I tl 0x0
+; CHECK-NEXT:   0x10 R_IA64_LTOFF22 g 0x0
+; CHECK-NEXT:   0x32 R_IA64_PCREL21B callee 0x0
+; CHECK-NEXT:   0x41 R_IA64_TPREL64I tl 0x0
+; CHECK-NEXT:   0x50 R_IA64_LTOFF_TPREL22 tv 0x0
 ; CHECK-NEXT:   0xC1 R_IA64_LTOFF_FPTR22 callee 0x0
 ; CHECK-NEXT: }
 ; CHECK:      Section ({{[0-9]+}}) .rela.data {

@@ -34,8 +34,8 @@ define i64 @fp_scratch(i64 %n) {
 ; CHECK-NEXT:    mov r12 = r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    add r12 = -16, r12
-; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    mov out0 = r3
+; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = use#
 ; CHECK-NEXT:    ;;

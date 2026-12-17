@@ -113,9 +113,9 @@ define i64 @sext_i1_i64(i1 %a) {
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,2,0,0
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    adds r3 = 1, r0
+; CHECK-NEXT:    adds r8 = 0, r0
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    and r3 = r32, r3
-; CHECK-NEXT:    adds r8 = 0, r0
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    sub r8 = r8, r3
 ; CHECK-NEXT:    mov ar.pfs = r33

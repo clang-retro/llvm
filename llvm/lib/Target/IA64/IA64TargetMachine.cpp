@@ -149,8 +149,13 @@ char IA64FixupDebugOutRegs::ID = 0;
 
 class IA64PassConfig : public TargetPassConfig {
 public:
+  /// Make the pass configuration. The post-RA scheduler is the machine
+  /// scheduler, which uses the scheduling model, in place of the list
+  /// scheduler.
   IA64PassConfig(IA64TargetMachine &TM, PassManagerBase &PM)
-      : TargetPassConfig(TM, PM) {}
+      : TargetPassConfig(TM, PM) {
+    substitutePass(&PostRASchedulerID, &PostMachineSchedulerID);
+  }
 
   IA64TargetMachine &getIA64TargetMachine() const {
     return getTM<IA64TargetMachine>();

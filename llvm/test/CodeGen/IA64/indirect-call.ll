@@ -21,14 +21,14 @@ define void @call_fp(ptr %fp) {
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    ld8 r3 = [r32]
-; CHECK-NEXT:    adds r8 = 8, r32
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    ld8 r8 = [r8]
+; CHECK-NEXT:    ld8 r8 = [r32]
+; CHECK-NEXT:    adds r3 = 8, r32
 ; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    mov r1 = r8
-; CHECK-NEXT:    mov b6 = r3
+; CHECK-NEXT:    mov b6 = r8
+; CHECK-NEXT:    ld8 r3 = [r3]
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov r1 = r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = b6
 ; CHECK-NEXT:    ;;
@@ -55,15 +55,15 @@ define i64 @call_fp_ret(ptr %fp, i64 %a) {
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
+; CHECK-NEXT:    ld8 r8 = [r32]
+; CHECK-NEXT:    adds r3 = 8, r32
 ; CHECK-NEXT:    mov out0 = r33
-; CHECK-NEXT:    ld8 r3 = [r32]
-; CHECK-NEXT:    adds r8 = 8, r32
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    ld8 r8 = [r8]
 ; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    mov r1 = r8
-; CHECK-NEXT:    mov b6 = r3
+; CHECK-NEXT:    mov b6 = r8
+; CHECK-NEXT:    ld8 r3 = [r3]
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov r1 = r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = b6
 ; CHECK-NEXT:    ;;

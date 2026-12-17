@@ -294,3 +294,13 @@ bool IA64InstrInfo::reverseBranchCondition(
   // reversal).
   return true;
 }
+
+/// The prologue and epilogue instructions are scheduling boundaries.
+bool IA64InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
+                                         const MachineBasicBlock *MBB,
+                                         const MachineFunction &MF) const {
+  if (MI.getFlag(MachineInstr::FrameSetup) ||
+      MI.getFlag(MachineInstr::FrameDestroy))
+    return true;
+  return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
+}

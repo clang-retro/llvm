@@ -66,6 +66,13 @@ public:
 
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
+
+  /// Return true if the schedulers must not move instructions across \p MI.
+  /// The prologue and epilogue instructions are boundaries, so that their
+  /// unwind directives (.save, .fframe, .body, .restore) stay correct.
+  bool isSchedulingBoundary(const MachineInstr &MI,
+                            const MachineBasicBlock *MBB,
+                            const MachineFunction &MF) const override;
 };
 
 } // end namespace llvm

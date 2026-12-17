@@ -19,43 +19,41 @@ define i64 @indirect_returns_twice(ptr %fp, i64 %v) {
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    add r22 = 56, r12
+; CHECK-NEXT:    adds r3 = 8, r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    st8 [r22] = r4
 ; CHECK-NEXT:    add r22 = 48, r12
+; CHECK-NEXT:    mov r4 = r1
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    st8 [r22] = r6
 ; CHECK-NEXT:    add r22 = 40, r12
+; CHECK-NEXT:    mov r6 = r12
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    st8 [r22] = r7
 ; CHECK-NEXT:    add r22 = 32, r12
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    st8 [r22] = r33
-; CHECK-NEXT:    ld8 r3 = [r32]
-; CHECK-NEXT:    adds r8 = 8, r32
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    ld8 r8 = [r8]
-; CHECK-NEXT:    mov r4 = r1
-; CHECK-NEXT:    mov r6 = r12
 ; CHECK-NEXT:    mov r7 = rp
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    mov r1 = r8
-; CHECK-NEXT:    mov b6 = r3
+; CHECK-NEXT:    st8 [r22] = r33
+; CHECK-NEXT:    ld8 r8 = [r32]
+; CHECK-NEXT:    ld8 r3 = [r3]
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov b6 = r8
+; CHECK-NEXT:    mov r1 = r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = b6
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r4
 ; CHECK-NEXT:    mov r12 = r6
-; CHECK-NEXT:    mov rp = r7
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    add r22 = 32, r12
+; CHECK-NEXT:    mov rp = r7
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    ld8 r3 = [r22]
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    add r8 = r8, r3
 ; CHECK-NEXT:    add r22 = 40, r12
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    ld8 r7 = [r22]
 ; CHECK-NEXT:    add r22 = 48, r12
+; CHECK-NEXT:    add r8 = r8, r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    ld8 r6 = [r22]
 ; CHECK-NEXT:    add r22 = 56, r12
