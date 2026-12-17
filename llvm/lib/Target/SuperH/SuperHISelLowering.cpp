@@ -593,6 +593,9 @@ SDValue SuperHTargetLowering::LowerFormalArguments(
       default:
         llvm_unreachable("Unknown loc info!");
       case CCValAssign::Full:
+      case CCValAssign::AExt:
+        // An any-extended argument has undefined upper bits; the truncate
+        // below gives the value back.
         break;
       case CCValAssign::BCvt:
         ArgValue = DAG.getNode(ISD::BITCAST, dl, VA.getValVT(), ArgValue);
