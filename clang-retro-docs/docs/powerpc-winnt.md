@@ -111,6 +111,10 @@ goes to the glue and the next instruction is `nop`, lld changes the `nop` to
 holds the glue and the TOC of the image, for code that takes the address of
 `f`.
 
+A `.def` line `g == f` makes `g` another name for the import `f`. The
+import library then has weak aliases for `g`, `__imp_g` and `..g`. A call
+to `..g` thus goes to the glue of `f`.
+
 ## The function table
 
 The compiler writes one `.pdata` entry for each function. The entry has
@@ -120,6 +124,19 @@ address after the prologue. The system unwinder reads the prologue to
 undo it. Thus the compiler keeps the prologue instructions together at
 the start of the function, and it does not use shrink-wrapping. lld sorts
 the entries by address.
+
+## Debug information
+
+The compiler writes DWARF (the default of the `gnu` triples) or CodeView
+(`-gcodeview`, and the default of the `msvc` triples). CodeView gives the
+CPU type `PPC601` and the register numbers of the CodeView `CV_PPC_`
+registers. lld writes a PDB with `-Wl,--pdb=FILE` (MinGW) or `/debug`.
+
+## Run-time library
+
+compiler-rt builds its builtins library for `powerpcle` (the generic C
+files). The win32-sdk `win-ppc` sysroot installs it as `libgcc.a` and as
+`libclang_rt.builtins-powerpcle.a`.
 
 ## Relocations
 
