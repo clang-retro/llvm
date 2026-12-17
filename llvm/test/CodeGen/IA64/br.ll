@@ -59,18 +59,27 @@ define i64 @loop(i64 %n) {
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,2,0,0
 ; CHECK-NEXT:    .body
+; CHECK-NEXT:    adds r8 = 1, r0
+; CHECK-NEXT:    mov r3 = ar.lc
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    cmp.gt p6, p0 = r32, r8
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    (p6) mov r8 = r32
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    adds r9 = -1, r8
 ; CHECK-NEXT:    adds r8 = 0, r0
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    mov r3 = r8
+; CHECK-NEXT:    mov ar.lc = r9
+; CHECK-NEXT:    mov r9 = r8
 ; CHECK-NEXT:  .LBB1_1: // %head
 ; CHECK-NEXT:    // =>This Inner Loop Header: Depth=1
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    add r8 = r8, r3
-; CHECK-NEXT:    adds r3 = 1, r3
-; CHECK-NEXT:    ;;
-; CHECK-NEXT:    cmp.lt p6, p0 = r3, r32
-; CHECK-NEXT:    (p6) br.cond.sptk .LBB1_1
+; CHECK-NEXT:    add r8 = r8, r9
+; CHECK-NEXT:    adds r9 = 1, r9
+; CHECK-NEXT:    br.cloop.sptk .LBB1_1
 ; CHECK-NEXT:  // %bb.2: // %exit
+; CHECK-NEXT:    ;;
+; CHECK-NEXT:    mov ar.lc = r3
 ; CHECK-NEXT:    mov ar.pfs = r33
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp loop#

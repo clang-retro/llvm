@@ -120,8 +120,10 @@ static Fill fillBundle(const QueueT &Queue, size_t First,
         StopDue = false;
       break;
     }
+    // A loop branch goes only in slot 2; the slots before it get nops.
     if (!Ended && !StopDue && Pos != Queue.size() &&
-        fits(Queue[Pos].Enc.Unit, U)) {
+        fits(Queue[Pos].Enc.Unit, U) &&
+        (Slot == 2 || !Queue[Pos].Enc.LastSlot)) {
       F.Assign[Slot] = int(Pos);
       StopDue = Queue[Pos].StopAfter;
       Ended = Queue[Pos].Enc.IsBranch;
@@ -185,7 +187,30 @@ void IA64ELFStreamer::emitBundle(const BundleTemplate &T, const int Assign[3],
   advance(16);
 }
 
-void IA64ELFStreamer::flushBundles() {
+/// Return the template with the slots of \p T and a stop at its end.
+static const BundleTemplate *withEndStop(const BundleTemplate *T) {
+  for (const BundleTemplate &U : Templates)
+    if (U.Stops == (T->Stops | 4) && U.Slots[0] == T->Slots[0] &&
+        U.Slots[1] == T->Slots[1] && U.Slots[2] == T->Slots[2])
+      return &U;
+  llvm_unreachable("each template has a form with a stop at its end");
+}
+
+/// Write the held bundle and its labels.
+void IA64ELFStreamer::releaseHeld() {
+  if (!Held)
+    return;
+  HeldBundle H = std::move(*Held);
+  Held.reset();
+  emitBundle(*H.Template, H.Assign, H.Items, *H.STI);
+  SmallVector<std::pair<MCSymbol *, SMLoc>, 2> Labels;
+  Labels.swap(HeldLabels);
+  for (auto [Sym, Loc] : Labels)
+    MCELFStreamer::emitLabel(Sym, Loc);
+}
+
+/// Pack the kept instructions into bundles; with Hold, keep the last one.
+void IA64ELFStreamer::packBundles(bool Hold) {
   // The instructions of an open explicit bundle wait for its '}'.
   if (Explicit)
     return;
@@ -195,9 +220,12 @@ void IA64ELFStreamer::flushBundles() {
     GroupBreaks += ClosedStop;
     return;
   }
-  // Each written sequence ends a group: see the comment in the header.
-  Queue.back().StopAfter = true;
-  ++GroupBreaks;
+  // A written sequence ends a group, except before a label (see the comment
+  // in the header).
+  if (!Hold) {
+    Queue.back().StopAfter = true;
+    ++GroupBreaks;
+  }
 
   std::vector<Pending> Work;
   Work.swap(Queue);
@@ -222,7 +250,20 @@ void IA64ELFStreamer::flushBundles() {
     if (!Best)
       report_fatal_error("IA-64: no bundle template fits the instructions");
 
-    emitBundle(*Best, BestFill.Assign, Work, STI);
+    if (Hold && Pos + BestFill.Count == Work.size()) {
+      // Keep the last bundle, with its own copy of its instructions.
+      HeldBundle H{Best, {-1, -1, -1}, {}, &STI};
+      for (unsigned S = 0; S != 3; ++S) {
+        int Idx = BestFill.Assign[S];
+        if (Idx < 0)
+          continue;
+        H.Assign[S] = int(H.Items.size());
+        H.Items.push_back(Work[Idx]);
+      }
+      Held = std::move(H);
+    } else {
+      emitBundle(*Best, BestFill.Assign, Work, STI);
+    }
     Pos += BestFill.Count;
   }
 }
@@ -230,6 +271,12 @@ void IA64ELFStreamer::flushBundles() {
 void IA64ELFStreamer::emitInstruction(const MCInst &Inst,
                                       const MCSubtargetInfo &STI) {
   if (Inst.getOpcode() == IA64::STOP) {
+    // A stop right after a label ends the bundle held before the label.
+    if (Queue.empty() && Held) {
+      Held->Template = withEndStop(Held->Template);
+      ++GroupBreaks;
+      return;
+    }
     // A stop right after '}' ends the explicit bundle. Otherwise a stop with
     // no kept instruction follows a written sequence, which already ends
     // with a stop.
@@ -239,6 +286,7 @@ void IA64ELFStreamer::emitInstruction(const MCInst &Inst,
       Queue.back().StopAfter = true;
     return;
   }
+  releaseHeld();
   if (!Explicit)
     emitClosedBundle();
   // Data must not come between the instructions of a bundle.
@@ -249,8 +297,18 @@ void IA64ELFStreamer::emitInstruction(const MCInst &Inst,
 }
 
 void IA64ELFStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {
-  flushBundles();
-  MCELFStreamer::emitLabel(Symbol, Loc);
+  // A label does not end the instruction group: keep the last bundle, so
+  // that a ';;' after the label can still end the group there.
+  if (!Explicit && !Queue.empty() && !Closed) {
+    releaseHeld();
+    packBundles(/*Hold=*/true);
+  } else if (!Held) {
+    flushBundles();
+  }
+  if (Held)
+    HeldLabels.push_back({Symbol, Loc});
+  else
+    MCELFStreamer::emitLabel(Symbol, Loc);
 }
 
 void IA64ELFStreamer::changeSection(MCSection *Section, uint32_t Subsection) {
@@ -430,6 +488,10 @@ void IA64ELFStreamer::emitUnwindEntry(MCSymbol *End) {
 }
 
 void IA64ELFStreamer::endGroup() {
+  if (Held) {
+    Held->Template = withEndStop(Held->Template);
+    ++GroupBreaks;
+  }
   if (Closed)
     Closed->EndStop = true;
 }
@@ -476,6 +538,10 @@ void IA64ELFStreamer::emitClosedBundle() {
     if (!fits(P.Enc.Unit, Layout->Slots[Slot])) {
       Ctx.reportError(SMLoc(), "an instruction does not fit its slot in the "
                                "bundle template");
+      return;
+    }
+    if (P.Enc.LastSlot && Slot != 2) {
+      Ctx.reportError(SMLoc(), "a loop branch must be in slot 2 of a bundle");
       return;
     }
     Assign[Slot] = int(Pos++);

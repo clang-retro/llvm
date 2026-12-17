@@ -815,7 +815,12 @@ bool IA64AsmParser::encodeForm(const AsmInsn &Insn, ArrayRef<IA64Opnd> Ops,
   Out.addOperand(MCOperand::createImm(Insn.Unit));
   Out.addOperand(MCOperand::createImm(int64_t(Slot)));
   Out.addOperand(MCOperand::createImm(int64_t(LSlot)));
-  Out.addOperand(MCOperand::createImm(IsBranch));
+  // A loop branch is only allowed in slot 2 of a bundle.
+  StringRef Mn = Insn.Mnemonic;
+  bool LastSlot = Mn.starts_with("br.cloop") || Mn.starts_with("br.ctop") ||
+                  Mn.starts_with("br.cexit") || Mn.starts_with("br.wtop") ||
+                  Mn.starts_with("br.wexit");
+  Out.addOperand(MCOperand::createImm(int64_t(IsBranch) | (LastSlot << 1)));
   for (auto [Kind, Expr] : Fixups) {
     Out.addOperand(MCOperand::createImm(Kind));
     Out.addOperand(MCOperand::createExpr(Expr));

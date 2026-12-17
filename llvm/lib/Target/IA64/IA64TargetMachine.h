@@ -34,6 +34,9 @@ public:
 
   const IA64Subtarget *getSubtargetImpl(const Function &F) const override;
 
+  /// Return the IA-64 cost model for \p F.
+  TargetTransformInfo getTargetTransformInfo(const Function &F) const override;
+
   // Pass Pipeline Configuration.
   TargetPassConfig *createPassConfig(PassManagerBase &PM) override;
 

@@ -186,6 +186,8 @@ const EncInfo EncTable[] = {
     E(MOV_TO_BR, I21MovToB, I, B1, R2),
     E(MOV_TO_AR_PFS, 0x00150000000, I, AR3, R2),
     E(MOV_TO_AR_CCV, 0x02150000000 | (uint64_t(32) << 20), M, R2),
+    E(MOV_TO_AR_LC, 0x00150000000 | (uint64_t(65) << 20), I, R2),
+    E(MOV_FROM_AR_LC, 0x00190000000 | (uint64_t(65) << 20), I, R1),
 
     // Memory (M-unit).
     E(LD1, 0x08000000000, M, R1, R3),
@@ -289,6 +291,7 @@ const EncInfo EncTable[] = {
     CALL(BRCOND_CALL, B3Call, B, QP, Tgt21),
     E(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
     E(BR_NOTCALL, B1Cond, B, Tgt21),
+    E(BR_CLOOP, B1Cond | (5 << 6), B, Tgt21), // B2, btype 5.
     E(BRL_NOTCALL, X3Brl, LX, Tgt60),
     E(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
     CALL(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),
@@ -342,7 +345,9 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
     Out.Unit = UnitKind(MI.getOperand(0).getImm());
     Out.Slot = uint64_t(MI.getOperand(1).getImm()) & SlotMask;
     Out.LSlot = uint64_t(MI.getOperand(2).getImm()) & SlotMask;
-    Out.IsBranch = MI.getOperand(3).getImm() != 0;
+    // Operand 3: bit 0 is a call (IsBranch), bit 1 a loop branch (LastSlot).
+    Out.IsBranch = MI.getOperand(3).getImm() & 1;
+    Out.LastSlot = MI.getOperand(3).getImm() & 2;
     for (unsigned I = 4, E = MI.getNumOperands(); I + 1 < E; I += 2)
       Out.Fixups.push_back({MI.getOperand(I + 1).getExpr(),
                             MCFixupKind(MI.getOperand(I).getImm())});
@@ -378,6 +383,7 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
 
   Out.Unit = Info->Unit;
   Out.IsBranch = Info->IsBranch;
+  Out.LastSlot = Opc == IA64::BR_CLOOP;
   uint64_t V = Info->Base;
   uint64_t L = 0;
 

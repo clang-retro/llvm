@@ -653,6 +653,16 @@ let Defs = [AR_CCV], hasSideEffects = 1 in
 def MOV_TO_AR_CCV : AForm<0x03, 0x0b, (outs), (ins GR:$src),
   "mov ar.ccv = $src">, isM;
 
+// Counted loops (HardwareLoops): ar.lc holds the iteration count minus one,
+// and br.cloop closes the loop. The selector makes them from the
+// llvm.set.loop.iterations and llvm.loop.decrement intrinsics.
+let Defs = [AR_LC], hasSideEffects = 1 in
+def MOV_TO_AR_LC : AForm<0x03, 0x0b, (outs), (ins GR:$src),
+  "mov ar.lc = $src">, isI;
+let Uses = [AR_LC], hasSideEffects = 1 in
+def MOV_FROM_AR_LC : AForm<0x03, 0x0b, (outs GR:$dst), (ins),
+  "mov $dst = ar.lc">, isI;
+
 let mayLoad = 1, mayStore = 1, hasSideEffects = 1, Uses = [AR_CCV] in {
   def CMPXCHG1 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$ptr, GR:$new),
     "cmpxchg1.acq $dst = [$ptr], $new, ar.ccv">, isM;
@@ -890,6 +900,10 @@ let isTerminator = 1, isBranch = 1 in {
     "(p0) br.cond.sptk $dst">, isB;
   def BRCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, i64imm:$dst),
     "($qp) br.cond.sptk $dst">, isB;
+  // 'br.cloop TBB': branch while ar.lc is not zero, and decrement ar.lc.
+  let Uses = [AR_LC], Defs = [AR_LC] in
+  def BR_CLOOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
+    "br.cloop.sptk $dst">, isB;
   let isBarrier = 1 in
   def BRL_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "(p0) brl.cond.sptk $dst">, isB;

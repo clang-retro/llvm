@@ -125,7 +125,7 @@ def : InstRW<[WriteIA64FMA], (instregex
 def : InstRW<[WriteIA64FMisc], (instregex
   "^[PC]?FMOV$", "^FABS$", "^FNEG", "^FCMP")>;
 def : InstRW<[WriteIA64AR], (instregex
-  "^MOV_TO_(AR|BR)", "^ALLOC$", "^MF$")>;
+  "^MOV_TO_(AR|BR)", "^MOV_FROM_AR", "^ALLOC$", "^MF$")>;
 def : InstRW<[WriteIA64PR], (instregex
   "^(SPILL_ALL_PREDICATES_TO_GR|FILL_ALL_PREDICATES_FROM_GR)$")>;
 def : InstRW<[WriteIA64Branch], (instregex "^BR", "^RET$")>;

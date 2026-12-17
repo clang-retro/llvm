@@ -16,6 +16,7 @@
 #include "IA64.h"
 #include "IA64MachineFunctionInfo.h"
 #include "IA64RegisterInfo.h"
+#include "IA64TargetTransformInfo.h"
 #include "MCTargetDesc/IA64MCTargetDesc.h"
 #include "TargetInfo/IA64TargetInfo.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
@@ -165,8 +166,14 @@ public:
   bool addInstSelector() override;
   void addPreEmitPass() override;
   void addPreEmitPass2() override;
+  void addPreRegAlloc() override;
 };
 } // end anonymous namespace
+
+TargetTransformInfo
+IA64TargetMachine::getTargetTransformInfo(const Function &F) const {
+  return TargetTransformInfo(std::make_unique<IA64TTIImpl>(this, F));
+}
 
 TargetPassConfig *IA64TargetMachine::createPassConfig(PassManagerBase &PM) {
   return new IA64PassConfig(*this, PM);
@@ -179,11 +186,23 @@ void IA64PassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
 
   TargetPassConfig::addIRPasses();
+
+  // Count the iterations of innermost loops in ar.lc and close them with
+  // br.cloop (IA64TTIImpl::isHardwareLoopProfitable). Loop strength
+  // reduction has run, so it sees the plain loops.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createHardwareLoopsLegacyPass());
 }
 
 bool IA64PassConfig::addInstSelector() {
   addPass(createIA64ISelDag(getIA64TargetMachine()));
   return false;
+}
+
+void IA64PassConfig::addPreRegAlloc() {
+  // Give the caller its ar.lc back in a function with counted loops.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createIA64SaveLoopCountPass());
 }
 
 void IA64PassConfig::addPreEmitPass() {

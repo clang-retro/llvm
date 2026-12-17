@@ -12,6 +12,12 @@
 // end of the file write the kept instructions out, because each of them needs
 // the location counter at a bundle boundary.
 //
+// Data, an alignment, a section change and the end of the file also end the
+// instruction group. A label does not, as in GNU as: the streamer keeps the
+// last bundle before the label (and the label) until the next event, so that
+// a ';;' right after the label can still set the stop at the end of that
+// bundle.
+//
 // The streamer also writes the unwind table (.IA_64.unwind) and the unwind
 // information (.IA_64.unwind_info) of each procedure. An unwind directive
 // applies to the slot of the next instruction, so the streamer gives each
@@ -58,6 +64,22 @@ class IA64ELFStreamer : public MCELFStreamer {
     bool EndStop;
   };
   std::optional<ClosedBundle> Closed;
+
+  /// The last bundle before a label, not written yet. A ';;' after the label
+  /// gives it a stop at its end. The labels wait with it.
+  struct HeldBundle {
+    const IA64::BundleTemplate *Template;
+    int Assign[3];
+    std::vector<Pending> Items;
+    const MCSubtargetInfo *STI;
+  };
+  std::optional<HeldBundle> Held;
+  SmallVector<std::pair<MCSymbol *, SMLoc>, 2> HeldLabels;
+  /// Write the held bundle and then the labels that wait with it.
+  void releaseHeld();
+  /// Pack the kept instructions into bundles. With \p Hold, keep the last
+  /// bundle in Held and do not end the group.
+  void packBundles(bool Hold);
 
   /// The sequence number of the next instruction.
   uint64_t NextSeq = 0;
@@ -111,10 +133,13 @@ public:
                   std::unique_ptr<MCObjectWriter> OW,
                   std::unique_ptr<MCCodeEmitter> Emitter);
 
-  /// Pack the kept instructions into bundles and write them. The last bundle
-  /// ends with a stop, so that a ';;' that follows a label (the first
-  /// instruction after it must start a new group) is always satisfied.
-  void flushBundles();
+  /// Write the held bundle, then pack the kept instructions into bundles and
+  /// write them. The last bundle ends with a stop: data, an alignment or a
+  /// section change ends the instruction group.
+  void flushBundles() {
+    releaseHeld();
+    packBundles(/*Hold=*/false);
+  }
   /// The number of stops that flushBundles added.
   unsigned getGroupBreaks() const { return GroupBreaks; }
 

@@ -26,11 +26,14 @@ add_llvm_target(IA64CodeGen
   IA64MCInstLower.cpp
   IA64MachineFunctionInfo.cpp
   IA64RegisterInfo.cpp
+  IA64SaveLoopCount.cpp
   IA64SelectionDAGInfo.cpp
   IA64Subtarget.cpp
   IA64TargetMachine.cpp
+  IA64TargetTransformInfo.cpp
 
   LINK_COMPONENTS
+  Analysis
   AsmPrinter
   CodeGen
   CodeGenTypes
