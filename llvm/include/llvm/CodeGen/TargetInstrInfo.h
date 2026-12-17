@@ -48,6 +48,8 @@ class InstrItineraryData;
 class LiveIntervals;
 class MachineCycleInfo;
 class MachineLoop;
+class MachineDominatorTree;
+class ModuloSchedule;
 class MachineLoopInfo;
 class MachineMemOperand;
 class MachineRegisterInfo;
@@ -921,6 +923,21 @@ public:
     /// Return true if the target can expand pipelined schedule with modulo
     /// variable expansion.
     virtual bool isMVEExpanderSupported() { return false; }
+
+    /// Return the largest stage index that a schedule of the loop can have,
+    /// or -1 for no limit. \p Option is the value of -pipeliner-max-stages.
+    /// A target that expands the loop without a prologue and an epilogue
+    /// (with rotating registers) can permit more stages.
+    virtual int getMaxStages(int Option) { return Option; }
+
+    /// Expand the schedule \p MS with code of the target, for example a
+    /// kernel-only loop with rotating registers. Return true if the target
+    /// expanded the loop, or false to use the generic expanders. A target
+    /// that expands the loop keeps \p LIS and \p MDT (if not null) correct.
+    virtual bool expandSchedule(ModuloSchedule &MS, LiveIntervals &LIS,
+                                MachineDominatorTree *MDT) {
+      return false;
+    }
   };
 
   /// Analyze loop L, which must be a single-basic-block loop, and if the

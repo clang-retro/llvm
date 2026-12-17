@@ -554,7 +554,258 @@ IA64TargetLowering::IA64TargetLowering(const TargetMachine &TM,
   // 32-byte alignment ('.align 32' in the reference output).
   setMinFunctionAlignment(Align(32));
 
+  setupVectorTypes();
+
+  // Predicates join with parallel compares, so a condition with && or || is
+  // cheaper than a branch for each part.
+  setJumpIsExpensive(true);
+  setTargetDAGCombine(ISD::AND);
+
   computeRegisterProperties(STI.getRegisterInfo());
+}
+
+/// Make v8i8, v4i16 and v2i32 legal in the general registers, and set the
+/// operations that the multimedia instructions do. The other operations
+/// expand to scalar code.
+void IA64TargetLowering::setupVectorTypes() {
+  static constexpr MVT VecTypes[] = {MVT::v8i8, MVT::v4i16, MVT::v2i32};
+  for (MVT VT : VecTypes) {
+    addRegisterClass(VT, &IA64::GRVRegClass);
+    for (unsigned Op = 0; Op < ISD::BUILTIN_OP_END; ++Op)
+      setOperationAction(Op, VT, Expand);
+    for (MVT Other : MVT::fixedlen_vector_valuetypes()) {
+      setTruncStoreAction(VT, Other, Expand);
+      setTruncStoreAction(Other, VT, Expand);
+      for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD}) {
+        setLoadExtAction(Ext, VT, Other, Expand);
+        setLoadExtAction(Ext, Other, VT, Expand);
+      }
+    }
+    for (unsigned Op : {ISD::ADD, ISD::SUB, ISD::AND, ISD::OR, ISD::XOR,
+                        ISD::LOAD, ISD::STORE, ISD::BITCAST})
+      setOperationAction(Op, VT, Legal);
+    for (unsigned Op :
+         {ISD::BUILD_VECTOR, ISD::EXTRACT_VECTOR_ELT, ISD::INSERT_VECTOR_ELT,
+          ISD::SETCC, ISD::SHL, ISD::SRL, ISD::SRA, ISD::SPLAT_VECTOR})
+      setOperationAction(Op, VT, Custom);
+    setOperationAction(ISD::VSELECT, VT, Expand);
+  }
+  for (MVT VT : {MVT::v8i8, MVT::v4i16})
+    for (unsigned Op : {ISD::UADDSAT, ISD::USUBSAT, ISD::SADDSAT, ISD::SSUBSAT,
+                        ISD::AVGCEILU})
+      setOperationAction(Op, VT, Legal);
+  setOperationAction(ISD::UMIN, MVT::v8i8, Legal);
+  setOperationAction(ISD::UMAX, MVT::v8i8, Legal);
+  setOperationAction(ISD::SMIN, MVT::v4i16, Legal);
+  setOperationAction(ISD::SMAX, MVT::v4i16, Legal);
+  setOperationAction(ISD::MUL, MVT::v4i16, Legal);
+  setBooleanVectorContents(ZeroOrNegativeOneBooleanContent);
+}
+
+/// Lower a vector BUILD_VECTOR or SPLAT_VECTOR: a constant becomes one
+/// 64-bit constant, a splat becomes mux1, mux2 or mix4.r, and the other
+/// vectors are built with shifts and ors.
+static SDValue lowerBuildVector(SDValue Op, SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MVT VT = Op.getSimpleValueType();
+  unsigned Bits = VT.getScalarSizeInBits();
+  unsigned N = VT.getVectorNumElements();
+  SDValue Splat;
+  if (Op.getOpcode() == ISD::SPLAT_VECTOR)
+    Splat = Op.getOperand(0);
+  else if (auto *BV = dyn_cast<BuildVectorSDNode>(Op)) {
+    APInt Value(64, 0);
+    bool AllConst = true;
+    for (unsigned I = 0; I < N; ++I) {
+      SDValue E = Op.getOperand(I);
+      if (E.isUndef())
+        continue;
+      auto *C = dyn_cast<ConstantSDNode>(E);
+      if (!C) {
+        AllConst = false;
+        break;
+      }
+      Value.insertBits(C->getAPIntValue().trunc(Bits), I * Bits);
+    }
+    if (AllConst)
+      return DAG.getBitcast(VT, DAG.getConstant(Value, DL, MVT::i64));
+    Splat = BV->getSplatValue();
+  }
+  if (!Splat) {
+    // Put the elements in place with shifts and ors of the 64-bit register.
+    SDValue Mask =
+        DAG.getConstant(APInt::getLowBitsSet(64, Bits), DL, MVT::i64);
+    SDValue V = DAG.getConstant(0, DL, MVT::i64);
+    for (unsigned I = 0; I < N; ++I) {
+      SDValue E = Op.getOperand(I);
+      if (E.isUndef())
+        continue;
+      E = DAG.getNode(ISD::AND, DL, MVT::i64,
+                      DAG.getAnyExtOrTrunc(E, DL, MVT::i64), Mask);
+      if (I)
+        E = DAG.getNode(ISD::SHL, DL, MVT::i64, E,
+                        DAG.getShiftAmountConstant(I * Bits, MVT::i64, DL));
+      V = DAG.getNode(ISD::OR, DL, MVT::i64, V, E);
+    }
+    return DAG.getBitcast(VT, V);
+  }
+  if (auto *C = dyn_cast<ConstantSDNode>(Splat))
+    return DAG.getBitcast(
+        VT, DAG.getConstant(APInt::getSplat(64, C->getAPIntValue().trunc(Bits)),
+                            DL, MVT::i64));
+  return DAG.getNode(IA64ISD::SPLAT, DL, VT,
+                     DAG.getAnyExtOrTrunc(Splat, DL, MVT::i64));
+}
+
+/// Lower an extract or an insert of a vector element with shifts and masks
+/// of the 64-bit register.
+static SDValue lowerVectorElement(SDValue Op, SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  bool Insert = Op.getOpcode() == ISD::INSERT_VECTOR_ELT;
+  SDValue Vec = Op.getOperand(0);
+  MVT VT = Vec.getSimpleValueType();
+  unsigned Bits = VT.getScalarSizeInBits();
+  SDValue Idx = DAG.getZExtOrTrunc(Op.getOperand(Insert ? 2 : 1), DL, MVT::i64);
+  SDValue Pos = DAG.getNode(ISD::MUL, DL, MVT::i64, Idx,
+                            DAG.getConstant(Bits, DL, MVT::i64));
+  SDValue Word = DAG.getBitcast(MVT::i64, Vec);
+  SDValue Mask = DAG.getConstant(APInt::getLowBitsSet(64, Bits), DL, MVT::i64);
+  if (!Insert) {
+    SDValue V =
+        DAG.getNode(ISD::AND, DL, MVT::i64,
+                    DAG.getNode(ISD::SRL, DL, MVT::i64, Word, Pos), Mask);
+    return DAG.getAnyExtOrTrunc(V, DL, Op.getValueType());
+  }
+  SDValue Elt =
+      DAG.getNode(ISD::AND, DL, MVT::i64,
+                  DAG.getAnyExtOrTrunc(Op.getOperand(1), DL, MVT::i64), Mask);
+  SDValue Hole =
+      DAG.getNOT(DL, DAG.getNode(ISD::SHL, DL, MVT::i64, Mask, Pos), MVT::i64);
+  SDValue V = DAG.getNode(ISD::OR, DL, MVT::i64,
+                          DAG.getNode(ISD::AND, DL, MVT::i64, Word, Hole),
+                          DAG.getNode(ISD::SHL, DL, MVT::i64, Elt, Pos));
+  return DAG.getBitcast(VT, V);
+}
+
+/// Lower a vector setcc to pcmp.eq and pcmp.gt (IA64ISD::PCMPEQ, PCMPGT).
+/// The other conditions swap the operands, invert the result, or flip the
+/// sign bits (unsigned).
+static SDValue lowerVectorSetCC(SDValue Op, SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  SDValue A = Op.getOperand(0), B = Op.getOperand(1);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(2))->get();
+  EVT VT = Op.getValueType();
+  if (ISD::isUnsignedIntSetCC(CC)) {
+    SDValue Sign =
+        DAG.getConstant(APInt::getSignMask(VT.getScalarSizeInBits()), DL, VT);
+    A = DAG.getNode(ISD::XOR, DL, VT, A, Sign);
+    B = DAG.getNode(ISD::XOR, DL, VT, B, Sign);
+    CC = CC == ISD::SETUGT   ? ISD::SETGT
+         : CC == ISD::SETUGE ? ISD::SETGE
+         : CC == ISD::SETULT ? ISD::SETLT
+                             : ISD::SETLE;
+  }
+  bool Invert = false;
+  switch (CC) {
+  case ISD::SETNE:
+    CC = ISD::SETEQ;
+    Invert = true;
+    break;
+  case ISD::SETLT:
+    std::swap(A, B);
+    CC = ISD::SETGT;
+    break;
+  case ISD::SETLE:
+    CC = ISD::SETGT;
+    Invert = true;
+    break;
+  case ISD::SETGE:
+    std::swap(A, B);
+    CC = ISD::SETGT;
+    Invert = true;
+    break;
+  case ISD::SETEQ:
+  case ISD::SETGT:
+    break;
+  default:
+    return SDValue();
+  }
+  SDValue R = DAG.getNode(CC == ISD::SETEQ ? IA64ISD::PCMPEQ : IA64ISD::PCMPGT,
+                          DL, VT, A, B);
+  return Invert ? DAG.getNOT(DL, R, VT) : R;
+}
+
+/// Lower a vector shift. A shift of v4i16 or v2i32 by one count for all
+/// elements becomes pshl, pshr or pshr.u. Other shifts are done element by
+/// element.
+static SDValue lowerVectorShift(SDValue Op, SelectionDAG &DAG) {
+  SDLoc DL(Op);
+  MVT VT = Op.getSimpleValueType();
+  SDValue Amt = Op.getOperand(1);
+  SDValue Count;
+  if (Amt.getOpcode() == ISD::SPLAT_VECTOR)
+    Count = Amt.getOperand(0);
+  else if (auto *BV = dyn_cast<BuildVectorSDNode>(Amt))
+    Count = BV->getSplatValue();
+  if (VT == MVT::v8i8 || !Count)
+    return DAG.UnrollVectorOp(Op.getNode());
+  unsigned Opc = Op.getOpcode() == ISD::SHL   ? IA64ISD::VSHL
+                 : Op.getOpcode() == ISD::SRL ? IA64ISD::VSRL
+                                              : IA64ISD::VSRA;
+  return DAG.getNode(Opc, DL, VT, Op.getOperand(0),
+                     DAG.getZExtOrTrunc(Count, DL, MVT::i64));
+}
+
+/// True if \p V is an integer setcc that a parallel compare can test: eq or
+/// ne, or a relation of a register and zero.
+static bool hasParallelCompare(SDValue V) {
+  if (V.getOpcode() != ISD::SETCC || V.getOperand(0).getValueType() != MVT::i64)
+    return false;
+  ISD::CondCode CC = cast<CondCodeSDNode>(V.getOperand(2))->get();
+  if (CC == ISD::SETEQ || CC == ISD::SETNE)
+    return true;
+  auto *C = dyn_cast<ConstantSDNode>(V.getOperand(1));
+  if (!C)
+    return false;
+  int64_t K = C->getSExtValue();
+  switch (CC) {
+  case ISD::SETLT:
+    return K == 0 || K == 1;
+  case ISD::SETGT:
+    return K == 0 || K == -1;
+  case ISD::SETLE:
+  case ISD::SETGE:
+    return K == 0;
+  default:
+    return false;
+  }
+}
+
+/// Change (and p, (setcc a, b, cc)) into (PCLR p, (setcc a, b, !cc)) if no
+/// operand has a parallel compare. "(q) cmp.ne.and p = r0, r0" clears p, and
+/// the inverse compare runs in the same group as the compare that makes p.
+SDValue IA64TargetLowering::PerformDAGCombine(SDNode *N,
+                                              DAGCombinerInfo &DCI) const {
+  if (N->getOpcode() != ISD::AND || N->getValueType(0) != MVT::i1 ||
+      DCI.isBeforeLegalize())
+    return SDValue();
+  SDValue A = N->getOperand(0), B = N->getOperand(1);
+  if (hasParallelCompare(A) || hasParallelCompare(B))
+    return SDValue();
+  if (B.getOpcode() != ISD::SETCC || !B.hasOneUse())
+    std::swap(A, B);
+  if (B.getOpcode() != ISD::SETCC || !B.hasOneUse())
+    return SDValue();
+  EVT OpVT = B.getOperand(0).getValueType();
+  ISD::CondCode Inv =
+      ISD::getSetCCInverse(cast<CondCodeSDNode>(B.getOperand(2))->get(), OpVT);
+  if (!isCondCodeLegal(Inv, OpVT.getSimpleVT()))
+    return SDValue();
+  SelectionDAG &DAG = DCI.DAG;
+  SDLoc DL(N);
+  SDValue NotB =
+      DAG.getSetCC(DL, MVT::i1, B.getOperand(0), B.getOperand(1), Inv);
+  return DAG.getNode(IA64ISD::PCLR, DL, MVT::i1, A, NotB);
 }
 
 /// Accept \p Op as the address increment of \p N if it is base + c or
@@ -589,7 +840,10 @@ bool IA64TargetLowering::getPostIndexedAddressParts(SDNode *N, SDNode *Op,
 
 EVT IA64TargetLowering::getSetCCResultType(const DataLayout & /*DL*/,
                                            LLVMContext & /*Context*/,
-                                           EVT /*VT*/) const {
+                                           EVT VT) const {
+  // A vector compare (pcmp) writes a mask: all ones in each true element.
+  if (VT.isVector())
+    return VT.changeVectorElementTypeToInteger();
   // SETCC produces a predicate register value.
   return MVT::i1;
 }
@@ -723,7 +977,7 @@ SDValue IA64TargetLowering::LowerFormalArguments(
       if (VA.getLocInfo() == CCValAssign::BCvt) {
         // An f64 in a GR slot (the FP registers ran out; see
         // CC_IA64_FP_Common): reinterpret the i64 IEEE pattern, do not narrow
-        // it. Selects to setf.d.
+        // it. Selects to setf.d. A 64-bit vector is also a bitcast.
         ArgValue = DAG.getNode(ISD::BITCAST, dl, VA.getValVT(), ArgValue);
       } else if (RegVT != VA.getValVT()) {
         // If the argument was widened to fill the register, narrow it back to
@@ -1002,7 +1256,8 @@ SDValue IA64TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
       break;
     case CCValAssign::BCvt:
       // A variadic FP arg routed into a GR slot: reinterpret the f64 as its
-      // i64 IEEE bit pattern (selects to getf.d). See CC_IA64_FP_Common.
+      // i64 IEEE bit pattern (selects to getf.d). See CC_IA64_FP_Common. A
+      // 64-bit vector is also a bitcast.
       Arg = DAG.getNode(ISD::BITCAST, dl, VA.getLocVT(), Arg);
       break;
     case CCValAssign::SExt:
@@ -1190,7 +1445,10 @@ SDValue IA64TargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
     Chain = Val.getValue(1);
     InGlue = Val.getValue(2);
 
-    if (VA.getLocVT() != VA.getValVT()) {
+    if (VA.getLocInfo() == CCValAssign::BCvt) {
+      // A 64-bit vector returns in r8.
+      Val = DAG.getNode(ISD::BITCAST, dl, VA.getValVT(), Val);
+    } else if (VA.getLocVT() != VA.getValVT()) {
       if (VA.getLocVT().isInteger())
         Val = DAG.getNode(ISD::TRUNCATE, dl, VA.getValVT(), Val);
       else
@@ -1208,6 +1466,16 @@ SDValue IA64TargetLowering::LowerOperation(SDValue Op,
   switch (Op.getOpcode()) {
   default:
     report_fatal_error("IA64: unimplemented custom operation lowering");
+  case ISD::BUILD_VECTOR:
+  case ISD::SPLAT_VECTOR:
+    return lowerBuildVector(Op, DAG);
+  case ISD::EXTRACT_VECTOR_ELT:
+  case ISD::INSERT_VECTOR_ELT:
+    return lowerVectorElement(Op, DAG);
+  case ISD::SHL:
+  case ISD::SRL:
+  case ISD::SRA:
+    return lowerVectorShift(Op, DAG);
   case ISD::RETURNADDR: {
     // __builtin_return_address(0): the caller's address, i.e. the incoming
     // value of rp (b0) at function entry. Capture it via a live-in vreg (as
@@ -1240,6 +1508,8 @@ SDValue IA64TargetLowering::LowerOperation(SDValue Op,
   case ISD::GlobalTLSAddress:
     return LowerGlobalTLSAddress(Op, DAG);
   case ISD::SETCC: {
+    if (Op.getOperand(0).getValueType().isVector())
+      return lowerVectorSetCC(Op, DAG);
     // i1 (predicate) comparison: a != b is xor, a == b is its complement
     // (xor then invert via xor with 1). Booleans only ever use eq/ne.
     SDLoc dl(Op);
@@ -1386,7 +1656,10 @@ IA64TargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     assert(VA.isRegLoc() && "return value must be in a register");
     SDValue Val = OutVals[i];
 
-    if (VA.getLocVT() != VA.getValVT()) {
+    if (VA.getLocInfo() == CCValAssign::BCvt) {
+      // A 64-bit vector returns in r8.
+      Val = DAG.getNode(ISD::BITCAST, dl, VA.getLocVT(), Val);
+    } else if (VA.getLocVT() != VA.getValVT()) {
       if (VA.getLocVT().isInteger())
         Val = DAG.getNode(ISD::ANY_EXTEND, dl, VA.getLocVT(), Val);
       else

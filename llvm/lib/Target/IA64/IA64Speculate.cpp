@@ -64,39 +64,6 @@ static cl::opt<SpecKind> DataSpec(
 static constexpr unsigned MaxInFlight = 16;
 
 namespace {
-/// The advanced and check opcodes of a load.
-struct SpecOpcodes {
-  unsigned Plain, Advanced, Check;
-  bool IsFP;
-};
-} // end anonymous namespace
-
-static constexpr SpecOpcodes SpecTable[] = {
-    {IA64::LD1, IA64::LD1_A, IA64::LD1_C, false},
-    {IA64::LD2, IA64::LD2_A, IA64::LD2_C, false},
-    {IA64::LD4, IA64::LD4_A, IA64::LD4_C, false},
-    {IA64::LD8, IA64::LD8_A, IA64::LD8_C, false},
-    {IA64::LDF4, IA64::LDF4_A, IA64::LDF4_C, true},
-    {IA64::LDF8, IA64::LDF8_A, IA64::LDF8_C, true},
-};
-
-/// Return the table row whose plain load is \p Opc, or null.
-static const SpecOpcodes *findByPlain(unsigned Opc) {
-  for (const SpecOpcodes &S : SpecTable)
-    if (S.Plain == Opc)
-      return &S;
-  return nullptr;
-}
-
-/// Return the table row whose check load is \p Opc, or null.
-static const SpecOpcodes *findByCheck(unsigned Opc) {
-  for (const SpecOpcodes &S : SpecTable)
-    if (S.Check == Opc)
-      return &S;
-  return nullptr;
-}
-
-namespace {
 /// Move loads above the stores that can alias them, with ld.a and ld.c.
 class IA64DataSpeculation : public MachineFunctionPass {
 public:
@@ -158,6 +125,12 @@ public:
 
   /// Examine each check load of \p MF. Return true on a change.
   bool runOnMachineFunction(MachineFunction &MF) override;
+
+private:
+  const TargetRegisterInfo *TRI = nullptr;
+
+  bool isCheckedBy(const MachineInstr &Check, const IA64SpecLoad &Ops,
+                   Register Dst, Register Addr) const;
 };
 } // end anonymous namespace
 
@@ -260,7 +233,7 @@ bool IA64DataSpeculation::runOnBlock(MachineBasicBlock &MBB) {
     }
     if (Stores.empty() || InFlight >= MaxInFlight)
       continue;
-    const SpecOpcodes *Ops = findByPlain(MI.getOpcode());
+    const IA64SpecLoad *Ops = findSpecLoadByPlain(MI.getOpcode());
     if (!Ops || (!Ops->IsFP && DataSpec != SpecKind::All) ||
         !MI.hasOneMemOperand())
       continue;
@@ -321,38 +294,21 @@ bool IA64DataSpeculation::runOnMachineFunction(MachineFunction &MF) {
   return Changed;
 }
 
-/// For each check load, find the last write of its register before it in
-/// the block. If that write is not an advanced load of the same address
-/// register, make the check load a plain load.
+/// For each check load, find the last write of its register before it. If that
+/// write is not an advanced load of the same address register, make the check
+/// load a plain load.
 bool IA64CheckLoadFixup::runOnMachineFunction(MachineFunction &MF) {
   const TargetInstrInfo *TII = MF.getSubtarget().getInstrInfo();
-  const TargetRegisterInfo *TRI = MF.getSubtarget().getRegisterInfo();
+  TRI = MF.getSubtarget().getRegisterInfo();
   bool Changed = false;
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : MBB) {
-      const SpecOpcodes *Ops = findByCheck(MI.getOpcode());
+      const IA64SpecLoad *Ops = findSpecLoadByCheck(MI.getOpcode());
       if (!Ops)
         continue;
       Register Dst = MI.getOperand(0).getReg();
       Register Addr = MI.getOperand(2).getReg();
-      bool Good = false;
-      for (MachineBasicBlock::reverse_iterator I = MI.getReverseIterator(),
-                                               E = MBB.rend();
-           ++I != E;) {
-        if (I->isDebugInstr())
-          continue;
-        if (I->isCall() || I->isInlineAsm())
-          break;
-        if (!I->modifiesRegister(Dst, TRI)) {
-          // The address must not change between the two loads.
-          if (I->modifiesRegister(Addr, TRI))
-            break;
-          continue;
-        }
-        Good = I->getOpcode() == Ops->Advanced &&
-               I->getOperand(1).getReg() == Addr;
-        break;
-      }
+      bool Good = isCheckedBy(MI, *Ops, Dst, Addr);
       if (Good)
         continue;
       LLVM_DEBUG(dbgs() << "Plain load again: " << MI);
@@ -364,6 +320,40 @@ bool IA64CheckLoadFixup::runOnMachineFunction(MachineFunction &MF) {
     }
   }
   return Changed;
+}
+
+/// True if the last write of \p Dst before the check load \p Check is the
+/// advanced load (ld.a or ld.sa) of \p Ops from the same address \p Addr.
+/// The search goes back through blocks that have one predecessor, because
+/// IA64RegionSchedule puts an ld.sa in the block before the check.
+bool IA64CheckLoadFixup::isCheckedBy(const MachineInstr &Check,
+                                     const IA64SpecLoad &Ops, Register Dst,
+                                     Register Addr) const {
+  const MachineBasicBlock *MBB = Check.getParent();
+  MachineBasicBlock::const_reverse_iterator I = Check.getReverseIterator();
+  ++I;
+  for (unsigned Blocks = 0;;) {
+    for (MachineBasicBlock::const_reverse_iterator E = MBB->rend(); I != E;
+         ++I) {
+      if (I->isDebugInstr())
+        continue;
+      if (I->isCall() || I->isInlineAsm())
+        return false;
+      if (!I->modifiesRegister(Dst, TRI)) {
+        // The address must not change between the two loads.
+        if (I->modifiesRegister(Addr, TRI))
+          return false;
+        continue;
+      }
+      return (I->getOpcode() == Ops.Advanced ||
+              I->getOpcode() == Ops.SpecAdvanced) &&
+             I->getOperand(1).getReg() == Addr;
+    }
+    if (MBB->pred_size() != 1 || ++Blocks > 4)
+      return false;
+    MBB = *MBB->pred_begin();
+    I = MBB->rbegin();
+  }
 }
 
 /// Make the pass that moves loads above stores.

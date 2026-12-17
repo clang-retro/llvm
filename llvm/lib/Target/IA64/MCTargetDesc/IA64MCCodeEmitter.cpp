@@ -168,6 +168,26 @@ const EncInfo EncTable[] = {
     E(TPCMPNE, A6Eq, A, P2, Skip, R2, R3, QP),
     E(TPCMPEQ, A6Eq, A, P1, Skip, R2, R3, QP),
     E(PCMPEQOR, A6EqOr, A, P1, R2, R3, QP),
+    // Parallel compares (A6, A7, A8): ta (bit 33) and c (bit 12) select the
+    // type. A7 (tb, bit 36) compares zero (r2 = r0) with r3.
+    E(CMPEQ_AND, 0x18200000000, A, P1, Skip, R2, R3),
+    E(CMPNE_AND, 0x18200001000, A, P1, Skip, R2, R3),
+    E(CMPEQ_OR, A6EqOr, A, P1, Skip, R2, R3),
+    E(CMPNE_OR, 0x1a200001000, A, P1, Skip, R2, R3),
+    E(CMPEQI_AND, 0x18a00000000, A, P1, Skip, Imm8, R3),
+    E(CMPNEI_AND, 0x18a00001000, A, P1, Skip, Imm8, R3),
+    E(CMPEQI_OR, 0x1aa00000000, A, P1, Skip, Imm8, R3),
+    E(CMPNEI_OR, 0x1aa00001000, A, P1, Skip, Imm8, R3),
+    E(CMPGTZ_AND, 0x19000000000, A, P1, Skip, R3),
+    E(CMPLEZ_AND, 0x19000001000, A, P1, Skip, R3),
+    E(CMPGEZ_AND, 0x19200000000, A, P1, Skip, R3),
+    E(CMPLTZ_AND, 0x19200001000, A, P1, Skip, R3),
+    E(CMPGTZ_OR, 0x1b000000000, A, P1, Skip, R3),
+    E(CMPLEZ_OR, 0x1b000001000, A, P1, Skip, R3),
+    E(CMPGEZ_OR, 0x1b200000000, A, P1, Skip, R3),
+    E(CMPLTZ_OR, 0x1b200001000, A, P1, Skip, R3),
+    E(PCLR, 0x18200001000, A, P1, Skip, QP),
+    E(PSET, A6EqOr, A, P1, Skip, QP),
     E(PCMPEQUNC, A6EqUnc, A, P1, R2, R3, QP),
     E(PCMPNE, A6Eq, A, P2, R2, R3, QP),
     E(TPCMPIMM8NE, A8Eq, A, P2, Skip, Imm8, R3, QP),
@@ -185,6 +205,43 @@ const EncInfo EncTable[] = {
     E(MIX1R, 0x0e880000000, I, R1, R2, R3),
     E(MIX2R, 0x0ea80000000, I, R1, R2, R3),
     E(MIX4R, 0x0f880000000, I, R1, R2, R3),
+    // Integer multimedia (A9, I1, I2, I5, I7, I3, I4).
+    E(PADD1, 0x10400000000, A, R1, R2, R3),
+    E(PADD2, 0x10600000000, A, R1, R2, R3),
+    E(PADD4, 0x11400000000, A, R1, R2, R3),
+    E(PADD1_SSS, 0x10408000000, A, R1, R2, R3),
+    E(PADD1_UUU, 0x10410000000, A, R1, R2, R3),
+    E(PADD2_SSS, 0x10608000000, A, R1, R2, R3),
+    E(PADD2_UUU, 0x10610000000, A, R1, R2, R3),
+    E(PSUB1, 0x10420000000, A, R1, R2, R3),
+    E(PSUB2, 0x10620000000, A, R1, R2, R3),
+    E(PSUB4, 0x11420000000, A, R1, R2, R3),
+    E(PSUB1_SSS, 0x10428000000, A, R1, R2, R3),
+    E(PSUB1_UUU, 0x10430000000, A, R1, R2, R3),
+    E(PSUB2_SSS, 0x10628000000, A, R1, R2, R3),
+    E(PSUB2_UUU, 0x10630000000, A, R1, R2, R3),
+    E(PAVG1, 0x10450000000, A, R1, R2, R3),
+    E(PAVG2, 0x10650000000, A, R1, R2, R3),
+    E(PCMP1EQ, 0x10520000000, A, R1, R2, R3),
+    E(PCMP1GT, 0x10528000000, A, R1, R2, R3),
+    E(PCMP2EQ, 0x10720000000, A, R1, R2, R3),
+    E(PCMP2GT, 0x10728000000, A, R1, R2, R3),
+    E(PCMP4EQ, 0x11520000000, A, R1, R2, R3),
+    E(PCMP4GT, 0x11528000000, A, R1, R2, R3),
+    E(PMIN1U, 0x0e810000000, I, R1, R2, R3),
+    E(PMAX1U, 0x0e850000000, I, R1, R2, R3),
+    E(PMIN2, 0x0ea30000000, I, R1, R2, R3),
+    E(PMAX2, 0x0ea70000000, I, R1, R2, R3),
+    E(PSAD1, 0x0e8b0000000, I, R1, R2, R3),
+    E(PMPYSHR2U, 0x0e210000000, I, R1, R2, R3),
+    E(PSHL2, 0x0e240000000, I, R1, R2, R3),
+    E(PSHL4, 0x0f040000000, I, R1, R2, R3),
+    E(PSHR2, 0x0e220000000, I, R1, R3, R2),
+    E(PSHR4, 0x0f020000000, I, R1, R3, R2),
+    E(PSHR2U, 0x0e200000000, I, R1, R3, R2),
+    E(PSHR4U, 0x0f000000000, I, R1, R3, R2),
+    E(MUX1BRCST, 0x0eca0000000, I, R1, R2),
+    E(MUX2SPLAT, 0x0eea0000000, I, R1, R2),
     E(POPCNT, 0x0e690000000, I, R1, R3),
     E(SHL, 0x0f240000000, I, R1, R2, R3),
     E(SHRU, 0x0f200000000, I, R1, R3, R2),
@@ -201,6 +258,11 @@ const EncInfo EncTable[] = {
     E(MOV_TO_AR_CCV, 0x02150000000 | (uint64_t(32) << 20), M, R2),
     E(MOV_TO_AR_LC, 0x00150000000 | (uint64_t(65) << 20), I, R2),
     E(MOV_FROM_AR_LC, 0x00190000000 | (uint64_t(65) << 20), I, R1),
+    E(MOV_TO_AR_EC, 0x00150000000 | (uint64_t(66) << 20), I, R2),
+    // I24 with imm44 = 0x10000: the imm27a field (bits 6-32) holds bit 16.
+    E(MOV_TO_PR_ROT_P16, 0x00400000040, I, End),
+    // I23 with mask17 = 0x10000: the mask bit 16 is the s field (bit 36).
+    E(FILL_ROTATING_PREDICATES_FROM_GR, 0x01600000000, I, R2),
 
     // Memory (M-unit).
     E(LD1, 0x08000000000, M, R1, R3),
@@ -214,6 +276,12 @@ const EncInfo EncTable[] = {
     E(LD2_A, 0x08240000000, M, R1, R3),
     E(LD4_A, 0x08280000000, M, R1, R3),
     E(LD8_A, 0x082c0000000, M, R1, R3),
+    E(LD1_SA, 0x08300000000, M, R1, R3),
+    E(LD2_SA, 0x08340000000, M, R1, R3),
+    E(LD4_SA, 0x08380000000, M, R1, R3),
+    E(LD8_SA, 0x083c0000000, M, R1, R3),
+    E(LDF4_SA, 0x0c380000000, M, Fr1, R3),
+    E(LDF8_SA, 0x0c3c0000000, M, Fr1, R3),
     E(LDF4_A, 0x0c280000000, M, Fr1, R3),
     E(LDF8_A, 0x0c2c0000000, M, Fr1, R3),
     E(LD1_C, 0x08800000000, M, R1, Skip, R3),
@@ -344,6 +412,8 @@ const EncInfo EncTable[] = {
     // The branch hint is the wh field, bits 33-34: 0 .sptk, 1 .spnt,
     // 2 .dptk, 3 .dpnt.
     E(BR_CEXIT, B1Cond | (6 << 6) | WhSpnt, B, Tgt21), // B2, btype 6.
+    E(BR_CTOP, B1Cond | (7 << 6), B, Tgt21),           // B2, btype 7.
+    E(CLRRRB, 0x00020000000, B, End),                  // B8.
     E(BRCOND_NOTCALL_SPNT, B1Cond | WhSpnt, B, QP, Tgt21),
     E(BRCOND_NOTCALL_DPTK, B1Cond | WhDptk, B, QP, Tgt21),
     E(BRCOND_NOTCALL_DPNT, B1Cond | WhDpnt, B, QP, Tgt21),
@@ -401,7 +471,8 @@ bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
     return false;
   Out.Unit = Info->Unit;
   Out.IsBranch = Info->IsBranch;
-  Out.LastSlot = Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT;
+  Out.LastSlot =
+      Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT || Opc == IA64::BR_CTOP;
   return true;
 }
 

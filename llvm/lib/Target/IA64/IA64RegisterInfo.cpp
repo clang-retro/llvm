@@ -12,6 +12,7 @@
 
 #include "IA64RegisterInfo.h"
 #include "IA64FrameLowering.h"
+#include "IA64MachineFunctionInfo.h"
 #include "MCTargetDesc/IA64MCTargetDesc.h"
 #include "llvm/ADT/BitVector.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -101,10 +102,19 @@ BitVector IA64RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   // of their register class (AR/BR).
   Reserved.set(IA64::AR_PFS);
   Reserved.set(IA64::B6);
-  // ar.ccv and ar.lc are not allocatable. The instructions that use them name
-  // them as implicit operands, and a reserved register needs no def first.
+  // ar.ccv, ar.lc and ar.ec are not allocatable. The instructions that use them
+  // name them as implicit operands, and a reserved register needs no def first.
   Reserved.set(IA64::AR_CCV);
   Reserved.set(IA64::AR_LC);
+  Reserved.set(IA64::AR_EC);
+  // p16-p63 are preserved, and the code uses them only as the stage
+  // predicates of a loop with rotating registers. Such a loop also renames
+  // f32-f127.
+  for (MCPhysReg R : IA64::PRRotRegClass)
+    Reserved.set(R);
+  if (MF.getInfo<IA64FunctionInfo>()->usesRotatingRegs())
+    for (MCPhysReg R : IA64::FRRotRegClass)
+      Reserved.set(R);
 
   // Reserve the last 8 + 2 registers for out0-out7 + the saved return pointer +
   // the saved ar.pfs.

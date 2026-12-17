@@ -25,6 +25,12 @@ class InstIA64<bits<4> op, dag OOL, dag IOL, string asmstr> : Instruction {
   let AsmString = asmstr;
 
   let Inst{40-37} = op;
+
+  // The type of a parallel compare: 0 if the instruction is not one, 1 for
+  // an and-type compare and 2 for an or-type compare. Two parallel compares
+  // of the same type can write the same predicate in one instruction group.
+  bits<2> ParCmp = 0;
+  let TSFlags{1-0} = ParCmp;
 }
 
 class AForm<bits<4> opcode, bits<6> qpReg, dag OOL, dag IOL, string asmstr> :

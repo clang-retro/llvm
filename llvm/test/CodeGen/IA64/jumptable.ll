@@ -19,13 +19,15 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
-; CHECK-NEXT:    cmp.ltu p6, p0 = 4, r32
-; CHECK-NEXT:    (p6) br.cond.dpnt .LBB0_8
-; CHECK-NEXT:  // %bb.1: // %entry
 ; CHECK-NEXT:    adds r3 = 3, r0
-; CHECK-NEXT:    addl r8 = @ltoff(.LJTI0_0), r1
+; CHECK-NEXT:    cmp.ltu p6, p0 = 4, r32
+; CHECK-NEXT:    adds r8 = 99, r0
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    shl r3 = r32, r3
+; CHECK-NEXT:    (p6) br.cond.dpnt .LBB0_9
+; CHECK-NEXT:  // %bb.1: // %entry
+; CHECK-NEXT:    addl r8 = @ltoff(.LJTI0_0), r1
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    ld8 r8 = [r8]
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    add r3 = r8, r3
@@ -37,23 +39,21 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:  .LBB0_2: // %c0
 ; CHECK-NEXT:    adds out0 = 10, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
-; CHECK-NEXT:  .LBB0_7: // %c4
+; CHECK-NEXT:  .LBB0_8: // %c4
 ; CHECK-NEXT:    adds out0 = 14, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
-; CHECK-NEXT:  .LBB0_5: // %c2
+; CHECK-NEXT:  .LBB0_6: // %c2
 ; CHECK-NEXT:    adds out0 = 12, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
-; CHECK-NEXT:  .LBB0_6: // %c3
+; CHECK-NEXT:  .LBB0_7: // %c3
 ; CHECK-NEXT:    adds out0 = 13, r0
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
-; CHECK-NEXT:  .LBB0_4: // %c1
+; CHECK-NEXT:  .LBB0_5: // %c1
 ; CHECK-NEXT:    adds out0 = 11, r0
-; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
-; CHECK-NEXT:  .LBB0_8: // %def
-; CHECK-NEXT:    adds out0 = 99, r0
 ; CHECK-NEXT:  .LBB0_3: // %c0
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r32 = r1
+; CHECK-NEXT:  .LBB0_4: // %c0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = sink#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32
@@ -62,6 +62,10 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
 ; CHECK-NEXT:    br.ret.sptk.many rp
+; CHECK-NEXT:  .LBB0_9: // %def
+; CHECK-NEXT:    mov r32 = r1
+; CHECK-NEXT:    mov out0 = r8
+; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_4
 ; CHECK-NEXT:    .endp jt#
 entry:
   switch i64 %x, label %def [

@@ -11,11 +11,13 @@
 //===----------------------------------------------------------------------===//
 
 #include "IA64InstrInfo.h"
+#include "IA64RotatingExpander.h"
 #include "IA64Subtarget.h"
 #include "MCTargetDesc/IA64MCTargetDesc.h"
 #include "llvm/CodeGen/LiveIntervals.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/MachinePipeliner.h"
+#include "llvm/CodeGen/ModuloSchedule.h"
 
 using namespace llvm;
 
@@ -84,7 +86,14 @@ void IA64InstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     return;
   }
 
-  // Otherwise MOV works for both general and FP registers.
+  // FP to FP: 'mov fD = fS', an fmerge.s on the F unit.
+  if (IA64::FPRegClass.contains(DestReg) && IA64::FPRegClass.contains(SrcReg)) {
+    BuildMI(MBB, I, DL, get(IA64::FMOV), DestReg)
+        .addReg(SrcReg, getKillRegState(KillSrc));
+    return;
+  }
+
+  // Otherwise general register to general register.
   BuildMI(MBB, I, DL, get(IA64::MOV), DestReg)
       .addReg(SrcReg, getKillRegState(KillSrc));
 }
@@ -101,7 +110,7 @@ void IA64InstrInfo::storeRegToStackSlot(
     BuildMI(MBB, MI, DL, get(IA64::STF_SPILL))
         .addFrameIndex(FrameIdx)
         .addReg(SrcReg, getKillRegState(isKill));
-  } else if (IA64::GRRegClass.hasSubClassEq(RC)) {
+  } else if (IA64::GRRegClass.hasSubClassEq(RC) || RC == &IA64::GRVRegClass) {
     // GR or a GR sub-class (e.g. GR03, the restricted r0-r3 ADDL-addend class):
     // any of them spills with a plain 8-byte store.
     BuildMI(MBB, MI, DL, get(IA64::ST8))
@@ -138,7 +147,7 @@ void IA64InstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
 
   if (RC == &IA64::FPRegClass) {
     BuildMI(MBB, MI, DL, get(IA64::LDF_FILL), DestReg).addFrameIndex(FrameIdx);
-  } else if (IA64::GRRegClass.hasSubClassEq(RC)) {
+  } else if (IA64::GRRegClass.hasSubClassEq(RC) || RC == &IA64::GRVRegClass) {
     // GR or a GR sub-class (e.g. GR03): reload with a plain 8-byte load.
     BuildMI(MBB, MI, DL, get(IA64::LD8), DestReg).addFrameIndex(FrameIdx);
   } else if (RC == &IA64::PRRegClass) {
@@ -161,9 +170,10 @@ static bool isUncondBranchOpcode(unsigned Opc) {
   return Opc == IA64::BR_NOTCALL || Opc == IA64::BRL_NOTCALL;
 }
 
-/// True if \p Opc is a branch on ar.lc: 'br.cloop TBB' or 'br.cexit TBB'.
+/// True if \p Opc is a branch on ar.lc: 'br.cloop TBB', 'br.cexit TBB' or
+/// 'br.ctop TBB'.
 static bool isLoopBranchOpcode(unsigned Opc) {
-  return Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT;
+  return Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT || Opc == IA64::BR_CTOP;
 }
 
 /// True if \p Opc is a conditional direct branch: '($qp) br.cond TBB',
@@ -357,6 +367,16 @@ unsigned IA64InstrInfo::insertBranch(
   // TBB'.
   if (Cond[0].isImm()) {
     assert(isLoopBranchOpcode(Cond[0].getImm()) && "unknown branch condition");
+    if (Cond[0].getImm() == IA64::BR_CEXIT) {
+      // "Go to TBB if ar.lc is zero, else decrement ar.lc". br.cexit also
+      // rotates the registers and changes ar.ec, so use br.cloop to the
+      // other target, and an unconditional branch to TBB.
+      MachineBasicBlock *Next = FBB ? FBB : MBB.getNextNode();
+      assert(Next && "no block after the prologue");
+      BuildMI(&MBB, DL, get(IA64::BR_CLOOP)).addMBB(Next);
+      BuildMI(&MBB, DL, get(IA64::BR_NOTCALL)).addMBB(TBB);
+      return 2;
+    }
     BuildMI(&MBB, DL, get(Cond[0].getImm())).addMBB(TBB);
   } else {
     if (Cond.size() == 2 && Cond[1].getImm()) {
@@ -501,6 +521,46 @@ static Register condPred(const TargetInstrInfo &TII, MachineRegisterInfo &MRI,
   return Reversed != Invert ? getComplementPred(TII, MRI, P) : P;
 }
 
+unsigned IA64InstrInfo::getPredicatedOpcode(const MachineInstr &MI,
+                                            unsigned &OldIdx) const {
+  // A copy becomes a mov: its old value is operand 1.
+  OldIdx = 1;
+  if (unsigned Opc = predicatedCopyOpcode(MI))
+    return Opc;
+  const IA64::IA64PredForm *F = IA64::getPredFormByBase(MI.getOpcode());
+  if (!F)
+    return 0;
+  OldIdx = F->OldIdx;
+  return F->Pred;
+}
+
+void IA64InstrInfo::setPredicatedForm(MachineInstr &MI, unsigned Opc,
+                                      unsigned OldIdx, Register Old,
+                                      Register P) const {
+  // The predicate goes after the explicit operands, before any implicit
+  // one. Count them with the description of the base instruction.
+  unsigned PredIdx = MI.getNumExplicitOperands() + (OldIdx ? 1 : 0);
+  // The operand indexes change: tie the operands again from the new
+  // description.
+  for (MachineOperand &MO : MI.explicit_operands())
+    if (MO.isReg() && MO.isUse() && MO.isTied())
+      MI.untieRegOperand(MO.getOperandNo());
+  MI.setDesc(get(Opc));
+  if (OldIdx)
+    MI.insert(MI.operands_begin() + OldIdx,
+              MachineOperand::CreateReg(Old, false));
+  MachineOperand PredMO = MachineOperand::CreateReg(P, false);
+  if (PredIdx == MI.getNumOperands())
+    MI.addOperand(PredMO);
+  else
+    MI.insert(MI.operands_begin() + PredIdx, PredMO);
+  for (unsigned I = 0, E = MI.getNumExplicitOperands(); I != E; ++I) {
+    int Def = MI.getDesc().getOperandConstraint(I, MCOI::TIED_TO);
+    if (Def >= 0 && !MI.getOperand(I).isTied())
+      MI.tieOperands(Def, I);
+  }
+}
+
 bool IA64InstrInfo::PredicateInstruction(MachineInstr &MI,
                                          ArrayRef<MachineOperand> Cond) const {
   MachineBasicBlock &MBB = *MI.getParent();
@@ -511,33 +571,19 @@ bool IA64InstrInfo::PredicateInstruction(MachineInstr &MI,
   if (!P)
     return false;
 
-  unsigned Opc = predicatedCopyOpcode(MI);
-  unsigned OldIdx = 1; // A copy becomes a mov: its old value is operand 1.
-  if (!Opc) {
-    const IA64::IA64PredForm *F = IA64::getPredFormByBase(MI.getOpcode());
-    if (!F)
-      return false;
-    Opc = F->Pred;
-    OldIdx = F->OldIdx;
-  }
-  // The predicate goes after the explicit operands, before any implicit
-  // one. Count them with the description of the base instruction.
-  unsigned PredIdx = MI.getNumExplicitOperands() + (OldIdx ? 1 : 0);
-  MI.setDesc(get(Opc));
+  unsigned OldIdx;
+  unsigned Opc = getPredicatedOpcode(MI, OldIdx);
+  if (!Opc)
+    return false;
+  // The old value: a new undefined register. insertSelect can replace it
+  // with the value of the other path.
+  Register Old;
   if (OldIdx) {
-    // The old value: a new undefined register. insertSelect can replace it
-    // with the value of the other path.
     Register Dst = MI.getOperand(0).getReg();
-    Register Old = MRI.createVirtualRegister(MRI.getRegClass(Dst));
+    Old = MRI.createVirtualRegister(MRI.getRegClass(Dst));
     BuildMI(MBB, MI, MI.getDebugLoc(), get(TargetOpcode::IMPLICIT_DEF), Old);
-    MI.insert(MI.operands_begin() + OldIdx,
-              MachineOperand::CreateReg(Old, false));
   }
-  MachineOperand PredMO = MachineOperand::CreateReg(P, false);
-  if (PredIdx == MI.getNumOperands())
-    MI.addOperand(PredMO);
-  else
-    MI.insert(MI.operands_begin() + PredIdx, PredMO);
+  setPredicatedForm(MI, Opc, OldIdx, Old, P);
   return true;
 }
 
@@ -697,28 +743,43 @@ bool IA64InstrInfo::isSchedulingBoundary(const MachineInstr &MI,
   return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
 }
 
+static cl::opt<bool> EnableRotatingRegs(
+    "ia64-rotating-regs", cl::Hidden, cl::init(true),
+    cl::desc("Make kernel-only software-pipelined loops with the rotating "
+             "registers of IA-64"));
+
 namespace {
 /// The software pipeliner information of a counted loop. The loop ends with
 /// br.cloop, and a mov to ar.lc in the preheader sets the count minus one.
-/// Each prologue tests the count with br.cexit: it branches to the epilogue
-/// if ar.lc is zero, else it decrements ar.lc. So the kernel runs once less
-/// for each prologue, and the trip count needs no other change.
+/// Each prologue tests the count: it goes to the epilogue if ar.lc is zero,
+/// else it decrements ar.lc (br.cloop to the next prologue, then a branch
+/// to the epilogue). So the kernel runs once less for each prologue, and
+/// the trip count needs no other change. If it can, the loop becomes a
+/// kernel-only loop with rotating registers (IA64RotatingExpander).
 class IA64PipelinerLoopInfo : public TargetInstrInfo::PipelinerLoopInfo {
   /// The br.cloop at the end of the loop.
   MachineInstr *EndLoop;
+  const IA64InstrInfo &TII;
+  /// The initiation interval of the schedule, if the loop can be a
+  /// kernel-only loop with rotating registers, else 0.
+  int RotatingII = 0;
+  /// The stage limit of the generic expander (-pipeliner-max-stages).
+  int GenericMaxStages = -1;
 
 public:
   /// Make the information of a loop that ends with \p EndLoop.
-  explicit IA64PipelinerLoopInfo(MachineInstr *EndLoop) : EndLoop(EndLoop) {}
+  IA64PipelinerLoopInfo(MachineInstr *EndLoop, const IA64InstrInfo &TII)
+      : EndLoop(EndLoop), TII(TII) {}
 
   /// Do not schedule the loop branch: it stays at the end of the kernel.
   bool shouldIgnoreForPipelining(const MachineInstr *MI) const override {
     return MI == EndLoop;
   }
 
-  /// The count is only known at run time: br.cexit branches to the epilogue
-  /// when no iteration is left, and takes one iteration from ar.lc when one
-  /// is left.
+  /// The count is only known at run time: go to the epilogue when no
+  /// iteration is left, and take one iteration from ar.lc when one is left.
+  /// The condition is BR_CEXIT, but insertBranch makes it with br.cloop:
+  /// br.cexit also rotates the registers.
   std::optional<bool> createTripCountGreaterCondition(
       int TC, MachineBasicBlock &MBB,
       SmallVectorImpl<MachineOperand> &Cond) override {
@@ -726,13 +787,47 @@ public:
     return std::nullopt;
   }
 
-  /// Use the schedule only if no value lives longer than the initiation
-  /// interval. The expander has no rotating registers: such a value needs a
-  /// copy at the end of the kernel, and the copy waits for the latency of
-  /// its writer (6 cycles for an FP load). Such a kernel is slower than the
-  /// loop without pipelining.
+  /// A kernel-only loop with rotating registers has no prologue and no
+  /// epilogue, so more stages cost no code: permit up to 24 stages. Keep
+  /// the generic limit \p Option for the generic expander.
+  int getMaxStages(int Option) override {
+    GenericMaxStages = Option;
+    if (!EnableRotatingRegs || Option < 0)
+      return Option;
+    return std::max(Option, 23);
+  }
+
+  /// Use the schedule if the loop can be a kernel-only loop with rotating
+  /// registers (IA64RotatingExpander). Else use it only if no value lives
+  /// longer than the initiation interval. The generic expander has no
+  /// rotating registers: such a value needs a copy at the end of the kernel,
+  /// and the copy waits for the latency of its writer (6 cycles for an FP
+  /// load). Such a kernel is slower than the loop without pipelining.
   bool shouldUseSchedule(SwingSchedulerDAG &SSD, SMSchedule &SMS) override {
     int II = SMS.getInitiationInterval();
+    RotatingII = 0;
+    if (EnableRotatingRegs) {
+      DenseMap<MachineInstr *, IA64RotatingExpander::Slot> Slots;
+      unsigned Order = 0;
+      int NumStages = SMS.getMaxStageCount() + 1;
+      // The schedule is not final: a stage S instruction is at a cycle in
+      // the S-th group of II cycles.
+      for (int C = SMS.getFirstCycle(),
+               E = SMS.getFirstCycle() + NumStages * II;
+           C < E; ++C)
+        for (SUnit *SU : SMS.getInstructions(C))
+          Slots[SU->getInstr()] = {SMS.stageScheduled(SU),
+                                   int(SMS.cycleScheduled(SU)), Order++};
+      IA64RotatingExpander R(*EndLoop->getParent(), *EndLoop, TII, II,
+                             NumStages, std::move(Slots));
+      if (R.analyze()) {
+        RotatingII = II;
+        return true;
+      }
+    }
+    // The generic expander makes a prologue and an epilogue for each stage.
+    if (GenericMaxStages > -1 && int(SMS.getMaxStageCount()) > GenericMaxStages)
+      return false;
     // The cycle of SU in the flat schedule, or -1 if it is not scheduled.
     auto CycleOf = [&](SUnit *SU) {
       int Stage = SMS.stageScheduled(SU);
@@ -765,6 +860,29 @@ public:
     return true;
   }
 
+  /// Make a kernel-only loop with rotating registers if shouldUseSchedule
+  /// found that it can. Examine the final schedule \p MS again: its order in
+  /// a cycle can be different.
+  bool expandSchedule(ModuloSchedule &MS, LiveIntervals &LIS,
+                      MachineDominatorTree *MDT) override {
+    if (!RotatingII)
+      return false;
+    DenseMap<MachineInstr *, IA64RotatingExpander::Slot> Slots;
+    unsigned Order = 0;
+    int First = MS.getFirstCycle();
+    for (MachineInstr *MI : MS.getInstructions()) {
+      int Stage = MS.getStage(MI);
+      Slots[MI] = {Stage, MS.getCycle(MI) - First - Stage * RotatingII,
+                   Order++};
+    }
+    IA64RotatingExpander R(*EndLoop->getParent(), *EndLoop, TII, RotatingII,
+                           MS.getNumStages(), std::move(Slots));
+    if (!R.analyze())
+      return false;
+    R.expand(LIS, MDT);
+    return true;
+  }
+
   /// br.cexit in each prologue already took its iteration from ar.lc.
   void adjustTripCount(int TripCountAdjust) override {}
 
@@ -772,6 +890,83 @@ public:
   void setPreheader(MachineBasicBlock *NewPreheader) override {}
 };
 } // end anonymous namespace
+
+/// Get the operand index of the address of the load or store \p Opc, and in
+/// \p IncIdx the index of its post-increment (0 if none). Return -1 if
+/// \p Opc is not a load or store with one address register.
+static int addressOperand(unsigned Opc, unsigned &IncIdx) {
+  IncIdx = 0;
+  switch (Opc) {
+  case IA64::LD1:
+  case IA64::LD2:
+  case IA64::LD4:
+  case IA64::LD8:
+  case IA64::LDF4:
+  case IA64::LDF8:
+  case IA64::LDFE:
+  case IA64::LDF_FILL:
+    return 1;
+  case IA64::ST1:
+  case IA64::ST2:
+  case IA64::ST4:
+  case IA64::ST8:
+  case IA64::STF4:
+  case IA64::STF8:
+  case IA64::STFE:
+  case IA64::STF_SPILL:
+    return 0;
+  case IA64::LD1_POST:
+  case IA64::LD2_POST:
+  case IA64::LD4_POST:
+  case IA64::LD8_POST:
+  case IA64::LDF4_POST:
+  case IA64::LDF8_POST:
+    IncIdx = 3;
+    return 2;
+  case IA64::ST1_POST:
+  case IA64::ST2_POST:
+  case IA64::ST4_POST:
+  case IA64::ST8_POST:
+  case IA64::STF4_POST:
+  case IA64::STF8_POST:
+    IncIdx = 3;
+    return 1;
+  default:
+    return -1;
+  }
+}
+
+bool IA64InstrInfo::getMemOperandsWithOffsetWidth(
+    const MachineInstr &MI, SmallVectorImpl<const MachineOperand *> &BaseOps,
+    int64_t &Offset, bool &OffsetIsScalable, LocationSize &Width) const {
+  unsigned IncIdx;
+  int Idx = addressOperand(MI.getOpcode(), IncIdx);
+  if (Idx < 0 || !MI.hasOneMemOperand())
+    return false;
+  const MachineOperand &Base = MI.getOperand(Idx);
+  if (!Base.isReg() && !Base.isFI())
+    return false;
+  BaseOps.push_back(&Base);
+  Offset = 0;
+  OffsetIsScalable = false;
+  Width = (*MI.memoperands_begin())->getSize();
+  return true;
+}
+
+bool IA64InstrInfo::getIncrementValue(const MachineInstr &MI,
+                                      int &Value) const {
+  unsigned IncIdx;
+  if (addressOperand(MI.getOpcode(), IncIdx) < 0 || !IncIdx ||
+      !MI.getOperand(IncIdx).isImm())
+    return false;
+  Value = MI.getOperand(IncIdx).getImm();
+  return true;
+}
+
+bool IA64InstrInfo::isPostIncrement(const MachineInstr &MI) const {
+  unsigned IncIdx;
+  return addressOperand(MI.getOpcode(), IncIdx) >= 0 && IncIdx;
+}
 
 std::unique_ptr<TargetInstrInfo::PipelinerLoopInfo>
 IA64InstrInfo::analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const {
@@ -785,5 +980,29 @@ IA64InstrInfo::analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const {
                        MI.modifiesRegister(IA64::AR_LC, nullptr) ||
                        MI.isCall() || MI.isInlineAsm()))
       return nullptr;
-  return std::make_unique<IA64PipelinerLoopInfo>(&*I);
+  return std::make_unique<IA64PipelinerLoopInfo>(&*I, *this);
+}
+
+/// The speculative forms of each plain load.
+static constexpr IA64SpecLoad SpecLoads[] = {
+    {IA64::LD1, IA64::LD1_A, IA64::LD1_SA, IA64::LD1_C, false},
+    {IA64::LD2, IA64::LD2_A, IA64::LD2_SA, IA64::LD2_C, false},
+    {IA64::LD4, IA64::LD4_A, IA64::LD4_SA, IA64::LD4_C, false},
+    {IA64::LD8, IA64::LD8_A, IA64::LD8_SA, IA64::LD8_C, false},
+    {IA64::LDF4, IA64::LDF4_A, IA64::LDF4_SA, IA64::LDF4_C, true},
+    {IA64::LDF8, IA64::LDF8_A, IA64::LDF8_SA, IA64::LDF8_C, true},
+};
+
+const IA64SpecLoad *llvm::findSpecLoadByPlain(unsigned Opc) {
+  for (const IA64SpecLoad &S : SpecLoads)
+    if (S.Plain == Opc)
+      return &S;
+  return nullptr;
+}
+
+const IA64SpecLoad *llvm::findSpecLoadByCheck(unsigned Opc) {
+  for (const IA64SpecLoad &S : SpecLoads)
+    if (S.Check == Opc)
+      return &S;
+  return nullptr;
 }

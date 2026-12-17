@@ -43,6 +43,11 @@ class IA64FunctionInfo : public MachineFunctionInfo {
   // 'mov <reg> = rp'. Left null for a leaf function, which never clobbers b0.
   Register SavedRPReg;
 
+  // True if a loop of the function uses the rotating registers
+  // (IA64RotatingExpander). Then f32-f127 and p16-p63 are reserved in all of
+  // the function: br.ctop renames them, so no other value can stay in them.
+  bool UsesRotatingRegs = false;
+
 public:
   // How many 'out' registers are used by this MachineFunction. Used to compute
   // the appropriate entry in the 'alloc' instruction at the top of the
@@ -56,6 +61,9 @@ public:
 
   int getVarArgsFrameIndex() const { return VarArgsFrameIndex; }
   void setVarArgsFrameIndex(int FI) { VarArgsFrameIndex = FI; }
+
+  bool usesRotatingRegs() const { return UsesRotatingRegs; }
+  void setUsesRotatingRegs() { UsesRotatingRegs = true; }
 
   Register getSavedRPReg() const { return SavedRPReg; }
   void setSavedRPReg(Register Reg) { SavedRPReg = Reg; }

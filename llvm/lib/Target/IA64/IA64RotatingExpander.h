@@ -1,0 +1,102 @@
+//===-- IA64RotatingExpander.h - Kernel-only loops with rotation -*- C++
+//-*-===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// IA64RotatingExpander makes a software-pipelined loop from a modulo
+// schedule, with the rotating registers of IA-64. See the .cpp file.
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef LLVM_LIB_TARGET_IA64_IA64ROTATINGEXPANDER_H
+#define LLVM_LIB_TARGET_IA64_IA64ROTATINGEXPANDER_H
+
+#include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/SmallVector.h"
+#include "llvm/CodeGen/Register.h"
+
+namespace llvm {
+
+class IA64InstrInfo;
+class LiveIntervals;
+class MachineBasicBlock;
+class MachineDominatorTree;
+class MachineInstr;
+class MachineRegisterInfo;
+
+class IA64RotatingExpander {
+public:
+  /// The place of an instruction in the modulo schedule.
+  struct Slot {
+    int Stage;      // The stage: the cycle divided by II.
+    int Offset;     // The cycle in the kernel: the cycle modulo II.
+    unsigned Order; // The order of the instruction in the schedule.
+  };
+
+private:
+  /// A value that the loop body defines.
+  struct Value {
+    MachineInstr *Def = nullptr;
+    int Stage = 0;
+    bool IsFP = false;
+    bool LiveOut = false;
+    // The PHI of the loop that gets this value from the last iteration, and
+    // its value before the loop.
+    MachineInstr *Phi = nullptr;
+    Register Init;
+    // For an FP value: the rotating register (0-95) that the definition
+    // writes, and the lowest and highest offsets from it that hold the value.
+    int Rot = 0;
+    int Lo = 0;
+    int Hi = 0;
+  };
+
+  MachineBasicBlock &Loop;
+  MachineInstr &EndLoop;
+  const IA64InstrInfo &TII;
+  MachineRegisterInfo &MRI;
+  int II;
+  int NumStages;
+  DenseMap<MachineInstr *, Slot> Slots;
+  DenseMap<Register, Value> Values;
+  MachineBasicBlock *Preheader = nullptr;
+  MachineBasicBlock *Exit = nullptr;
+  // The new PHIs: the value of a general register in the last iteration.
+  DenseMap<Register, Register> PrevValue;
+
+  bool analyzeValue(Register Reg, Value &V);
+  Register prevValue(Register Reg, SmallVectorImpl<MachineInstr *> &New);
+  Register mapUse(Register Reg, int UseStage,
+                  SmallVectorImpl<MachineInstr *> &New);
+
+public:
+  /// Make an expander for the single-block loop \p Loop that ends with the
+  /// br.cloop \p EndLoop. \p Slots gives the place of each instruction of
+  /// the loop body in a schedule with \p NumStages stages and the initiation
+  /// interval \p II.
+  IA64RotatingExpander(MachineBasicBlock &Loop, MachineInstr &EndLoop,
+                       const IA64InstrInfo &TII, int II, int NumStages,
+                       DenseMap<MachineInstr *, Slot> Slots);
+
+  /// Return true if the loop can become a kernel-only loop with rotating
+  /// registers.
+  bool analyze();
+
+  /// Return the place of \p MI in the schedule, or null.
+  const Slot *getSlot(MachineInstr *MI) const {
+    auto It = Slots.find(MI);
+    return It == Slots.end() ? nullptr : &It->second;
+  }
+
+  /// Change the loop into a kernel-only loop. analyze() must be true. Keep
+  /// \p LIS and \p MDT (if not null) correct.
+  void expand(LiveIntervals &LIS, MachineDominatorTree *MDT);
+};
+
+} // end namespace llvm
+
+#endif // LLVM_LIB_TARGET_IA64_IA64ROTATINGEXPANDER_H

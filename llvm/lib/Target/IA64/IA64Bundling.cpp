@@ -18,7 +18,8 @@
 // compare (a compare with two targets, IA64PairForms) are mutually
 // exclusive: only one of them executes. They can write and read the same
 // register in one group. The old value that a predicated form reads (its
-// tied operand) is not a read in the hardware.
+// tied operand) is not a read in the hardware. Parallel compares of one type
+// (and or or) can write the same predicate in one group.
 //
 // The object streamer forms the bundles; this pass only inserts stop bits.
 //
@@ -71,6 +72,8 @@ private:
     IntPredWriter, // A predicate write that is not an FP compare.
     MovToBR,       // A move to a branch register.
     MovToPFS,      // A move to ar.pfs.
+    ParAndWriter,  // An and-type parallel compare.
+    ParOrWriter,   // An or-type parallel compare.
   };
 
   /// A register write that no stop separates yet from the next
@@ -121,6 +124,14 @@ FunctionPass *llvm::createIA64BundlingPass() { return new IA64BundlingPass(); }
 IA64BundlingPass::WriterKind
 IA64BundlingPass::writerKind(const MachineInstr &MI, Register Reg) const {
   if (IA64::PRRegClass.contains(Reg)) {
+    switch (IA64::getParCmpType(MI.getDesc())) {
+    case IA64::ParCmpAnd:
+      return ParAndWriter;
+    case IA64::ParCmpOr:
+      return ParOrWriter;
+    case IA64::ParCmpNone:
+      break;
+    }
     // fcmp and fclass (F unit) read FP registers; their predicates need a
     // stop before a branch.
     for (const MachineOperand &MO : MI.uses())
@@ -142,6 +153,8 @@ bool IA64BundlingPass::isAllowedRAW(const MachineInstr &MI, Register Reg,
   bool IsBranch = MI.isBranch() || MI.isCall() || MI.isReturn();
   switch (K) {
   case IntPredWriter:
+  case ParAndWriter:
+  case ParOrWriter:
     return IsBranch;
   case MovToBR:
     return IsBranch;
@@ -228,17 +241,31 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
     if (RSE && MI.isCall())
       return true;
     unsigned QP = qualifyingPred(MI);
+    // The writer kind that lets a parallel compare write its target again.
+    IA64::ParCmpType PT = IA64::getParCmpType(MI.getDesc());
+    WriterKind SameType = PT == IA64::ParCmpAnd  ? ParAndWriter
+                          : PT == IA64::ParCmpOr ? ParOrWriter
+                                                 : PlainWriter;
     for (const MachineOperand &MO : MI.operands()) {
       if (!MO.isReg() || !MO.getReg())
         continue;
       // The old value of a predicated form is not read.
       if (QP && MO.isUse() && MO.isTied())
         continue;
+      // br.ctop renames the rotating registers after its group: a write of a
+      // rotating register in the same group goes to the old name.
+      if (MO.isDef() && MO.isImplicit() && MI.getOpcode() == IA64::BR_CTOP)
+        continue;
       auto It = Writes.find(MO.getReg());
       if (It == Writes.end())
         continue;
       // Only one of two mutually exclusive instructions executes.
       if (QP && It->second.QP && Mutex.lookup(QP) == It->second.QP)
+        continue;
+      // A parallel compare after one of the same type: the target and its
+      // old value (the tied operand) are not a conflict.
+      if (SameType != PlainWriter && It->second.Kind == SameType &&
+          MO.getReg() == MI.getOperand(0).getReg())
         continue;
       if (MO.isDef() || !isAllowedRAW(MI, MO.getReg(), It->second.Kind))
         return true;
@@ -258,8 +285,10 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
 
     // Inline assembly can hold more than one instruction, and its operands
     // do not show all the registers that it reads and writes. Put a stop
-    // before and after it, so that it is a group of its own.
-    if (MI.isInlineAsm()) {
+    // before and after it, so that it is a group of its own. clrrrb must be
+    // the last instruction of its group, and it changes the names of the
+    // rotating registers for the next group: it also gets a group of its own.
+    if (MI.isInlineAsm() || MI.getOpcode() == IA64::CLRRRB) {
       if (!PendingRegWrites.empty() || RSEWrite)
         BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(IA64::STOP));
       BuildMI(MBB, I, MI.getDebugLoc(), TII->get(IA64::STOP));

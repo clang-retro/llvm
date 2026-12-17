@@ -116,10 +116,11 @@ def : InstRW<[WriteIA64ALU], (instregex
 def : InstRW<[WriteIA64Shift], (instregex
   "^(SHLI|SHRUI|SHRSI|DEPZ|EXTRU|SXT[124]|ZXT[124])(_P)?$")>;
 def : InstRW<[WriteIA64MM], (instregex
-  "^(SHL|SHRU|SHRS|POPCNT|MIX[124][LR])(_P)?$")>;
+  "^(SHL|SHRU|SHRS|POPCNT|MIX[124][LR])(_P)?$",
+  "^(PADD|PSUB|PAVG|PCMP[124]|PMIN|PMAX|PMPY|PSAD|PSHL|PSHR|MUX)")>;
 def : InstRW<[WriteIA64MovL], (instregex "^MOVL")>;
-def : InstRW<[WriteIA64Load], (instregex "^LD[1248](_A|_P)?$")>;
-def : InstRW<[WriteIA64FLoad], (instregex "^LDF(4|8|E|_FILL)(_A|_P)?$")>;
+def : InstRW<[WriteIA64Load], (instregex "^LD[1248](_A|_SA|_P)?$")>;
+def : InstRW<[WriteIA64FLoad], (instregex "^LDF(4|8|E|_FILL)(_A|_SA|_P)?$")>;
 def : InstRW<[WriteIA64LdC], (instregex "^LDF?[1248]_C$")>;
 def : InstRW<[WriteIA64Store], (instregex "^ST[1248](_P)?$", "^STF(4|8|E|_SPILL)(_P)?$")>;
 // Post-increment forms: the new address is ready after one cycle.
@@ -137,7 +138,8 @@ def : InstRW<[WriteIA64FMisc], (instregex
 def : InstRW<[WriteIA64AR], (instregex
   "^MOV_TO_(AR|BR)", "^MOV_FROM_AR", "^ALLOC$", "^MF$")>;
 def : InstRW<[WriteIA64PR], (instregex
-  "^(SPILL_ALL_PREDICATES_TO_GR|FILL_ALL_PREDICATES_FROM_GR)$")>;
-def : InstRW<[WriteIA64Branch], (instregex "^BR", "^RET$")>;
+  "^(SPILL_ALL_PREDICATES_TO_GR|FILL_(ALL|ROTATING)_PREDICATES_FROM_GR)$",
+  "^MOV_TO_PR_ROT_P16$")>;
+def : InstRW<[WriteIA64Branch], (instregex "^BR", "^RET$", "^CLRRRB$")>;
 
 } // SchedModel = Itanium2Model

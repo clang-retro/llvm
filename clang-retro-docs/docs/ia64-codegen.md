@@ -81,6 +81,50 @@ Reference Manual for Software Development and Optimization* (tables 2-1 and
   store to different memory. The software pipeliner also needs the memory
   operands: without them, it does not change a loop with loads or stores.
 
+## Region scheduling
+
+The machine scheduler works on one block at a time. A block that ends
+with a conditional branch often has free slots. The `IA64RegionSchedule`
+pass moves instructions of a successor up into these slots, before
+register allocation.
+
+- The successor must have only this block as its predecessor, and it must
+  be in the same loop. The pass examines the most probable successor
+  first.
+- An instruction moves only if it is safe on the other path: no memory
+  access, no side effects, not a copy, and only virtual registers as
+  results.
+- Each register that the instruction reads must be ready in the block: a
+  value from the block, from a block before it, from an instruction that
+  moved already, or a constant register (`r0`).
+- The block must have a free slot (six instructions each cycle), and the
+  instruction must be able to start before the block ends. Not more than
+  8 instructions move from one successor.
+- `-mllvm -ia64-region-sched=false` disables the pass.
+
+### Control speculation
+
+The pass also moves FP loads of the successor up into the block, as
+speculative advanced loads (`ldfd.sa`, `ldfs.sa`). A check load
+(`ldfd.c.clr`) stays where the load was.
+
+- A fault of `ld.sa` is deferred: the load writes NaTVal and makes no ALAT
+  entry. The check load then loads again, and the fault occurs only on the
+  path that needs the value.
+- A store between the two loads that writes the same address removes the
+  ALAT entry. Thus the check load also loads again.
+- Only the load moves. The instructions that use the value stay after the
+  check load.
+- A load moves only if no store, call or instruction with side effects
+  comes before it in the successor. Not more than 8 loads in one block.
+- Only FP loads move. An FP spill (`stf.spill`) keeps NaTVal, but an
+  integer spill (`st8`) of a NaT register causes a fault.
+- `IA64CheckLoadFixup` finds the `ld.sa` in the block before the check
+  (through blocks that have one predecessor). If the register allocator
+  changed the register between the two loads, the check becomes a plain
+  load.
+- `-mllvm -ia64-control-spec=false` disables control speculation.
+
 ## Counted loops
 
 The HardwareLoops pass changes an innermost loop with a known iteration
@@ -102,21 +146,62 @@ needs no compare and no add for its exit test.
 
 At `-O1` and higher, the MachinePipeliner pass runs on the counted loops.
 It puts the work of more than one iteration in the loop body (the
-kernel), and adds a prologue and an epilogue.
+kernel).
 
-- Each prologue tests the count with `br.cexit`. `br.cexit` goes to the
-  epilogue if `ar.lc` is zero. Else it decrements `ar.lc` and falls
-  through. Thus the kernel runs once less for each prologue.
-- `br.cexit` is a loop branch, so it is only allowed in slot 2.
+### Kernel-only loops with rotating registers
+
+The target first tries a kernel-only loop. This loop has no prologue and
+no epilogue. The rotating registers do the work of the prologue and the
+epilogue (`IA64RotatingExpander`).
+
+- Each instruction gets a qualifying predicate from `p16` to `p63`. Stage
+  `s` uses `p(16+s)`.
+- Before the loop, the code sets `ar.lc` to the count minus one, and
+  `ar.ec` to the number of stages. `mov pr.rot = 0x10000` sets `p16` and
+  clears `p17` to `p63`.
+- `br.ctop` closes the loop. Each time, it rotates `f32` to `f127` and
+  `p16` to `p63` by one register. While `ar.lc` is not zero, it sets `p63`
+  (the new `p16`). Then it clears `p63` until `ar.ec` is one. Thus the
+  loop runs for the count plus the number of stages minus one.
+- An FP value gets a rotating register. A use that is `d` iterations
+  later reads the register `d` above it. The FP registers must not be
+  more than 96.
+- A general register value stays in a virtual register. Its life must be
+  not longer than the initiation interval.
+- After the loop, `clrrrb` sets the rotation base to zero.
+- `p16` to `p63` are preserved across calls. The code copies `pr` before
+  the loop and restores these predicates after the loop with
+  `mov pr = r, 0x10000`. `ar.ec` needs no copy, because `br.call` and
+  `br.ret` keep it in `ar.pfs`.
+- `p16` to `p63` are always reserved. `f32` to `f127` are reserved only
+  in a function that has a loop with rotating registers.
+- A kernel-only loop can have up to 24 stages. Other loops can have only
+  3 stages.
+- `-mllvm -ia64-rotating-regs=false` disables kernel-only loops.
+
+### Loops with a prologue and an epilogue
+
+If the target cannot make a kernel-only loop, the pipeliner adds a
+prologue and an epilogue.
+
+- Each prologue tests the count with `br.cloop` to the next block, and
+  then goes to the epilogue with a plain branch. `br.cexit` is not used,
+  because it also rotates the registers and changes `ar.ec`.
+- The target uses the schedule only if no value lives longer than the
+  initiation interval.
+
+### Latency and memory order
+
 - The pipeliner uses the scheduling model. A DAG mutation
   (`IA64LoopCarriedLatency`) gives a value that goes to the next
-  iteration the latency of its writer. Thus the recurrence of an `fma`
-  accumulator is 4 cycles, not 1.
-- The target uses a schedule only if no value lives longer than the
-  initiation interval. Without rotating registers, such a value needs a
-  copy at the end of the kernel, and the copy waits for the latency of
-  its writer. Thus loops with FP loads (latency 6) do not change yet.
-  Step 5b of the plan (rotating registers) removes this limit.
+  iteration the latency of the operand that writes it. Thus the
+  recurrence of an `fma` accumulator is 4 cycles, and the recurrence of a
+  post-increment address is 1 cycle.
+- A post-increment store can share its address register with a load.
+  Then the store must wait for the load. The `IA64SplitStoreAddress` pass
+  gives the store its own address register. Thus `y[i] = a*x[i] + y[i]`
+  with `restrict` pointers runs at one element each cycle.
+- Loops with pointers that can alias still have a memory recurrence.
 - `-mllvm -ia64-pipeliner=false` disables the pass.
 
 ## Post-increment loads and stores
@@ -184,6 +269,28 @@ place of a branch around a small block.
   more than the expected branch cost.
 - A loop body that becomes one block can be software pipelined.
 
+## Parallel compares
+
+A condition with `&&` or `||` uses parallel compares. An and-type compare
+(`cmp.eq.and`) clears its target if the relation is false. An or-type
+compare (`cmp.eq.or`) sets its target if the relation is true. Compares of
+one type can write the same predicate in one instruction group. Thus a
+condition with many parts takes two groups: the first compare, then all
+the other compares.
+
+- A parallel compare can test eq or ne with a register or an 8-bit
+  immediate, or a relation of zero and a register (`a < 0`, `a >= 0`).
+- Other parts of an or-condition use `(q) cmp.eq.or p = r0, r0`. `q` is
+  the normal compare of that part, and it runs in the first group.
+- Other parts of an and-condition use the inverse compare `q` and
+  `(q) cmp.ne.and p = r0, r0`. The DAG combiner makes these parts
+  (`IA64ISD::PCLR`).
+- A branch can read the target in the same group as the compares.
+- The target keeps `select (or c0, c1), x, y` as one select, and does not
+  split a branch on `c0 || c1` into two branches (`setJumpIsExpensive`).
+- The stop pass and the scheduler let compares of one type write the same
+  target in one group (`ParCmp` in `TSFlags`).
+
 ## Branches
 
 - `IA64BranchHints` runs last. It gives each conditional branch the hint
@@ -240,3 +347,40 @@ allocation and does this with the ALAT (advanced load address table):
   prevent it.
 
 Control speculation (`ld.s` and `chk.s`) is not done yet.
+
+## Multimedia vectors
+
+The 64-bit vector types `v8i8`, `v4i16` and `v2i32` are legal. They use the
+general registers (register class `GRV`) and the integer multimedia
+instructions.
+
+| Operation | Instructions |
+| --- | --- |
+| Add, subtract | `padd1/2/4`, `psub1/2/4` |
+| Saturating add, subtract | `padd1/2.sss`, `padd1/2.uuu`, `psub1/2.sss`, `psub1/2.uuu` |
+| Average (round up) | `pavg1`, `pavg2` |
+| Compare | `pcmp1/2/4.eq`, `pcmp1/2/4.gt` |
+| Minimum, maximum | `pmin1.u`, `pmax1.u` (`v8i8`), `pmin2`, `pmax2` (`v4i16`) |
+| Multiply | `pmpyshr2.u` with a count of 0 (`v4i16`) |
+| Shift | `pshl2/4`, `pshr2/4`, `pshr2/4.u` |
+| Splat | `mux1 @brcst`, `mux2 0x0`, `mix4.r` |
+| And, or, xor, load, store | `and`, `or`, `xor`, `ld8`, `st8` |
+
+- A vector argument or return value goes in a general register as an
+  `i64`.
+- A compare gives all ones or all zeros in each element. An unsigned
+  compare flips the sign bit of the two operands and then uses
+  `pcmp.gt`. Other compares swap the operands or invert the result.
+- A shift with the same count in all elements uses one instruction. A
+  shift with different counts, and all shifts of `v8i8`, are done one
+  element at a time.
+- A constant vector becomes one 64-bit constant. Other vectors and
+  element inserts and extracts use shifts, masks and `or`.
+- A vector load or store needs 8-byte alignment. A misaligned vector
+  access is done one element at a time.
+
+The loop vectorizer and the SLP vectorizer do not make these vectors. They
+cannot make sure that an access is aligned to 8 bytes, and a misaligned
+vector loop is slower than the scalar loop. Use vector extensions
+(`__attribute__((vector_size(8)))`) to get the multimedia instructions.
+`-mllvm -ia64-autovec` lets the vectorizers use the vectors, for tests.

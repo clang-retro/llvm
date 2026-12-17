@@ -8,8 +8,10 @@
 
 ; CHECK-LABEL: fill#:
 ; CHECK:       mov [[SAVED:r[0-9]+]] = ar.lc
+; The count minus one is ready in the group of the branch before the loop.
 ; CHECK:       adds [[N1:r[0-9]+]] = -1, r33
-; CHECK-NEXT:  ;;
+; CHECK-NEXT:  (p6) br.cond.dpnt
+; CHECK:       ;;
 ; CHECK-NEXT:  mov ar.lc = [[N1]]
 ; The write of ar.lc before the loop needs a stop before br.cloop. The stop
 ; goes at the top of the loop, so each iteration is one instruction group:

@@ -954,11 +954,11 @@ void SwingSchedulerDAG::schedule() {
     });
     return;
   }
-  // Check that the maximum stage count is less than user-defined limit.
-  if (Opts.pipeliner_max_stages > -1 &&
-      (int)numStages > Opts.pipeliner_max_stages) {
-    LLVM_DEBUG(dbgs() << "numStages:" << numStages << ">"
-                      << Opts.pipeliner_max_stages
+  // Check that the maximum stage count is less than user-defined limit, or
+  // the limit of the target.
+  int MaxStages = LoopPipelinerInfo->getMaxStages(Opts.pipeliner_max_stages);
+  if (MaxStages > -1 && (int)numStages > MaxStages) {
+    LLVM_DEBUG(dbgs() << "numStages:" << numStages << ">" << MaxStages
                       << " : too many stages, abort\n");
     NumFailLargeMaxStage++;
     ORE->emit([&]() {
@@ -966,7 +966,7 @@ void SwingSchedulerDAG::schedule() {
                  DEBUG_TYPE, "schedule", Loop.getStartLoc(), Loop.getHeader())
              << "Too many stages in schedule: "
              << ore::NV("numStages", (int)numStages) << " > "
-             << ore::NV("SwpMaxStages", Opts.pipeliner_max_stages)
+             << ore::NV("SwpMaxStages", MaxStages)
              << ". Refer to -pipeliner-max-stages.";
     });
     return;
@@ -1003,6 +1003,13 @@ void SwingSchedulerDAG::schedule() {
            "Cannot serialize a schedule with InstrChanges!");
     ModuloScheduleTestAnnotater MSTI(MF, MS);
     MSTI.annotate();
+    return;
+  }
+  // The target can expand the schedule itself, for example with rotating
+  // registers.
+  if (NewInstrChanges.empty() &&
+      LoopPipelinerInfo->expandSchedule(MS, LIS, MDT)) {
+    ++NumPipelined;
     return;
   }
   // ModuloScheduleExpander cannot rotate a chained loop-carried PHI recurrence
@@ -2924,10 +2931,12 @@ bool SwingSchedulerDAG::schedulePipeline(SMSchedule &Schedule) {
 
       // Even if we find a schedule, make sure the schedule doesn't exceed the
       // allowable number of stages. We keep trying if this happens.
-      if (scheduleFound)
-        if (Opts.pipeliner_max_stages > -1 &&
-            Schedule.getMaxStageCount() > (unsigned)Opts.pipeliner_max_stages)
+      if (scheduleFound) {
+        int MaxStages =
+            LoopPipelinerInfo->getMaxStages(Opts.pipeliner_max_stages);
+        if (MaxStages > -1 && Schedule.getMaxStageCount() > (unsigned)MaxStages)
           scheduleFound = false;
+      }
 
       LLVM_DEBUG({
         if (!scheduleFound)

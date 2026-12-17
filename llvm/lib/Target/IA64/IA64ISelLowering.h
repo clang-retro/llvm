@@ -49,7 +49,8 @@ public:
                                   SDValue &Offset, ISD::MemIndexedMode &AM,
                                   SelectionDAG &DAG) const override;
 
-  /// getSetCCResultType - SETCC produces a predicate (i1) on IA-64.
+  /// getSetCCResultType - a scalar SETCC produces a predicate (i1) on IA-64,
+  /// and a vector SETCC a mask of the same vector type.
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,
                          EVT VT) const override;
 
@@ -125,6 +126,8 @@ public:
   /// __tls_get_addr(module, offset).
   SDValue LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const;
 
+  void setupVectorTypes();
+
   SDValue LowerReturn(SDValue Chain, CallingConv::ID CallConv, bool isVarArg,
                       const SmallVectorImpl<ISD::OutputArg> &Outs,
                       const SmallVectorImpl<SDValue> &OutVals, const SDLoc &dl,
@@ -135,6 +138,20 @@ public:
   /// callees keep gp and are left alone.
   void AdjustInstrPostInstrSelection(MachineInstr &MI,
                                      SDNode *Node) const override;
+
+  /// No vector shuffle is legal: a shuffle becomes a BUILD_VECTOR of the
+  /// elements.
+  bool isShuffleMaskLegal(ArrayRef<int>, EVT) const override { return false; }
+
+  /// Keep select (or c0, c1), x, y: parallel compares join the conditions in
+  /// two instruction groups, and one select follows.
+  bool shouldNormalizeToSelectSequence(LLVMContext &, EVT, EVT) const override {
+    return false;
+  }
+
+  /// Change (and p, setcc) into (PCLR p, inverse setcc) when the setcc has no
+  /// parallel compare.
+  SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
 
   /// Inline-asm support. We recognise the GCC IA-64 register constraints 'r'
   /// (general register) and 'f' (floating-point register); everything else

@@ -387,6 +387,12 @@ def AR_CCV : GR<32, "ar.ccv">, DwarfRegNum<[332]>;
 // implicit def or use.
 def AR_LC : GR<65, "ar.lc">, DwarfRegNum<[-1]>;
 
+// "epilogue count" application register (ar.ec, AR[66]). br.ctop decrements
+// it after ar.lc is zero, to drain a software-pipelined loop. br.call and
+// br.ret keep it in ar.pfs, so a function need not save it. Not in an
+// allocatable class.
+def AR_EC : GR<66, "ar.ec">, DwarfRegNum<[-1]>;
+
 // Return Pointer
 // Note: This is an assembler alias of b0 (branch registr 0).
 def rp : GR<0, "rp">, DwarfRegNum<[-1]>;
@@ -412,6 +418,11 @@ def GR : RegisterClass<"IA64", [i64], 64,
         r4, r6, r7,
         // reserved registers
         r0, r1, r2, r5, r12, r13, r22, rp)>;
+
+// The general registers as 64-bit vectors, for the integer multimedia
+// instructions (padd1, pcmp2, pshl4 and others): eight bytes, four
+// halfwords or two words in one register.
+def GRV : RegisterClass<"IA64", [v8i8, v4i16, v2i32], 64, (add GR)>;
 
 // Restricted class of registers representable in 3 bits.
 // Used as adddend for ADDL instruction (22-bit immediate add).
@@ -446,5 +457,23 @@ def FP80 : RegisterClass<"IA64", [f80], 128, (add FP)> {
 
 def PR : RegisterClass<"IA64", [i1], 64,
        (add (sequence "p%u", 6, 15))> {
+  let Size = 64;
+}
+
+// The rotating registers, in their order: register N of the class is
+// f(32+N) or p(16+N). The rotating register code (IA64RotatingExpander) and
+// getReservedRegs use them. They are not allocatable.
+def FRRot : RegisterClass<"IA64", [f64], 128, (sequence "F%u", 32, 127)> {
+  let isAllocatable = 0;
+}
+def PRRot : RegisterClass<"IA64", [i1], 64, (sequence "p%u", 16, 63)> {
+  let isAllocatable = 0;
+}
+
+// The qualifying predicate of a predicated form (IA64PredForms): an
+// allocatable predicate, or the stage predicate of a loop with rotating
+// registers. getReservedRegs reserves p16-p63, so the register allocator
+// gives only p6-p15.
+def QPR : RegisterClass<"IA64", [i1], 64, (add PR, PRRot)> {
   let Size = 64;
 }

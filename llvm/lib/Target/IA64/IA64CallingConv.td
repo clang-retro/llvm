@@ -19,6 +19,10 @@ def CC_IA64 : CallingConv<[
   // §8.6). r8 is scratch, so it does not consume out0.
   CCIfSRet<CCIfType<[i64], CCAssignToReg<[r8]>>>,
 
+  // A 64-bit vector (v8i8, v4i16, v2i32) goes in a general register like
+  // an 8-byte integer.
+  CCIfType<[v8i8, v4i16, v2i32], CCBitConvertToType<i64>>,
+
   // Integer types smaller than a register are passed as i64.
   CCIfType<[i1, i8, i16, i32], CCPromoteToType<i64>>,
 
@@ -52,6 +56,10 @@ def CC_IA64_Call : CallingConv<[
   // incoming side in CC_IA64.
   CCIfSRet<CCIfType<[i64], CCAssignToReg<[r8]>>>,
 
+  // A 64-bit vector (v8i8, v4i16, v2i32) goes in a general register like
+  // an 8-byte integer.
+  CCIfType<[v8i8, v4i16, v2i32], CCBitConvertToType<i64>>,
+
   CCIfType<[i1, i8, i16, i32], CCPromoteToType<i64>>,
   CCIfType<[f32], CCPromoteToType<f64>>,
 
@@ -77,6 +85,10 @@ def CC_IA64_Call : CallingConv<[
 // IA-64 C return-value convention.
 //===----------------------------------------------------------------------===//
 def RetCC_IA64 : CallingConv<[
+  // A 64-bit vector (v8i8, v4i16, v2i32) goes in a general register like
+  // an 8-byte integer.
+  CCIfType<[v8i8, v4i16, v2i32], CCBitConvertToType<i64>>,
+
   // FIXME: Extend 8 and 16-bit values to 32 bits, per psABI Section 8.6.
   CCIfType<[i1, i8, i16, i32], CCPromoteToType<i64>>,
 

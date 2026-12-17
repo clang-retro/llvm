@@ -18,6 +18,27 @@ include "IA64InstrFormats.td"
 // IA-64 specific DAG Nodes.
 //===----------------------------------------------------------------------===//
 
+// PCLR p, q - p and not q, for predicates. A parallel compare under q
+// clears p. The DAG combiner makes this node from (and p, setcc) when the
+// setcc has no parallel form: the setcc gets the inverse condition.
+def SDT_IA64PClr : SDTypeProfile<1, 2, [SDTCisVT<0, i1>, SDTCisVT<1, i1>,
+                                        SDTCisVT<2, i1>]>;
+def ia64_pclr : SDNode<"IA64ISD::PCLR", SDT_IA64PClr>;
+
+// VSHL, VSRL, VSRA v, n - shift each element of the vector v by the scalar
+// n. SPLAT v - put the low element of the scalar v in each element.
+def SDT_IA64VShift : SDTypeProfile<1, 2, [SDTCisVec<0>, SDTCisSameAs<0, 1>,
+                                          SDTCisVT<2, i64>]>;
+def ia64_vshl : SDNode<"IA64ISD::VSHL", SDT_IA64VShift>;
+def ia64_vsrl : SDNode<"IA64ISD::VSRL", SDT_IA64VShift>;
+def ia64_vsra : SDNode<"IA64ISD::VSRA", SDT_IA64VShift>;
+// PCMPEQ, PCMPGT a, b - the masks of a == b and a > b (signed) in each
+// element. The lowering of vector setcc makes them.
+def ia64_pcmpeq : SDNode<"IA64ISD::PCMPEQ", SDTIntBinOp>;
+def ia64_pcmpgt : SDNode<"IA64ISD::PCMPGT", SDTIntBinOp>;
+def ia64_splat : SDNode<"IA64ISD::SPLAT",
+                        SDTypeProfile<1, 1, [SDTCisVec<0>, SDTCisVT<1, i64>]>>;
+
 // RET_FLAG - return with a flag (glue) operand. LowerReturn emits this after
 // copying the return values into place; it selects to the RET (br.ret)
 // instruction below. SDNPVariadic is required so the instruction selector
@@ -544,6 +565,73 @@ let Constraints = "$src2 = $dst" in {
     "($qp) cmp.eq $dst, p0 = $src3, $src4">, isA;
 }
 
+// Parallel compares. An and-type compare clears its target if the relation
+// is false. An or-type compare sets its target if the relation is true. Else
+// the target keeps its value ($old). Compares of one type can write the same
+// target in one instruction group, so a chain of conditions joined by && or
+// || takes two groups: the first compare, then all the others. The relation
+// is eq or ne with a register or an 8-bit immediate, or a relation of zero
+// and a register ("cmp.gt.and p = r0, r3" is 0 > r3).
+// ($qp) cmp.eq.or p = r0, r0 sets p if qp. ($qp) cmp.ne.and p = r0, r0
+// clears p if qp. They join a predicate that is not a compare of this kind.
+let Constraints = "$old = $dst" in
+foreach Ty = ["AND", "OR"] in {
+  defvar T = !tolower(Ty);
+  let ParCmp = !if(!eq(Ty, "AND"), 1, 2) in {
+    foreach Rel = ["EQ", "NE"] in {
+      def CMP#Rel#_#Ty : AForm<0x03, 0x0b, (outs PR:$dst),
+          (ins PR:$old, GR:$src1, GR:$src2),
+          "cmp."#!tolower(Rel)#"."#T#" $dst, p0 = $src1, $src2">, isA;
+      def CMP#Rel#I_#Ty : AForm<0x03, 0x0b, (outs PR:$dst),
+          (ins PR:$old, s8imm64:$imm, GR:$src),
+          "cmp."#!tolower(Rel)#"."#T#" $dst, p0 = $imm, $src">, isA;
+    }
+    foreach Rel = ["GT", "LE", "GE", "LT"] in
+      def CMP#Rel#Z_#Ty : AForm<0x03, 0x0b, (outs PR:$dst),
+          (ins PR:$old, GR:$src),
+          "cmp."#!tolower(Rel)#"."#T#" $dst, p0 = r0, $src">, isA;
+  }
+}
+let Constraints = "$old = $dst" in {
+  let ParCmp = 1 in
+  def PCLR : AForm<0x03, 0x0b, (outs PR:$dst), (ins PR:$old, PR:$qp),
+    "($qp) cmp.ne.and $dst, p0 = r0, r0">, isA;
+  let ParCmp = 2 in
+  def PSET : AForm<0x03, 0x0b, (outs PR:$dst), (ins PR:$old, PR:$qp),
+    "($qp) cmp.eq.or $dst, p0 = r0, r0">, isA;
+}
+
+/// A compare of register a and constant C with condition CC that is the
+/// same as "0 Rel a".
+class ZeroRel<CondCode cc, int c, string rel> {
+  CondCode CC = cc;
+  int C = c;
+  string Rel = rel;
+}
+
+/// The patterns of the parallel compares of type Ty for the i1 operation Op.
+multiclass ParCmpPats<SDNode Op, string Ty> {
+  def : Pat<(Op PR:$p, (setcc GR:$a, immS8:$c, SETEQ)),
+            (!cast<Instruction>("CMPEQI_"#Ty) PR:$p, imm:$c, GR:$a)>;
+  def : Pat<(Op PR:$p, (setcc GR:$a, immS8:$c, SETNE)),
+            (!cast<Instruction>("CMPNEI_"#Ty) PR:$p, imm:$c, GR:$a)>;
+  def : Pat<(Op PR:$p, (setcc GR:$a, GR:$b, SETEQ)),
+            (!cast<Instruction>("CMPEQ_"#Ty) PR:$p, GR:$a, GR:$b)>;
+  def : Pat<(Op PR:$p, (setcc GR:$a, GR:$b, SETNE)),
+            (!cast<Instruction>("CMPNE_"#Ty) PR:$p, GR:$a, GR:$b)>;
+  // a < 0 is 0 > a, a > 0 is 0 < a, a <= 0 is 0 >= a and a >= 0 is 0 <= a.
+  // a > -1 and a < 1 are the same as a >= 0 and a <= 0.
+  foreach P = [ZeroRel<SETLT, 0, "GT">, ZeroRel<SETGT, 0, "LT">,
+               ZeroRel<SETLE, 0, "GE">, ZeroRel<SETGE, 0, "LE">,
+               ZeroRel<SETGT, -1, "LE">, ZeroRel<SETLT, 1, "GE">] in
+    def : Pat<(Op PR:$p, (setcc GR:$a, (i64 P.C), P.CC)),
+              (!cast<Instruction>("CMP"#P.Rel#"Z_"#Ty) PR:$p, GR:$a)>;
+}
+defm : ParCmpPats<and, "AND">;
+defm : ParCmpPats<or, "OR">;
+def : Pat<(or PR:$p, PR:$q), (PSET PR:$p, PR:$q)>;
+def : Pat<(ia64_pclr PR:$p, PR:$q), (PCLR PR:$p, PR:$q)>;
+
 def MOVSIMM14 : AForm<0x03, 0x0b, (outs GR:$dst), (ins s14imm:$imm),
   "mov $dst = $imm">, isA;
 def MOVSIMM22 : AForm<0x03, 0x0b, (outs GR:$dst), (ins s22imm:$imm),
@@ -589,11 +677,6 @@ def BCMPEQ : AForm<0x03, 0x0b, (outs PR:$dst1, PR:$dst2), (ins GR:$src1, GR:$src
   "cmp.eq $dst1, dst2 = $src1, $src2">, isA;
 
 // Binary logical operations (implemented using conditional assignment).
-def : Pat<(i1 (or  PR:$src1, PR:$src2)),
-  // $dst <- 0
-  // if ($src1) $dst <- 1
-  // if ($src2) $dst <- 1
-  (TPCMPEQ (TPCMPEQ (CMPNE r0, r0), r0, r0, $src1), r0, r0, $src2)>;
 def : Pat<(i1 (and PR:$src1, PR:$src2)),
   // $dst <- $src1
   // $aux <- 1
@@ -721,6 +804,17 @@ let mayLoad = 1 in {
     "ldfs.a $dst = [$srcPtr]">, isM;
   def LDF8_A : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
     "ldfd.a $dst = [$srcPtr]">, isM;
+  // Speculative advanced loads (ld.sa). IA64RegionSchedule moves a load
+  // above a branch with ld.sa. A fault is deferred: the load writes NaT and
+  // no ALAT entry, so the check load loads again where the load was, and
+  // the fault occurs only on the path that needs the load.
+  foreach Sz = ["1", "2", "4", "8"] in
+    def LD#Sz#_SA : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+      "ld"#Sz#".sa $dst = [$srcPtr]">, isM;
+  def LDF4_SA : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfs.sa $dst = [$srcPtr]">, isM;
+  def LDF8_SA : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfd.sa $dst = [$srcPtr]">, isM;
   let Constraints = "$dst = $prev" in {
     def LD1_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
       "ld1.c.clr $dst = [$srcPtr]">, isM;
@@ -773,6 +867,33 @@ def MOV_TO_AR_LC : AForm<0x03, 0x0b, (outs), (ins GR:$src),
 let Uses = [AR_LC], hasSideEffects = 1 in
 def MOV_FROM_AR_LC : AForm<0x03, 0x0b, (outs GR:$dst), (ins),
   "mov $dst = ar.lc">, isI;
+
+// Software-pipelined loops with rotating registers (IA64RotatingExpander).
+// br.ctop renames the rotating registers: the value in f(N) moves to f(N+1),
+// and the value in p(N) moves to p(N+1). p16 then gets 1 while ar.lc is not
+// zero, else 0. So stage S of the loop body runs under p(16+S).
+defvar RotatingPRs = !foreach(I, !range(16, 64), !cast<Register>("p"#I));
+defvar RotatingFRs = !foreach(I, !range(32, 128), !cast<Register>("F"#I));
+let hasSideEffects = 1 in {
+// 'mov ar.ec = rN': the number of stages of the loop.
+let Defs = [AR_EC] in
+def MOV_TO_AR_EC : AForm<0x03, 0x0b, (outs), (ins GR:$src),
+  "mov ar.ec = $src">, isI;
+// 'mov pr.rot = 0x10000': p16 = 1, p17-p63 = 0. Only stage 0 runs in the
+// first iteration.
+let Defs = RotatingPRs in
+def MOV_TO_PR_ROT_P16 : AForm<0x03, 0x0b, (outs), (ins),
+  "mov pr.rot = 0x10000">, isI;
+// 'mov pr = rN, 0x10000': write p16-p63 from bits 16-63 of rN. The software
+// conventions make p16-p63 preserved: the loop gives them back with this.
+let Defs = RotatingPRs in
+def FILL_ROTATING_PREDICATES_FROM_GR : AForm<0x03, 0x0b, (outs),
+  (ins GR:$src), "mov pr = $src, 0x10000">, isI;
+// 'clrrrb': set the rotating register bases to zero. It must be the last
+// instruction of its instruction group.
+let Defs = !listconcat(RotatingPRs, RotatingFRs) in
+def CLRRRB : AForm<0x03, 0x0b, (outs), (ins), "clrrrb">, isB;
+}
 
 let mayLoad = 1, mayStore = 1, hasSideEffects = 1, Uses = [AR_CCV] in {
   def CMPXCHG1 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$ptr, GR:$new),
@@ -1012,16 +1133,25 @@ let isTerminator = 1, isBranch = 1 in {
   def BRCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, i64imm:$dst),
     "($qp) br.cond.sptk $dst">, isB;
   // 'br.cloop TBB': branch while ar.lc is not zero, and decrement ar.lc.
-  // 'br.cexit TBB': branch if ar.lc is zero; else decrement ar.lc and fall
-  // through. The software pipeliner uses it in the prologues.
+  // 'br.cexit TBB': the exit branch of a loop with rotating registers. Like
+  // br.ctop, it rotates the registers and uses ar.ec, but it branches when
+  // the loop ends. The code generator does not use it.
   let Uses = [AR_LC], Defs = [AR_LC] in {
   def BR_CLOOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.cloop.sptk $dst">, isB;
-  // br.cexit is taken only when the count is zero, so it has the hint
+  // br.cexit is taken only at the end of the loop, so it has the hint
   // "predicted not taken".
   def BR_CEXIT : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.cexit.spnt $dst">, isB;
   }
+  // 'br.ctop TBB': the branch of a loop with rotating registers. While
+  // ar.lc is not zero, decrement it and set p63; else while ar.ec is more
+  // than one, decrement it and clear p63. Then rotate the registers, and
+  // branch if one of the counts was decremented in the first two cases.
+  let Uses = [AR_LC, AR_EC],
+      Defs = !listconcat([AR_LC, AR_EC], RotatingPRs, RotatingFRs) in
+  def BR_CTOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
+    "br.ctop.sptk $dst">, isB;
   // BRCOND_NOTCALL with the other branch hints: static not taken, dynamic
   // taken, dynamic not taken. IA64BranchHints puts them in place of
   // BRCOND_NOTCALL (static taken) from the branch probabilities, after all
@@ -1149,7 +1279,7 @@ multiclass PredForm<string Name, int Kind> {
                !dag(ins, [!getdagarg<DAGOperand>(B.OutOperandList, 0)],
                     ["old"]),
                (ins)),
-           B.InOperandList, (ins PR:$qp)),
+           B.InOperandList, (ins QPR:$qp)),
       "($qp) " # B.AsmString> {
     let Constraints = !if(HasOld,
         !if(!empty(B.Constraints), "", B.Constraints # ", ") # Dst #
@@ -1161,6 +1291,7 @@ multiclass PredForm<string Name, int Kind> {
     let Uses = B.Uses;
     let Defs = B.Defs;
     let isCodeGenOnly = 1;
+    let ParCmp = !cast<InstIA64>(Name).ParCmp;
   }
   def : IA64PredForm<B, !cast<Instruction>(NAME # "_P"),
                      !if(HasOld, NumDefs, 0)>;
@@ -1176,6 +1307,10 @@ foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
              "CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
              "CMPLTU", "CMPLEU", "CMPGTU", "CMPGEU",
              "CMPEQI", "CMPNEI", "CMPLTI", "CMPGEI", "CMPLTUI", "CMPGEUI",
+             "CMPEQ_AND", "CMPNE_AND", "CMPEQI_AND", "CMPNEI_AND",
+             "CMPGTZ_AND", "CMPLEZ_AND", "CMPGEZ_AND", "CMPLTZ_AND",
+             "CMPEQ_OR", "CMPNE_OR", "CMPEQI_OR", "CMPNEI_OR",
+             "CMPGTZ_OR", "CMPLEZ_OR", "CMPGEZ_OR", "CMPLTZ_OR",
              "FCMPEQ", "FCMPNE", "FCMPLT", "FCMPLE", "FCMPGT", "FCMPGE",
              "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
              "FCMPUNORD",
@@ -1240,3 +1375,98 @@ foreach I = ["CMPEQ", "CMPNE", "CMPLT", "CMPLE", "CMPGT", "CMPGE",
              "FCMPNLT", "FCMPNLE", "FCMPNGT", "FCMPNGE", "FCMPORD",
              "FCMPUNORD"] in
   defm I : PairForm<I>;
+
+//===----------------------------------------------------------------------===//
+// Integer multimedia (SIMD) instructions. Each operates on the eight bytes,
+// four halfwords or two words of a general register (class GRV). The
+// selector uses them for the 64-bit vector types v8i8, v4i16 and v2i32.
+//===----------------------------------------------------------------------===//
+
+/// A multimedia instruction "Asm r1 = r2, r3" with the pattern of the
+/// operation Op on the vector type VT.
+class MMOp<string asm, ValueType vt, SDPatternOperator op>
+    : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GRV:$src1, GRV:$src2),
+                asm # " $dst = $src1, $src2",
+                [(set GRV:$dst, (vt (op (vt GRV:$src1), (vt GRV:$src2))))]>;
+
+// A unit: parallel add, subtract, average and compare.
+def PADD1 : MMOp<"padd1", v8i8, add>, isA;
+def PADD2 : MMOp<"padd2", v4i16, add>, isA;
+def PADD4 : MMOp<"padd4", v2i32, add>, isA;
+def PADD1_SSS : MMOp<"padd1.sss", v8i8, saddsat>, isA;
+def PADD1_UUU : MMOp<"padd1.uuu", v8i8, uaddsat>, isA;
+def PADD2_SSS : MMOp<"padd2.sss", v4i16, saddsat>, isA;
+def PADD2_UUU : MMOp<"padd2.uuu", v4i16, uaddsat>, isA;
+def PSUB1 : MMOp<"psub1", v8i8, sub>, isA;
+def PSUB2 : MMOp<"psub2", v4i16, sub>, isA;
+def PSUB4 : MMOp<"psub4", v2i32, sub>, isA;
+def PSUB1_SSS : MMOp<"psub1.sss", v8i8, ssubsat>, isA;
+def PSUB1_UUU : MMOp<"psub1.uuu", v8i8, usubsat>, isA;
+def PSUB2_SSS : MMOp<"psub2.sss", v4i16, ssubsat>, isA;
+def PSUB2_UUU : MMOp<"psub2.uuu", v4i16, usubsat>, isA;
+def PAVG1 : MMOp<"pavg1", v8i8, avgceilu>, isA;
+def PAVG2 : MMOp<"pavg2", v4i16, avgceilu>, isA;
+foreach I = [0, 1, 2] in {
+  defvar Sz = !cast<string>(!shl(1, I));
+  defvar VT = !cast<ValueType>(!cond(!eq(I, 0): "v8i8", !eq(I, 1): "v4i16",
+                                     true: "v2i32"));
+  def PCMP#Sz#EQ : MMOp<"pcmp"#Sz#".eq", VT, ia64_pcmpeq>, isA;
+  def PCMP#Sz#GT : MMOp<"pcmp"#Sz#".gt", VT, ia64_pcmpgt>, isA;
+}
+
+// I unit: minimum, maximum and multiply.
+def PMIN1U : MMOp<"pmin1.u", v8i8, umin>, isI;
+def PMAX1U : MMOp<"pmax1.u", v8i8, umax>, isI;
+def PMIN2 : MMOp<"pmin2", v4i16, smin>, isI;
+def PMAX2 : MMOp<"pmax2", v4i16, smax>, isI;
+// The low 16 bits of each product (shift count 0).
+def PMPYSHR2U : AForm_DAG<0x03, 0x0b, (outs GRV:$dst),
+    (ins GRV:$src1, GRV:$src2), "pmpyshr2.u $dst = $src1, $src2, 0",
+    [(set GRV:$dst, (v4i16 (mul (v4i16 GRV:$src1), (v4i16 GRV:$src2))))]>,
+    isI;
+// The sum of the absolute differences of the bytes, in a scalar.
+def PSAD1 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GRV:$src1, GRV:$src2),
+    "psad1 $dst = $src1, $src2">, isI;
+
+// Shifts of each element by the count in a general register.
+/// A parallel shift "Asm r1 = r2, r3" of type VT, with count r3.
+class MMShift<string asm, ValueType vt, SDNode op>
+    : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GRV:$src, GR:$count),
+                asm # " $dst = $src, $count",
+                [(set GRV:$dst, (vt (op (vt GRV:$src), GR:$count)))]>, isI;
+def PSHL2 : MMShift<"pshl2", v4i16, ia64_vshl>;
+def PSHL4 : MMShift<"pshl4", v2i32, ia64_vshl>;
+def PSHR2 : MMShift<"pshr2", v4i16, ia64_vsra>;
+def PSHR4 : MMShift<"pshr4", v2i32, ia64_vsra>;
+def PSHR2U : MMShift<"pshr2.u", v4i16, ia64_vsrl>;
+def PSHR4U : MMShift<"pshr4.u", v2i32, ia64_vsrl>;
+
+// Splats: mux1 @brcst copies byte 0 to each byte, mux2 0 copies halfword
+// 0 to each halfword, and mix4.r with the same register twice copies word 0.
+def MUX1BRCST : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GR:$src),
+    "mux1 $dst = $src, @brcst", [(set GRV:$dst, (v8i8 (ia64_splat GR:$src)))]>,
+    isI;
+def MUX2SPLAT : AForm_DAG<0x03, 0x0b, (outs GRV:$dst), (ins GR:$src),
+    "mux2 $dst = $src, 0", [(set GRV:$dst, (v4i16 (ia64_splat GR:$src)))]>,
+    isI;
+def : Pat<(v2i32 (ia64_splat GR:$src)),
+          (COPY_TO_REGCLASS (MIX4R GR:$src, GR:$src), GRV)>;
+
+// The bitwise operations and bitcasts use the scalar instructions. The
+// selector (IA64ISelDAGToDAG) makes ld8 and st8 for vector loads and stores.
+foreach VT = [v8i8, v4i16, v2i32] in {
+  def : Pat<(VT (and GRV:$a, GRV:$b)),
+            (COPY_TO_REGCLASS (AND (COPY_TO_REGCLASS GRV:$a, GR),
+                                   (COPY_TO_REGCLASS GRV:$b, GR)), GRV)>;
+  def : Pat<(VT (or GRV:$a, GRV:$b)),
+            (COPY_TO_REGCLASS (OR (COPY_TO_REGCLASS GRV:$a, GR),
+                                  (COPY_TO_REGCLASS GRV:$b, GR)), GRV)>;
+  def : Pat<(VT (xor GRV:$a, GRV:$b)),
+            (COPY_TO_REGCLASS (XOR (COPY_TO_REGCLASS GRV:$a, GR),
+                                   (COPY_TO_REGCLASS GRV:$b, GR)), GRV)>;
+  def : Pat<(VT (bitconvert (i64 GR:$v))), (COPY_TO_REGCLASS GR:$v, GRV)>;
+  def : Pat<(i64 (bitconvert (VT GRV:$v))), (COPY_TO_REGCLASS GRV:$v, GR)>;
+  foreach VT2 = [v8i8, v4i16, v2i32] in
+    if !ne(VT, VT2) then
+      def : Pat<(VT (bitconvert (VT2 GRV:$v))), (VT GRV:$v)>;
+}

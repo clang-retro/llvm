@@ -29,7 +29,10 @@ add_llvm_target(IA64CodeGen
   IA64MCInstLower.cpp
   IA64MachineFunctionInfo.cpp
   IA64RegisterInfo.cpp
+  IA64RegionSchedule.cpp
+  IA64RotatingExpander.cpp
   IA64SaveLoopCount.cpp
+  IA64SplitStoreAddress.cpp
   IA64Speculate.cpp
   IA64SelectionDAGInfo.cpp
   IA64Subtarget.cpp

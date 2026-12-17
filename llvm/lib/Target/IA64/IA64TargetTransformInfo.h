@@ -66,6 +66,27 @@ public:
 
   /// lfetch.excl gets a line for a write, so prefetch stores too.
   bool enableWritePrefetching() const override { return true; }
+
+  /// The general registers hold scalars and the 64-bit vectors of the
+  /// multimedia instructions (class 1). About 96 are free for values.
+  unsigned getNumberOfRegisters(unsigned ClassID) const override {
+    return ClassID == 1 ? 64 : 96;
+  }
+
+  /// Scalars have 64 bits. Fixed vectors (v8i8, v4i16, v2i32) have 64 bits
+  /// only with -ia64-autovec. There are no scalable vectors.
+  TypeSize
+  getRegisterBitWidth(TargetTransformInfo::RegisterKind K) const override;
+
+  /// The cost of a load or a store. ld8 and st8 of a 64-bit vector must be
+  /// aligned to 8 bytes; a vector access with less alignment is done one
+  /// element at a time.
+  InstructionCost getMemoryOpCost(
+      unsigned Opcode, Type *Src, Align Alignment, unsigned AddressSpace,
+      TargetTransformInfo::TargetCostKind CostKind,
+      TargetTransformInfo::OperandValueInfo OpInfo =
+          {TargetTransformInfo::OK_AnyValue, TargetTransformInfo::OP_None},
+      const Instruction *I = nullptr) const override;
 };
 
 } // end namespace llvm
