@@ -72,6 +72,7 @@ MachineTypes getEmulation(StringRef S) {
       .Case("powerpc", IMAGE_FILE_MACHINE_POWERPC)
       .Case("ppc", IMAGE_FILE_MACHINE_POWERPC)
       .Case("mips", IMAGE_FILE_MACHINE_R4000)
+      .Case("alpha", IMAGE_FILE_MACHINE_ALPHA)
       .Default(IMAGE_FILE_MACHINE_UNKNOWN);
 }
 
@@ -89,6 +90,8 @@ MachineTypes getMachine(Triple T) {
                                 : COFF::IMAGE_FILE_MACHINE_ARM64;
   case Triple::mipsel:
     return COFF::IMAGE_FILE_MACHINE_R4000;
+  case Triple::alpha:
+    return COFF::IMAGE_FILE_MACHINE_ALPHA;
   case Triple::ppcle:
     return COFF::IMAGE_FILE_MACHINE_POWERPC;
   default:
@@ -309,8 +312,8 @@ int llvm::dlltoolDriverMain(llvm::ArrayRef<const char *> ArgsArr) {
        !Args.hasArgNoClaim(OPT_I))) {
     Table.printHelp(outs(), "llvm-dlltool [options] file...", "llvm-dlltool",
                     false);
-    llvm::outs()
-        << "\nTARGETS: i386, i386:x86-64, arm, arm64, arm64ec, r4000, mips\n";
+    llvm::outs() << "\nTARGETS: i386, i386:x86-64, arm, arm64, arm64ec, r4000, "
+                    "mips, alpha\n";
     return 1;
   }
 
