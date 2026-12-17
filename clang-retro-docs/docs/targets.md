@@ -31,7 +31,7 @@ puts it.
 | Windows NT 4.0, MIPS | `mipsel-pc-windows4.0-gnu` | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
 | Windows NT 3.1 to 4.0, DEC Alpha (experimental, not complete) | `alpha-pc-windows4.0-gnu` | COFF | none yet | none yet | none yet; refer to [DEC Alpha](alpha.md) |
 | Linux on Itanium (experimental) | `ia64-unknown-linux-gnu` | ELF (GNU `as`) | GNU `ld` | ELF program | none yet; refer to [IA-64](ia64.md) |
-| SuperH SH-1 to SH-4A (experimental) | `sh4-unknown-elf`, `sh3-unknown-elf`, `sh4-unknown-linux-gnu` | ELF | GNU `ld` | ELF program | none yet; refer to [SuperH](superh.md) |
+| SuperH SH-1 to SH-4A and SH-2A (experimental) | `sh4-unknown-elf`, `sh3-unknown-elf`, `sheb-unknown-elf` (SH-2A), `sh4-unknown-linux-gnu` | ELF | GNU `ld` | ELF program | none yet; refer to [SuperH](superh.md) |
 
 ## MS-DOS, 16-bit Windows and OS/2 1.x
 
