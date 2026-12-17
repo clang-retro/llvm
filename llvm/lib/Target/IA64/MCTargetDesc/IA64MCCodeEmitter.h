@@ -29,19 +29,13 @@ class MCExpr;
 class MCInstrInfo;
 class MCRegisterInfo;
 
-/// One encoded instruction, before it is put in a bundle.
-struct IA64EncodedInst {
+/// One encoded instruction, before it is put in a bundle. The base gives
+/// the unit and the slot rules.
+struct IA64EncodedInst : IA64::SlotNeed {
   /// The slot bits. For an L+X instruction, the X slot.
   uint64_t Slot = 0;
   /// The L slot of an L+X instruction.
   uint64_t LSlot = 0;
-  IA64::UnitKind Unit = IA64::UnitA;
-  /// True for a call: the streamer ends the bundle after it, because the
-  /// call returns to the next bundle.
-  bool IsBranch = false;
-  /// True for a loop branch (br.cloop, br.ctop, br.cexit, br.wtop,
-  /// br.wexit): it is only allowed in slot 2 of a bundle.
-  bool LastSlot = false;
   /// Fixups. Their offsets are 0; the streamer sets the bundle and the slot.
   SmallVector<std::pair<const MCExpr *, MCFixupKind>, 1> Fixups;
 };

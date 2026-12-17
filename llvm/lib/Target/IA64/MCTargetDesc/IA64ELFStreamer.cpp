@@ -7,13 +7,13 @@
 //===----------------------------------------------------------------------===//
 //
 // Bundle packing. The streamer keeps the instructions in their order and
-// fills one bundle at a time. For each bundle it tries every template and
-// takes the one that holds the most instructions. An instruction goes in the
-// next slot whose unit it can use; the slots that it skips get nops. A stop
-// after an instruction must be on a template stop before the next
-// instruction (an extra template stop is allowed: it only ends a group
-// earlier). A call ends its bundle, because it returns to the next
-// bundle.
+// fills one bundle at a time with the packer in IA64Bundle.h. For each bundle
+// the packer tries every template and takes the one that holds the most
+// instructions. An instruction goes in the next slot whose unit it can use;
+// the slots that it skips get nops. A stop after an instruction must be on a
+// template stop before the next instruction (an extra template stop is
+// allowed: it only ends a group earlier). A call ends its bundle, because it
+// returns to the next bundle.
 //
 // Unwind information: see the header. The format of the unwind table entry
 // and of the information block is that of GNU as.
@@ -40,50 +40,6 @@
 using namespace llvm;
 using namespace llvm::IA64;
 
-namespace {
-
-const BundleTemplate Templates[] = {
-    {0x00, {UnitM, UnitI, UnitI}, 0},   {0x01, {UnitM, UnitI, UnitI}, 4},
-    {0x02, {UnitM, UnitI, UnitI}, 2},   {0x03, {UnitM, UnitI, UnitI}, 6},
-    {0x04, {UnitM, UnitLX, UnitLX}, 0}, {0x05, {UnitM, UnitLX, UnitLX}, 4},
-    {0x08, {UnitM, UnitM, UnitI}, 0},   {0x09, {UnitM, UnitM, UnitI}, 4},
-    {0x0a, {UnitM, UnitM, UnitI}, 1},   {0x0b, {UnitM, UnitM, UnitI}, 5},
-    {0x0c, {UnitM, UnitF, UnitI}, 0},   {0x0d, {UnitM, UnitF, UnitI}, 4},
-    {0x0e, {UnitM, UnitM, UnitF}, 0},   {0x0f, {UnitM, UnitM, UnitF}, 4},
-    {0x10, {UnitM, UnitI, UnitB}, 0},   {0x11, {UnitM, UnitI, UnitB}, 4},
-    {0x12, {UnitM, UnitB, UnitB}, 0},   {0x13, {UnitM, UnitB, UnitB}, 4},
-    {0x16, {UnitB, UnitB, UnitB}, 0},   {0x17, {UnitB, UnitB, UnitB}, 4},
-    {0x18, {UnitM, UnitM, UnitB}, 0},   {0x19, {UnitM, UnitM, UnitB}, 4},
-    {0x1c, {UnitM, UnitF, UnitB}, 0},   {0x1d, {UnitM, UnitF, UnitB}, 4},
-};
-
-/// True if an instruction of unit \p Inst can go in a slot of unit \p Slot.
-bool fits(UnitKind Inst, UnitKind Slot) {
-  switch (Inst) {
-  case UnitA:
-    return Slot == UnitM || Slot == UnitI;
-  case UnitAny:
-    return Slot != UnitLX;
-  case UnitMIF:
-    return Slot == UnitM || Slot == UnitI || Slot == UnitF;
-  case UnitMI:
-    return Slot == UnitM || Slot == UnitI;
-  default:
-    return Inst == Slot;
-  }
-}
-
-/// The result of filling one bundle with one template.
-struct Fill {
-  /// The number of kept instructions that the bundle takes.
-  unsigned Count = 0;
-  /// For each slot, the index of its instruction in the queue, or -1 for a
-  /// nop. For MLX, slot 1 has the instruction and slot 2 is -1.
-  int Assign[3] = {-1, -1, -1};
-};
-
-} // end anonymous namespace
-
 IA64ELFStreamer::IA64ELFStreamer(MCContext &Context,
                                  std::unique_ptr<MCAsmBackend> TAB,
                                  std::unique_ptr<MCObjectWriter> OW,
@@ -93,49 +49,6 @@ IA64ELFStreamer::IA64ELFStreamer(MCContext &Context,
 
 IA64MCCodeEmitter &IA64ELFStreamer::getIA64Emitter() {
   return static_cast<IA64MCCodeEmitter &>(getAssembler().getEmitter());
-}
-
-/// Fill one bundle that starts with queue entry \p First by template \p T.
-/// Count is 0 if the template cannot keep the stops of the instructions.
-template <typename QueueT>
-static Fill fillBundle(const QueueT &Queue, size_t First,
-                       const BundleTemplate &T) {
-  Fill F;
-  size_t Pos = First;
-  // A stop is due before the next instruction.
-  bool StopDue = false;
-  bool Ended = false;
-  for (unsigned Slot = 0; Slot != 3; ++Slot) {
-    UnitKind U = T.Slots[Slot];
-    if (U == UnitLX) {
-      // Slots 1 and 2 of MLX: an L+X instruction, else this template is
-      // not usable here (there is no nop.x in this streamer).
-      if (Ended || Pos == Queue.size() || StopDue ||
-          Queue[Pos].Enc.Unit != UnitLX)
-        return Fill();
-      F.Assign[1] = int(Pos);
-      StopDue = Queue[Pos].StopAfter;
-      ++Pos;
-      if (T.Stops & 4)
-        StopDue = false;
-      break;
-    }
-    // A loop branch goes only in slot 2; the slots before it get nops.
-    if (!Ended && !StopDue && Pos != Queue.size() &&
-        fits(Queue[Pos].Enc.Unit, U) &&
-        (Slot == 2 || !Queue[Pos].Enc.LastSlot)) {
-      F.Assign[Slot] = int(Pos);
-      StopDue = Queue[Pos].StopAfter;
-      Ended = Queue[Pos].Enc.IsBranch;
-      ++Pos;
-    }
-    if (T.Stops & (1u << Slot))
-      StopDue = false;
-  }
-  if (StopDue)
-    return Fill();
-  F.Count = unsigned(Pos - First);
-  return F;
 }
 
 void IA64ELFStreamer::emitBundle(const BundleTemplate &T, const int Assign[3],
@@ -187,15 +100,6 @@ void IA64ELFStreamer::emitBundle(const BundleTemplate &T, const int Assign[3],
   advance(16);
 }
 
-/// Return the template with the slots of \p T and a stop at its end.
-static const BundleTemplate *withEndStop(const BundleTemplate *T) {
-  for (const BundleTemplate &U : Templates)
-    if (U.Stops == (T->Stops | 4) && U.Slots[0] == T->Slots[0] &&
-        U.Slots[1] == T->Slots[1] && U.Slots[2] == T->Slots[2])
-      return &U;
-  llvm_unreachable("each template has a form with a stop at its end");
-}
-
 /// Write the held bundle and its labels.
 void IA64ELFStreamer::releaseHeld() {
   if (!Held)
@@ -233,20 +137,9 @@ void IA64ELFStreamer::packBundles(bool Hold) {
 
   size_t Pos = 0;
   while (Pos != Work.size()) {
-    const BundleTemplate *Best = nullptr;
-    Fill BestFill;
-    for (const BundleTemplate &T : Templates) {
-      Fill F = fillBundle(Work, Pos, T);
-      if (F.Count == 0)
-        continue;
-      // More instructions first; then fewer stops, for larger groups.
-      if (!Best || F.Count > BestFill.Count ||
-          (F.Count == BestFill.Count &&
-           llvm::popcount(T.Stops) < llvm::popcount(Best->Stops))) {
-        Best = &T;
-        BestFill = F;
-      }
-    }
+    BundleFill BestFill;
+    const BundleTemplate *Best =
+        chooseBundle(ArrayRef<Pending>(Work), Pos, BestFill);
     if (!Best)
       report_fatal_error("IA-64: no bundle template fits the instructions");
 
@@ -273,7 +166,7 @@ void IA64ELFStreamer::emitInstruction(const MCInst &Inst,
   if (Inst.getOpcode() == IA64::STOP) {
     // A stop right after a label ends the bundle held before the label.
     if (Queue.empty() && Held) {
-      Held->Template = withEndStop(Held->Template);
+      Held->Template = &withEndStop(*Held->Template);
       ++GroupBreaks;
       return;
     }
@@ -489,7 +382,7 @@ void IA64ELFStreamer::emitUnwindEntry(MCSymbol *End) {
 
 void IA64ELFStreamer::endGroup() {
   if (Held) {
-    Held->Template = withEndStop(Held->Template);
+    Held->Template = &withEndStop(*Held->Template);
     ++GroupBreaks;
   }
   if (Closed)
@@ -523,7 +416,7 @@ void IA64ELFStreamer::emitClosedBundle() {
     return;
   }
   const BundleTemplate *Layout = nullptr;
-  for (const BundleTemplate &T : Templates)
+  for (const BundleTemplate &T : getTemplates())
     if (T.Code == unsigned(CB.Template))
       Layout = &T;
   assert(Layout && "the parser gives only known templates");
@@ -561,7 +454,7 @@ void IA64ELFStreamer::emitClosedBundle() {
     Ctx.reportError(SMLoc(), "an .mlx bundle needs movl or brl");
     return;
   }
-  for (const BundleTemplate &T : Templates)
+  for (const BundleTemplate &T : getTemplates())
     if (std::equal(T.Slots, T.Slots + 3, Layout->Slots) && T.Stops == Stops) {
       emitBundle(T, Assign, CB.Items, *QueueSTI);
       return;

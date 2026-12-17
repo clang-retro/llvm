@@ -38,7 +38,9 @@ tests of unix-sdk build and pass with no GNU `as` on `PATH`.
   template stop. A call ends its bundle, because the call returns to the
   next bundle. A loop branch (`br.cloop`, `br.ctop`, `br.cexit`,
   `br.wtop`, `br.wexit`) goes only in slot 2. A label, data, an alignment
-  or a section change starts a new bundle.
+  or a section change starts a new bundle. The packer is in
+  `IA64Bundle.h`, because the compiler uses it too (refer to "Bundle
+  order" in [IA-64](ia64.md)).
 - Data, an alignment and a section change also end the instruction group.
   A label does not end the group, as in GNU `as`. The streamer keeps the
   last bundle before a label until the next instruction or directive. A

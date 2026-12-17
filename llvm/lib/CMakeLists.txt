@@ -126,6 +126,7 @@ endif()
 # (cl::opt options), kept apart from upstream's list above.
 if (LLVM_LIB_WERROR_GLOBAL_CTORS)
   foreach(lib
+      LLVMIA64CodeGen
       LLVMMOSAsmParser
       LLVMMOSCodeGen
       LLVMMOSDesc

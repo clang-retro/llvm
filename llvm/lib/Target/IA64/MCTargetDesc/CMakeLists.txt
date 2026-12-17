@@ -1,6 +1,7 @@
 add_llvm_component_library(LLVMIA64Desc
   IA64AsmBackend.cpp
   IA64AsmTable.cpp
+  IA64Bundle.cpp
   IA64DepCheck.cpp
   IA64ELFObjectWriter.cpp
   IA64ELFStreamer.cpp
