@@ -40,6 +40,9 @@ public:
   // Pass Pipeline Configuration.
   TargetPassConfig *createPassConfig(PassManagerBase &PM) override;
 
+  /// Add the IA-64 passes of the optimization pipeline (loop versioning).
+  void registerPassBuilderCallbacks(PassBuilder &PB) override;
+
   TargetLoweringObjectFile *getObjFileLowering() const override {
     return TLOF.get();
   }

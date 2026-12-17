@@ -26,6 +26,7 @@ add_llvm_target(IA64CodeGen
   IA64ISelDAGToDAG.cpp
   IA64ISelLowering.cpp
   IA64InstrInfo.cpp
+  IA64LoopVersioning.cpp
   IA64MCInstLower.cpp
   IA64MachineFunctionInfo.cpp
   IA64RegisterInfo.cpp
@@ -46,10 +47,12 @@ add_llvm_target(IA64CodeGen
   CodeGenTypes
   Core
   MC
+  Passes
   SelectionDAG
   Support
   Target
   TargetParser
+  TransformUtils
   IA64Desc
   IA64Info
 

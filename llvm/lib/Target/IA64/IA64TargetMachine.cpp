@@ -26,6 +26,7 @@
 #include "llvm/CodeGen/TargetPassConfig.h"
 #include "llvm/IR/Function.h"
 #include "llvm/MC/TargetRegistry.h"
+#include "llvm/Passes/PassBuilder.h"
 #include "llvm/Support/CommandLine.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Transforms/Scalar.h"
@@ -178,6 +179,31 @@ public:
   void addPreSched2() override;
 };
 } // end anonymous namespace
+
+static cl::opt<bool> EnableIA64LoopVersioning(
+    "ia64-loop-versioning", cl::Hidden, cl::init(true),
+    cl::desc("Version small loops with a run-time alias check, so that the "
+             "software pipeliner can overlap their iterations"));
+
+/// Add the IA-64 IR passes to the pass pipelines of \p PB, and let opt run
+/// them by name.
+void IA64TargetMachine::registerPassBuilderCallbacks(PassBuilder &PB) {
+  PB.registerPipelineParsingCallback(
+      [](StringRef Name, FunctionPassManager &FPM,
+         ArrayRef<PassBuilder::PipelineElement>) {
+        if (Name != "ia64-loop-versioning")
+          return false;
+        FPM.addPass(IA64LoopVersioningPass());
+        return true;
+      });
+  // Before the loop vectorizer: the loops are rotated there.
+  PB.registerVectorizerStartEPCallback(
+      [](FunctionPassManager &FPM, OptimizationLevel Level) {
+        if (EnableIA64LoopVersioning &&
+            (Level == OptimizationLevel::O2 || Level == OptimizationLevel::O3))
+          FPM.addPass(IA64LoopVersioningPass());
+      });
+}
 
 TargetTransformInfo
 IA64TargetMachine::getTargetTransformInfo(const Function &F) const {

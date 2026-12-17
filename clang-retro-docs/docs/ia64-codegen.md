@@ -218,8 +218,44 @@ prologue and an epilogue.
   Then the store must wait for the load. The `IA64SplitStoreAddress` pass
   gives the store its own address register. Thus `y[i] = a*x[i] + y[i]`
   with `restrict` pointers runs at one element each cycle.
-- Loops with pointers that can alias still have a memory recurrence.
+- A loop with pointers that can alias has a memory recurrence. The next
+  section tells how the compiler removes it.
 - `-mllvm -ia64-pipeliner=false` disables the pass.
+
+### Loops with pointers that can overlap
+
+In `a[i] = b[i] * 2.0` without `restrict`, the store to `a[i]` can write
+the memory of a later `b[i]`. Thus the load of the next iteration cannot
+start before the store of this iteration.
+
+At `-O2` and `-O3`, the `IA64LoopVersioningPass` IR pass makes two
+versions of such a loop. It runs before the loop vectorizer.
+
+- A run-time check compares the address ranges of the pointers before the
+  loop.
+- If the ranges do not overlap, the first version runs. Its loads and
+  stores have noalias metadata, so the pipeliner can overlap its
+  iterations.
+- If the ranges overlap, the second version runs. This is the original
+  loop.
+
+The pass selects a loop only when all these conditions are true:
+
+- The loop is an innermost loop with one exit and a known iteration
+  count.
+- The loop has 1 to 4 pointer checks
+  (`-mllvm -ia64-loop-versioning-max-checks=N`).
+- The loop has 64 or fewer IR instructions
+  (`-mllvm -ia64-loop-versioning-max-instrs=N`).
+- The function does not have `optsize` or `minsize` (`-Os`, `-Oz`).
+
+For three such loops of 1000 elements, Ski counts 33% fewer cycles. The
+pipeliner does not overlap all versioned loops. For example, the byte
+loop of `swab` gets a schedule with an initiation interval of 3 and one
+stage. Then the check only makes the code larger.
+
+`-mllvm -ia64-loop-versioning=false` disables the pass.
+`opt -passes=ia64-loop-versioning` runs the pass alone.
 
 ## Post-increment loads and stores
 
@@ -363,7 +399,10 @@ allocation and does this with the ALAT (advanced load address table):
   find an incorrect ALAT hit. The tied register and `IA64CheckLoadFixup`
   prevent it.
 
-Control speculation (`ld.s` and `chk.s`) is not done yet.
+This pass does not move loads in a loop to an earlier iteration. For
+loops, refer to
+[Loops with pointers that can overlap](#loops-with-pointers-that-can-overlap).
+For control speculation, refer to [Control speculation](#control-speculation).
 
 ## Multimedia vectors
 
