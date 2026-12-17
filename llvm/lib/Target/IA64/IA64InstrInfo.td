@@ -1109,22 +1109,25 @@ def RAWSLOT : PseudoInstIA64<(outs), (ins variable_ops), "">;
 //
 // Each instruction in the lists below gets a predicated form, NAME_P. It has
 // the operands of NAME and a qualifying predicate as its last operand. A form
-// that writes a register also reads the old value of that register ($old,
-// tied to the result): when the predicate is false, the register keeps that
-// value. If-conversion (IA64InstrInfo::PredicateInstruction) makes these
+// that writes a register also reads the old value of its first result ($old,
+// the first operand after the results, tied to the result): when the
+// predicate is false, the register keeps that value. A result that NAME
+// ties to an input already (the new address of a post-increment access)
+// keeps the input. If-conversion (IA64InstrInfo::PredicateInstruction) makes these
 // forms. The table IA64PredForms connects each form to its base instruction.
 // The code emitter encodes the base instruction and puts the predicate in
 // bits 0-5.
 
-class IA64PredForm<Instruction base, Instruction pred, bit hasOld> {
+class IA64PredForm<Instruction base, Instruction pred, int oldIdx> {
   Instruction Base = base;
   Instruction Pred = pred;
-  bit HasOld = hasOld;
+  // The operand index of $old, or 0 if the form has none.
+  bits<4> OldIdx = oldIdx;
 }
 
 def IA64PredForms : GenericTable {
   let FilterClass = "IA64PredForm";
-  let Fields = ["Base", "Pred", "HasOld"];
+  let Fields = ["Base", "Pred", "OldIdx"];
   let PrimaryKey = ["Base"];
   let PrimaryKeyName = "getPredFormByBase";
 }
@@ -1138,7 +1141,9 @@ def getPredFormByPred : SearchIndex {
 /// not access memory, 1 for a load and 2 for a store.
 multiclass PredForm<string Name, int Kind> {
   defvar B = !cast<Instruction>(Name);
-  defvar HasOld = !ne(!size(B.OutOperandList), 0);
+  defvar NumDefs = !size(B.OutOperandList);
+  defvar Dst = !if(NumDefs, "$" # !getdagname(B.OutOperandList, 0), "");
+  defvar HasOld = !and(!ne(NumDefs, 0), !eq(!find(B.Constraints, Dst), -1));
   def _P : InstIA64<0, B.OutOperandList,
       !con(!if(HasOld,
                !dag(ins, [!getdagarg<DAGOperand>(B.OutOperandList, 0)],
@@ -1147,7 +1152,9 @@ multiclass PredForm<string Name, int Kind> {
            B.InOperandList, (ins PR:$qp)),
       "($qp) " # B.AsmString> {
     let Constraints = !if(HasOld,
-        "$" # !getdagname(B.OutOperandList, 0) # " = $old", "");
+        !if(!empty(B.Constraints), "", B.Constraints # ", ") # Dst #
+            " = $old",
+        B.Constraints);
     let hasSideEffects = 0;
     let mayLoad = !eq(Kind, 1);
     let mayStore = !eq(Kind, 2);
@@ -1155,7 +1162,8 @@ multiclass PredForm<string Name, int Kind> {
     let Defs = B.Defs;
     let isCodeGenOnly = 1;
   }
-  def : IA64PredForm<B, !cast<Instruction>(NAME # "_P"), HasOld>;
+  def : IA64PredForm<B, !cast<Instruction>(NAME # "_P"),
+                     !if(HasOld, NumDefs, 0)>;
 }
 
 foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
@@ -1179,9 +1187,13 @@ foreach I = ["ADD", "ADD1", "ADDIMM14", "ADDIMM22", "ADDL", "ADDL_GA", "ADDS",
              "FCVTFXUTRUNC", "FCVTFXUTRUNCS1", "FCVTXF", "FCVTXUF",
              "FCVTXUFS1", "XMAHD", "XMAHUD", "XMAL", "XMALD"] in
   defm I : PredForm<I, 0>;
-foreach I = ["LD1", "LD2", "LD4", "LD8", "LDF4", "LDF8", "LDFE"] in
+foreach I = ["LD1", "LD2", "LD4", "LD8", "LDF4", "LDF8", "LDFE",
+             "LD1_POST", "LD2_POST", "LD4_POST", "LD8_POST", "LDF4_POST",
+             "LDF8_POST"] in
   defm I : PredForm<I, 1>;
-foreach I = ["ST1", "ST2", "ST4", "ST8", "STF4", "STF8", "STFE"] in
+foreach I = ["ST1", "ST2", "ST4", "ST8", "STF4", "STF8", "STFE",
+             "ST1_POST", "ST2_POST", "ST4_POST", "ST8_POST", "STF4_POST",
+             "STF8_POST"] in
   defm I : PredForm<I, 2>;
 
 // Compares with two targets: "cmp.lt p6, p7 = r8, r9" writes the relation

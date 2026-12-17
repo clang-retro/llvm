@@ -51,12 +51,13 @@ std::unique_ptr<MCObjectTargetWriter> createIA64ELFObjectWriter(uint8_t OSABI);
 
 namespace llvm {
 namespace IA64 {
-/// One predicated form (NAME_P) and its base instruction. HasOld is true if
-/// the form reads the old value of its result as operand 1.
+/// One predicated form (NAME_P) and its base instruction. OldIdx is the
+/// index of the operand that holds the old value of the first result, or 0
+/// if the form has none.
 struct IA64PredForm {
   unsigned Base;
   unsigned Pred;
-  bool HasOld;
+  uint8_t OldIdx;
 };
 
 /// One compare with two targets (NAME_PAIR) and its one-target compare.

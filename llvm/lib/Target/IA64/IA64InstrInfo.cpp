@@ -512,25 +512,26 @@ bool IA64InstrInfo::PredicateInstruction(MachineInstr &MI,
     return false;
 
   unsigned Opc = predicatedCopyOpcode(MI);
-  bool HasOld = true;
+  unsigned OldIdx = 1; // A copy becomes a mov: its old value is operand 1.
   if (!Opc) {
     const IA64::IA64PredForm *F = IA64::getPredFormByBase(MI.getOpcode());
     if (!F)
       return false;
     Opc = F->Pred;
-    HasOld = F->HasOld;
+    OldIdx = F->OldIdx;
   }
   // The predicate goes after the explicit operands, before any implicit
   // one. Count them with the description of the base instruction.
-  unsigned PredIdx = MI.getNumExplicitOperands() + HasOld;
+  unsigned PredIdx = MI.getNumExplicitOperands() + (OldIdx ? 1 : 0);
   MI.setDesc(get(Opc));
-  if (HasOld) {
+  if (OldIdx) {
     // The old value: a new undefined register. insertSelect can replace it
     // with the value of the other path.
     Register Dst = MI.getOperand(0).getReg();
     Register Old = MRI.createVirtualRegister(MRI.getRegClass(Dst));
     BuildMI(MBB, MI, MI.getDebugLoc(), get(TargetOpcode::IMPLICIT_DEF), Old);
-    MI.insert(MI.operands_begin() + 1, MachineOperand::CreateReg(Old, false));
+    MI.insert(MI.operands_begin() + OldIdx,
+              MachineOperand::CreateReg(Old, false));
   }
   MachineOperand PredMO = MachineOperand::CreateReg(P, false);
   if (PredIdx == MI.getNumOperands())
@@ -631,11 +632,11 @@ static bool foldSelect(MachineRegisterInfo &MRI, MachineBasicBlock &MBB,
   if (!P || !Def || Def->getParent() != &MBB)
     return false;
   const IA64::IA64PredForm *F = IA64::getPredFormByPred(Def->getOpcode());
-  if (!F || !F->HasOld ||
+  if (!F || !F->OldIdx || Def->getOperand(0).getReg() != Val ||
       Def->getOperand(Def->getNumExplicitOperands() - 1).getReg() != P ||
       !MRI.hasOneNonDBGUse(Val))
     return false;
-  MachineOperand &OldMO = Def->getOperand(1);
+  MachineOperand &OldMO = Def->getOperand(F->OldIdx);
   MachineInstr *OldDef = MRI.getVRegDef(OldMO.getReg());
   if (!OldDef || !OldDef->isImplicitDef() ||
       !MRI.hasOneNonDBGUse(OldMO.getReg()))

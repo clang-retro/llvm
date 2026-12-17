@@ -86,10 +86,11 @@ void IA64Subtarget::getSMSMutations(
 void IA64Subtarget::adjustSchedDependency(
     SUnit *Def, int DefOpIdx, SUnit *Use, int UseOpIdx, SDep &Dep,
     const TargetSchedModel *SchedModel) const {
-  if (Dep.getKind() != SDep::Data || UseOpIdx != 1 || !Use->isInstr())
+  if (Dep.getKind() != SDep::Data || UseOpIdx < 1 || !Use->isInstr())
     return;
   unsigned Opc = Use->getInstr()->getOpcode();
   const IA64::IA64PredForm *F = IA64::getPredFormByPred(Opc);
-  if ((F && F->HasOld) || Opc == IA64::CMOV || Opc == IA64::CFMOV)
+  if ((F && F->OldIdx && unsigned(UseOpIdx) == F->OldIdx) ||
+      ((Opc == IA64::CMOV || Opc == IA64::CFMOV) && UseOpIdx == 1))
     Dep.setLatency(0);
 }

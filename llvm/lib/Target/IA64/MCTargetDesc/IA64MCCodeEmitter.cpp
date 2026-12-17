@@ -430,7 +430,7 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
   }
 
   // A predicated form (IA64PredForms): encode its base instruction, without
-  // the old value of the result (operand 1) and the predicate (the last
+  // the old value of the result (operand OldIdx) and the predicate (the last
   // operand). Then put the predicate in the qualifying predicate field. An
   // L+X instruction has this field in the X slot, which is Out.Slot.
   if (const IA64::IA64PredForm *P = IA64::getPredFormByPred(Opc)) {
@@ -438,7 +438,7 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
     Base.setOpcode(P->Base);
     unsigned NumOps = MI.getNumOperands();
     for (unsigned I = 0; I + 1 < NumOps; ++I)
-      if (!P->HasOld || I != 1)
+      if (!P->OldIdx || I != P->OldIdx)
         Base.addOperand(MI.getOperand(I));
     IA64EncodedInst Enc = encodeSlot(Base);
     Enc.Slot |= field(regNum(MI.getOperand(NumOps - 1).getReg()), 0, 6);
