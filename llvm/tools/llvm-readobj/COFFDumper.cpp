@@ -1687,8 +1687,8 @@ void COFFDumper::printRelocation(const SectionRef &Section,
   std::optional<int16_t> Displacement;
   if (Obj->getMachine() == COFF::IMAGE_FILE_MACHINE_R4000 &&
       RelocType == COFF::IMAGE_REL_MIPS_PAIR)
-    Displacement = static_cast<int16_t>(
-        Obj->getCOFFRelocation(Reloc)->SymbolTableIndex);
+    Displacement =
+        static_cast<int16_t>(Obj->getCOFFRelocation(Reloc)->SymbolTableIndex);
 
   if (opts::ExpandRelocs) {
     DictScope Group(W, "Relocation");
@@ -1701,8 +1701,8 @@ void COFFDumper::printRelocation(const SectionRef &Section,
     W.printString("Symbol", SymbolName.empty() ? "-" : SymbolName);
     W.printNumber("SymbolIndex", SymbolIndex);
   } else if (Displacement) {
-    W.startLine() << W.hex(Offset) << " " << RelocName << " "
-                  << *Displacement << "\n";
+    W.startLine() << W.hex(Offset) << " " << RelocName << " " << *Displacement
+                  << "\n";
   } else {
     raw_ostream &OS = W.startLine();
     OS << W.hex(Offset) << " " << RelocName << " "

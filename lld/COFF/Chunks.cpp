@@ -577,8 +577,8 @@ SectionChunk::getMipsPairDisplacement(const coff_relocation &rel) const {
 uint32_t SectionChunk::getMipsRefHiValue(const coff_relocation &rel,
                                          const uint8_t *loc,
                                          uint64_t target) const {
-  uint32_t addend = (uint32_t(read16le(loc)) << 16) +
-                    int32_t(getMipsPairDisplacement(rel));
+  uint32_t addend =
+      (uint32_t(read16le(loc)) << 16) + int32_t(getMipsPairDisplacement(rel));
   return uint32_t(target) + addend + 0x8000;
 }
 

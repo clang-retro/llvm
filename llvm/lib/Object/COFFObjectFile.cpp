@@ -2026,8 +2026,8 @@ void BaseRelocRef::moveNext() {
       Entry[Index].getType() == COFF::IMAGE_REL_BASED_HIGHADJ ? 2 : 1;
   // Header->BlockSize is the size of the current block, including the
   // size of the header itself.
-  uint32_t Size = sizeof(*Header) +
-      sizeof(coff_base_reloc_block_entry) * (Index + Step);
+  uint32_t Size =
+      sizeof(*Header) + sizeof(coff_base_reloc_block_entry) * (Index + Step);
   if (Size >= Header->BlockSize) {
     // .reloc contains a list of base relocation blocks. Each block
     // consists of the header followed by entries. The header contains
