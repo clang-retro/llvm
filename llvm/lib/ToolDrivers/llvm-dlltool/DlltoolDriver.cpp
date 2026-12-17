@@ -16,6 +16,7 @@
 #include "llvm/Object/COFF.h"
 #include "llvm/Object/COFFImportFile.h"
 #include "llvm/Object/COFFModuleDefinition.h"
+#include "llvm/Object/WindowsMachineFlag.h"
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Option/OptTable.h"
@@ -73,6 +74,8 @@ MachineTypes getEmulation(StringRef S) {
       .Case("ppc", IMAGE_FILE_MACHINE_POWERPC)
       .Case("mips", IMAGE_FILE_MACHINE_R4000)
       .Case("alpha", IMAGE_FILE_MACHINE_ALPHA)
+      .Case("sh3", IMAGE_FILE_MACHINE_SH3)
+      .Case("sh4", IMAGE_FILE_MACHINE_SH4)
       .Default(IMAGE_FILE_MACHINE_UNKNOWN);
 }
 
@@ -92,6 +95,8 @@ MachineTypes getMachine(Triple T) {
     return COFF::IMAGE_FILE_MACHINE_R4000;
   case Triple::alpha:
     return COFF::IMAGE_FILE_MACHINE_ALPHA;
+  case Triple::shel:
+    return getSuperHMachineType(T);
   case Triple::ppcle:
     return COFF::IMAGE_FILE_MACHINE_POWERPC;
   default:

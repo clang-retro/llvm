@@ -17,6 +17,7 @@
 #include "SuperHMCAsmInfo.h"
 #include "TargetInfo/SuperHTargetInfo.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/BinaryFormat/COFF.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCELFObjectWriter.h"
@@ -85,6 +86,11 @@ StringRef SuperH_MC::selectCPU(const Triple &TT, StringRef CPU) {
   }
 }
 
+uint16_t SuperH_MC::getCOFFMachine(const MCSubtargetInfo &STI) {
+  return STI.hasFeature(SuperH::FeatureSH4) ? COFF::IMAGE_FILE_MACHINE_SH4
+                                            : COFF::IMAGE_FILE_MACHINE_SH3;
+}
+
 /// Make the subtarget information. An empty CPU name selects the CPU of
 /// the triple.
 static MCSubtargetInfo *
@@ -106,7 +112,11 @@ static MCInstPrinter *createSuperHMCInstPrinter(const Triple &T,
 static MCAsmInfo *createSuperHMCAsmInfo(const MCRegisterInfo &MRI,
                                         const Triple &TT,
                                         const MCTargetOptions &Options) {
-  MCAsmInfo *MAI = new SuperHMCAsmInfo(TT, Options);
+  MCAsmInfo *MAI;
+  if (TT.isOSBinFormatCOFF())
+    MAI = new SuperHCOFFMCAsmInfo(TT, Options);
+  else
+    MAI = new SuperHMCAsmInfo(TT, Options);
   // At function entry the CFA is the stack pointer.
   MAI->addInitialFrameState(MCCFIInstruction::cfiDefCfa(
       nullptr, MRI.getDwarfRegNum(SH::R15, true), 0));
@@ -171,9 +181,12 @@ public:
 };
 } // end anonymous namespace
 
-/// Make the target streamer of the object path.
+/// Make the target streamer of the object path. COFF objects need no
+/// target streamer: the object writer gets the machine type.
 static MCTargetStreamer *
 createSuperHObjectTargetStreamer(MCStreamer &S, const MCSubtargetInfo &STI) {
+  if (STI.getTargetTriple().isOSBinFormatCOFF())
+    return new MCTargetStreamer(S);
   return new SuperHTargetELFStreamer(S, STI);
 }
 
@@ -195,5 +208,6 @@ LLVMInitializeSuperHTargetMC() {
     TargetRegistry::RegisterMCAsmBackend(*T, createSuperHAsmBackend);
     TargetRegistry::RegisterObjectTargetStreamer(
         *T, createSuperHObjectTargetStreamer);
+    TargetRegistry::RegisterCOFFStreamer(*T, createSuperHWinCOFFStreamer);
   }
 }

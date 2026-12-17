@@ -1148,6 +1148,14 @@ set(m68k_SOURCES
   ${GENERIC_SOURCES}
 )
 
+# SuperH: the generic C routines, and __sdivsi3, the name of the signed
+# 32-bit division that the SuperH back end calls.
+set(sh3_SOURCES
+  superh/sdivsi3.c
+  ${GENERIC_SOURCES}
+)
+set(sh4_SOURCES ${sh3_SOURCES})
+
 add_custom_target(builtins)
 set_target_properties(builtins PROPERTIES FOLDER "compiler-rt/Metatargets")
 

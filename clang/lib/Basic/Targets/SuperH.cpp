@@ -237,3 +237,48 @@ void SuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("__SH_FPU_DOUBLE__");
   Builder.defineMacro("__SH_ATOMIC_MODEL_NONE__");
 }
+
+/// Makes the target. The Microsoft compilers align 64-bit integers and
+/// double to 8 bytes.
+WinCESuperHTargetInfo::WinCESuperHTargetInfo(const llvm::Triple &Triple,
+                                             const TargetOptions &Opts)
+    : WindowsTargetInfo<SuperHTargetInfo>(Triple, Opts) {
+  LongLongAlign = 64;
+  DoubleAlign = 64;
+  LongDoubleAlign = 64;
+  SuitableAlign = 64;
+  TheCXXABI.set(TargetCXXABI::GenericItanium);
+}
+
+/// Defines the macros. The Windows CE build files of SuperH define SHx,
+/// SH3 or SH4, and _SH3_ or _SH4_. _M_SH is the macro of the compiler.
+void WinCESuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
+                                             MacroBuilder &Builder) const {
+  WindowsTargetInfo<SuperHTargetInfo>::getTargetDefines(Opts, Builder);
+  Builder.defineMacro("SHx");
+  Builder.defineMacro("_SHX_");
+  Builder.defineMacro("_M_SH");
+  if (getISA() >= 4) {
+    Builder.defineMacro("SH4");
+    Builder.defineMacro("_SH4_");
+  } else {
+    Builder.defineMacro("SH3");
+    Builder.defineMacro("_SH3_");
+  }
+}
+
+/// Ignores __stdcall, __thiscall, __fastcall and __vectorcall.
+TargetInfo::CallingConvCheckResult
+WinCESuperHTargetInfo::checkCallingConvention(CallingConv CC) const {
+  switch (CC) {
+  case CC_X86StdCall:
+  case CC_X86ThisCall:
+  case CC_X86FastCall:
+  case CC_X86VectorCall:
+    return CCCR_Ignore;
+  case CC_C:
+    return CCCR_OK;
+  default:
+    return CCCR_Warning;
+  }
+}

@@ -195,6 +195,10 @@ template <> struct ScalarEnumerationTraits<COFF::RelocationTypesMips> {
   LLVM_ABI static void enumeration(IO &IO, COFF::RelocationTypesMips &Value);
 };
 
+template <> struct ScalarEnumerationTraits<COFF::RelocationTypesSH> {
+  LLVM_ABI static void enumeration(IO &IO, COFF::RelocationTypesSH &Value);
+};
+
 template <>
 struct ScalarEnumerationTraits<COFF::RelocationTypesARM> {
   LLVM_ABI static void enumeration(IO &IO, COFF::RelocationTypesARM &Value);

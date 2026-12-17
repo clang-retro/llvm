@@ -525,6 +525,35 @@ static constexpr uint32_t ppcRestoreTOC = 0x80410004;
 
 /// Apply a Windows NT PowerPC relocation. The high byte of the type holds
 /// flags (TOCDEFN, for example); the low byte is the relocation type.
+// Windows CE on SuperH. The addend is in the relocated field. The compiler
+// loads addresses from literal words, so only the data relocations occur.
+void SectionChunk::applyRelSH(uint8_t *off, uint16_t type, OutputSection *os,
+                              uint64_t s, uint64_t p,
+                              uint64_t imageBase) const {
+  switch (type) {
+  case IMAGE_REL_SH3_ABSOLUTE:
+    break;
+  case IMAGE_REL_SH3_DIRECT16:
+    add16(off, s + imageBase);
+    break;
+  case IMAGE_REL_SH3_DIRECT32:
+    add32(off, s + imageBase);
+    break;
+  case IMAGE_REL_SH3_DIRECT32_NB:
+    add32(off, s);
+    break;
+  case IMAGE_REL_SH3_SECTION:
+    applySecIdx(off, os, file->symtab.ctx.outputSections.size());
+    break;
+  case IMAGE_REL_SH3_SECREL:
+    applySecRel(this, off, os, s);
+    break;
+  default:
+    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
+          toString(file));
+  }
+}
+
 void SectionChunk::applyRelPPC(uint8_t *off, uint16_t type, OutputSection *os,
                                uint64_t s, uint64_t p,
                                uint64_t imageBase) const {
@@ -704,6 +733,9 @@ void SectionChunk::applyRelocation(uint8_t *off,
     }
     applyRelMIPS(off, rel.Type, os, s, p, imageBase);
     break;
+  case Triple::shel:
+    applyRelSH(off, rel.Type, os, s, p, imageBase);
+    break;
   case Triple::ppcle:
     applyRelPPC(off, rel.Type, os, s, p, imageBase);
     // A call to import glue changes r2. If the instruction after the call is
@@ -846,6 +878,10 @@ static uint8_t getBaserelType(const coff_relocation &rel,
     if ((rel.Type & IMAGE_REL_PPC_TYPEMASK) == IMAGE_REL_PPC_ADDR32)
       return IMAGE_REL_BASED_HIGHLOW;
     return IMAGE_REL_BASED_ABSOLUTE;
+  case Triple::shel:
+    if (rel.Type == IMAGE_REL_SH3_DIRECT32)
+      return IMAGE_REL_BASED_HIGHLOW;
+    return IMAGE_REL_BASED_ABSOLUTE;
   default:
     llvm_unreachable("unknown machine type");
   }
@@ -970,6 +1006,13 @@ static int getRuntimePseudoRelocSize(uint16_t type, Triple::ArchType arch) {
   case Triple::mipsel:
     switch (type) {
     case IMAGE_REL_MIPS_REFWORD:
+      return 32;
+    default:
+      return 0;
+    }
+  case Triple::shel:
+    switch (type) {
+    case IMAGE_REL_SH3_DIRECT32:
       return 32;
     default:
       return 0;
@@ -1156,13 +1199,15 @@ void ImportThunkChunkX86::getFixups(const COFFLinkerContext &,
                    static_cast<uint32_t>(impSymbol->getRVA()));
 }
 
-void ImportThunkChunkARMCE::getBaserels(std::vector<Baserel> *res) {
-  res->emplace_back(getRVA() + 8, IMAGE_REL_BASED_HIGHLOW);
+// Adds the base relocation for the literal word at the end of the thunk.
+void ImportThunkChunkLiteral::getBaserels(std::vector<Baserel> *res) {
+  res->emplace_back(getRVA() + code.size() - 4, IMAGE_REL_BASED_HIGHLOW);
 }
 
-void ImportThunkChunkARMCE::writeTo(uint8_t *buf) const {
-  memcpy(buf, importThunkARMCE, sizeof(importThunkARMCE));
-  write32le(buf + 8, impSymbol->getRVA() + ctx.config.imageBase);
+// Writes the thunk with the address of the IAT entry in the literal word.
+void ImportThunkChunkLiteral::writeTo(uint8_t *buf) const {
+  memcpy(buf, code.data(), code.size());
+  write32le(buf + code.size() - 4, impSymbol->getRVA() + ctx.config.imageBase);
 }
 
 void ImportThunkChunkARM::getBaserels(std::vector<Baserel> *res) {
@@ -1354,6 +1399,10 @@ uint16_t getAddr32NBRelocType(MachineTypes machine) {
     return IMAGE_REL_PPC_ADDR32NB;
   case R4000:
     return IMAGE_REL_MIPS_REFWORDNB;
+  case SH3:
+  case SH3DSP:
+  case SH4:
+    return IMAGE_REL_SH3_DIRECT32_NB;
   default:
     llvm_unreachable("unsupported image machine");
   }
