@@ -1051,6 +1051,9 @@ set(powerpc_SOURCES ${GENERIC_SOURCES})
 
 set(powerpcspe_SOURCES ${GENERIC_SOURCES})
 
+# Little-endian 32-bit PowerPC (Windows NT on PowerPC).
+set(powerpcle_SOURCES ${GENERIC_SOURCES})
+
 set(powerpc64_SOURCES
   ppc/divtc3.c
   ppc/fixtfdi.c
