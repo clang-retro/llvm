@@ -27,6 +27,7 @@ FunctionPass *createIA64SaveLoopCountPass();
 FunctionPass *createIA64DataSpeculationPass();
 FunctionPass *createIA64CheckLoadFixupPass();
 FunctionPass *createIA64BranchHintsPass();
+FunctionPass *createIA64SplitStoreAddressPass();
 void initializeIA64DAGToDAGISelLegacyPass(PassRegistry &);
 void initializeIA64DataSpeculationPass(PassRegistry &);
 void initializeIA64CheckLoadFixupPass(PassRegistry &);

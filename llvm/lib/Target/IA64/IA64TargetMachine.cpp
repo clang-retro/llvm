@@ -235,9 +235,13 @@ static cl::opt<bool>
 void IA64PassConfig::addPreRegAlloc() {
   if (getOptLevel() == CodeGenOptLevel::None)
     return;
-  // Software pipelining of the counted loops (br.cloop).
-  if (EnableIA64Pipeliner)
+  // Software pipelining of the counted loops (br.cloop). A post-increment
+  // store first gets its own address, so that the loads of the next
+  // iteration do not wait for it.
+  if (EnableIA64Pipeliner) {
+    addPass(createIA64SplitStoreAddressPass());
     addPass(&MachinePipelinerID);
+  }
   // Move loads above the stores that can alias them (ld.a and ld.c).
   addPass(createIA64DataSpeculationPass());
   // Give the caller its ar.lc back in a function with counted loops.

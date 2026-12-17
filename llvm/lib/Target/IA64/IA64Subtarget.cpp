@@ -56,15 +56,20 @@ public:
       MachineInstr *MI = SU.getInstr();
       if (!MI || MI->isPHI())
         continue;
-      unsigned Latency = SM->computeInstrLatency(MI);
-      if (Latency <= 1)
-        continue;
       // updatePhiDependences adds the edge as an anti dependence from the
       // PHI to the instruction that writes the value of the next iteration.
       for (SDep &Pred : SU.Preds) {
         SUnit *PhiSU = Pred.getSUnit();
         MachineInstr *PhiMI = PhiSU->getInstr();
         if (Pred.getKind() != SDep::Anti || !PhiMI || !PhiMI->isPHI())
+          continue;
+        // The latency of the result that the PHI gets: the new address of
+        // a post-increment load is ready long before the loaded value.
+        int DefIdx = MI->findRegisterDefOperandIdx(Pred.getReg(), nullptr);
+        if (DefIdx < 0)
+          continue;
+        unsigned Latency = SM->computeOperandLatency(MI, DefIdx, nullptr, 0);
+        if (Latency <= 1)
           continue;
         // Change the edge on both of its ends.
         for (SDep &Succ : PhiSU->Succs)

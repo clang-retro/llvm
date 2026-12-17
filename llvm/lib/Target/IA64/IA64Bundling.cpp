@@ -234,6 +234,10 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
       // The old value of a predicated form is not read.
       if (QP && MO.isUse() && MO.isTied())
         continue;
+      // br.ctop renames the rotating registers after its group: a write of a
+      // rotating register in the same group goes to the old name.
+      if (MO.isDef() && MO.isImplicit() && MI.getOpcode() == IA64::BR_CTOP)
+        continue;
       auto It = Writes.find(MO.getReg());
       if (It == Writes.end())
         continue;
@@ -258,8 +262,10 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
 
     // Inline assembly can hold more than one instruction, and its operands
     // do not show all the registers that it reads and writes. Put a stop
-    // before and after it, so that it is a group of its own.
-    if (MI.isInlineAsm()) {
+    // before and after it, so that it is a group of its own. clrrrb must be
+    // the last instruction of its group, and it changes the names of the
+    // rotating registers for the next group: it also gets a group of its own.
+    if (MI.isInlineAsm() || MI.getOpcode() == IA64::CLRRRB) {
       if (!PendingRegWrites.empty() || RSEWrite)
         BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(IA64::STOP));
       BuildMI(MBB, I, MI.getDebugLoc(), TII->get(IA64::STOP));

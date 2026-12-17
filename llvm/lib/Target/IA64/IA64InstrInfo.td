@@ -774,6 +774,33 @@ let Uses = [AR_LC], hasSideEffects = 1 in
 def MOV_FROM_AR_LC : AForm<0x03, 0x0b, (outs GR:$dst), (ins),
   "mov $dst = ar.lc">, isI;
 
+// Software-pipelined loops with rotating registers (IA64RotatingExpander).
+// br.ctop renames the rotating registers: the value in f(N) moves to f(N+1),
+// and the value in p(N) moves to p(N+1). p16 then gets 1 while ar.lc is not
+// zero, else 0. So stage S of the loop body runs under p(16+S).
+defvar RotatingPRs = !foreach(I, !range(16, 64), !cast<Register>("p"#I));
+defvar RotatingFRs = !foreach(I, !range(32, 128), !cast<Register>("F"#I));
+let hasSideEffects = 1 in {
+// 'mov ar.ec = rN': the number of stages of the loop.
+let Defs = [AR_EC] in
+def MOV_TO_AR_EC : AForm<0x03, 0x0b, (outs), (ins GR:$src),
+  "mov ar.ec = $src">, isI;
+// 'mov pr.rot = 0x10000': p16 = 1, p17-p63 = 0. Only stage 0 runs in the
+// first iteration.
+let Defs = RotatingPRs in
+def MOV_TO_PR_ROT_P16 : AForm<0x03, 0x0b, (outs), (ins),
+  "mov pr.rot = 0x10000">, isI;
+// 'mov pr = rN, 0x10000': write p16-p63 from bits 16-63 of rN. The software
+// conventions make p16-p63 preserved: the loop gives them back with this.
+let Defs = RotatingPRs in
+def FILL_ROTATING_PREDICATES_FROM_GR : AForm<0x03, 0x0b, (outs),
+  (ins GR:$src), "mov pr = $src, 0x10000">, isI;
+// 'clrrrb': set the rotating register bases to zero. It must be the last
+// instruction of its instruction group.
+let Defs = !listconcat(RotatingPRs, RotatingFRs) in
+def CLRRRB : AForm<0x03, 0x0b, (outs), (ins), "clrrrb">, isB;
+}
+
 let mayLoad = 1, mayStore = 1, hasSideEffects = 1, Uses = [AR_CCV] in {
   def CMPXCHG1 : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$ptr, GR:$new),
     "cmpxchg1.acq $dst = [$ptr], $new, ar.ccv">, isM;
@@ -1012,16 +1039,25 @@ let isTerminator = 1, isBranch = 1 in {
   def BRCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, i64imm:$dst),
     "($qp) br.cond.sptk $dst">, isB;
   // 'br.cloop TBB': branch while ar.lc is not zero, and decrement ar.lc.
-  // 'br.cexit TBB': branch if ar.lc is zero; else decrement ar.lc and fall
-  // through. The software pipeliner uses it in the prologues.
+  // 'br.cexit TBB': the exit branch of a loop with rotating registers. Like
+  // br.ctop, it rotates the registers and uses ar.ec, but it branches when
+  // the loop ends. The code generator does not use it.
   let Uses = [AR_LC], Defs = [AR_LC] in {
   def BR_CLOOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.cloop.sptk $dst">, isB;
-  // br.cexit is taken only when the count is zero, so it has the hint
+  // br.cexit is taken only at the end of the loop, so it has the hint
   // "predicted not taken".
   def BR_CEXIT : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "br.cexit.spnt $dst">, isB;
   }
+  // 'br.ctop TBB': the branch of a loop with rotating registers. While
+  // ar.lc is not zero, decrement it and set p63; else while ar.ec is more
+  // than one, decrement it and clear p63. Then rotate the registers, and
+  // branch if one of the counts was decremented in the first two cases.
+  let Uses = [AR_LC, AR_EC],
+      Defs = !listconcat([AR_LC, AR_EC], RotatingPRs, RotatingFRs) in
+  def BR_CTOP : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
+    "br.ctop.sptk $dst">, isB;
   // BRCOND_NOTCALL with the other branch hints: static not taken, dynamic
   // taken, dynamic not taken. IA64BranchHints puts them in place of
   // BRCOND_NOTCALL (static taken) from the branch probabilities, after all
@@ -1149,7 +1185,7 @@ multiclass PredForm<string Name, int Kind> {
                !dag(ins, [!getdagarg<DAGOperand>(B.OutOperandList, 0)],
                     ["old"]),
                (ins)),
-           B.InOperandList, (ins PR:$qp)),
+           B.InOperandList, (ins QPR:$qp)),
       "($qp) " # B.AsmString> {
     let Constraints = !if(HasOld,
         !if(!empty(B.Constraints), "", B.Constraints # ", ") # Dst #

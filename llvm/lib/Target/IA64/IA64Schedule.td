@@ -137,7 +137,8 @@ def : InstRW<[WriteIA64FMisc], (instregex
 def : InstRW<[WriteIA64AR], (instregex
   "^MOV_TO_(AR|BR)", "^MOV_FROM_AR", "^ALLOC$", "^MF$")>;
 def : InstRW<[WriteIA64PR], (instregex
-  "^(SPILL_ALL_PREDICATES_TO_GR|FILL_ALL_PREDICATES_FROM_GR)$")>;
-def : InstRW<[WriteIA64Branch], (instregex "^BR", "^RET$")>;
+  "^(SPILL_ALL_PREDICATES_TO_GR|FILL_(ALL|ROTATING)_PREDICATES_FROM_GR)$",
+  "^MOV_TO_PR_ROT_P16$")>;
+def : InstRW<[WriteIA64Branch], (instregex "^BR", "^RET$", "^CLRRRB$")>;
 
 } // SchedModel = Itanium2Model

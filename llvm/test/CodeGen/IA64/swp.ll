@@ -1,40 +1,63 @@
 ; The software pipeliner (MachinePipeliner) runs on counted loops (ar.lc and
-; br.cloop). The prologue tests the count with br.cexit: it goes to the
-; epilogue if ar.lc is zero, else it takes one iteration from ar.lc.
+; br.cloop). IA64RotatingExpander makes a kernel-only loop: each instruction
+; is predicated by the predicate of its stage (p16 + stage), and br.ctop
+; rotates the registers. Before the loop: ar.ec = number of stages, save pr,
+; pr.rot = 0x10000. After the loop: clrrrb, then restore p16-p63.
 ; RUN: llc -mtriple=ia64 -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=ia64 -O2 -verify-machineinstrs < %s > /dev/null
+; RUN: llc -mtriple=ia64 -O2 -ia64-rotating-regs=false < %s \
+; RUN:   | FileCheck %s --check-prefix=GEN
 ; RUN: llc -mtriple=ia64 -O2 -ia64-pipeliner=false < %s \
 ; RUN:   | FileCheck %s --check-prefix=OFF
 ; RUN: llc -mtriple=ia64 -O2 -filetype=obj < %s | llvm-objcopy -O binary \
 ; RUN:   --only-section=.text - %t.bin
 ; RUN: od -A x -t x1 -v %t.bin | FileCheck %s --check-prefix=OBJ
 
-; The load of the next iteration and the add of this one are in one group.
-; The kernel is one group (one cycle) for each iteration.
+; The kernel is one group: the add of an iteration and the load of the next
+; iteration. The add reads the load result of the last iteration: a general
+; register value stays in a virtual register, and the add reads its PHI.
 ; CHECK-LABEL: sum#:
 ; CHECK:       mov ar.lc = [[N:r[0-9]+]]
-; CHECK:       ld8 [[V:r[0-9]+]] = [r32], 8
-; CHECK-NEXT:  ;;
-; CHECK-NEXT:  br.cexit.spnt [[EPI:.LBB0_[0-9]+]]
+; CHECK-NEXT:  mov ar.ec = [[EC:r[0-9]+]]
+; CHECK-NEXT:  mov [[PR:r[0-9]+]] = pr
+; CHECK:       mov pr.rot = 0x10000
 ; CHECK-NEXT:  [[KERNEL:.LBB0_[0-9]+]]:
 ; CHECK-NEXT:  // =>This Inner Loop Header
 ; CHECK-NEXT:  ;;
-; CHECK-NEXT:  add [[S:r[0-9]+]] = [[S]], [[V]]
-; CHECK-NEXT:  ld8 [[V]] = [r32], 8
-; CHECK-NEXT:  br.cloop.sptk [[KERNEL]]
-; CHECK-NEXT:  [[EPI]]:
+; CHECK-NEXT:  (p17) add [[S:r[0-9]+]] = [[S]], [[V:r[0-9]+]]
+; CHECK-NEXT:  (p16) ld8 [[V]] = [r32], 8
+; CHECK-NEXT:  br.ctop.sptk [[KERNEL]]
+; CHECK:       ;;
+; CHECK-NEXT:  clrrrb
 ; CHECK-NEXT:  ;;
-; CHECK-NEXT:  add [[S]] = [[S]], [[V]]
+; CHECK-NEXT:  mov pr = [[PR]], 0x10000
+
+; The generic expander makes a prologue. The prologue takes an iteration from
+; ar.lc with br.cloop, and goes to the epilogue if none is left. It does not
+; use br.cexit: br.cexit also rotates the registers.
+; GEN-LABEL:   sum#:
+; GEN-NOT:     br.cexit
+; GEN:         ld8 [[V:r[0-9]+]] = [r32], 8
+; GEN-NEXT:    ;;
+; GEN-NEXT:    br.cloop.sptk [[KERNEL:.LBB0_[0-9]+]]
+; GEN-NEXT:    (p0) br.cond.sptk [[EPI:.LBB0_[0-9]+]]
+; GEN-NEXT:    [[KERNEL]]:
+; GEN:         add [[S:r[0-9]+]] = [[S]], [[V]]
+; GEN-NEXT:    ld8 [[V]] = [r32], 8
+; GEN-NEXT:    br.cloop.sptk [[KERNEL]]
+; GEN-NEXT:    [[EPI]]:
 
 ; OFF-LABEL:   sum#:
-; OFF-NOT:     br.cexit
+; OFF-NOT:     br.ctop
 ; OFF:         ld8 {{r[0-9]+}} = [r32], 8
 ; OFF-NEXT:    ;;
 ; OFF-NEXT:    add
 ; OFF-NEXT:    br.cloop.sptk
 
-; br.cexit (B2, btype 6) is a loop branch: it goes only in slot 2. The bundle
-; at 0x40 is MIB with a stop (0x11), and slot 2 has br.cexit.spnt (wh = 1).
-; OBJ: 000040 11 00 00 00 01 00 00 00 00 02 00 c0 20 00 00 41
+; The kernel bundle at 0x50 is MMB with a stop (0x19). Slot 2 has br.ctop
+; (B2, btype 7) to the same bundle.
+; OBJ: 000050 39 42 20 14 00 20 a4 40 80 30 28 e0 00 00 00 40
+; OBJ: 000060 11 00 00 00 01 00 00 00 00 02 00 00 00 00 10 00
 define i64 @sum(ptr %a, i64 %n) {
 entry:
   %c = icmp sgt i64 %n, 0
@@ -53,19 +76,23 @@ exit:
   ret i64 %r
 }
 
-; The FP loads use post-increment addresses, so the loaded values are the
-; only values that go from one iteration to the next. The kernel is one group
-; with the fma and the loads of the next iteration. The fma still waits for
-; the loads (6 cycles); rotating registers (Step 5b) let more loads be in
-; flight.
+; The FP values are in rotating registers. A load writes f(R) at stage 0,
+; and the fma reads it one iteration later as f(R+1). The sum goes into
+; its first register before the loop (setf.d), and the result is in the
+; register after its last one after the loop.
 ; CHECK-LABEL: dot#:
-; CHECK:       br.cexit.spnt
+; CHECK:       setf.d [[S0:f[0-9]+]] = r9
+; CHECK:       mov pr.rot = 0x10000
 ; CHECK:       // =>This Inner Loop Header
 ; CHECK-NEXT:  ;;
-; CHECK-NEXT:  fma.d [[ACC:f[0-9]+]] = [[A:f[0-9]+]], [[B:f[0-9]+]], [[ACC]]
-; CHECK-NEXT:  ldfd [[A]] = [r32], 8
-; CHECK-NEXT:  ldfd [[B]] = [r33], 8
-; CHECK-NEXT:  br.cloop.sptk
+; CHECK-NEXT:  (p16) ldfd f32 = [r32], 8
+; CHECK-NEXT:  (p16) ldfd f34 = [r33], 8
+; CHECK-NEXT:  (p17) fma.d f36 = f33, f35, f37
+; CHECK-NEXT:  br.ctop.sptk
+; CHECK:       ;;
+; CHECK-NEXT:  mov f8 = f37
+; CHECK-NEXT:  ;;
+; CHECK-NEXT:  clrrrb
 define double @dot(ptr %a, ptr %b, i64 %n) {
 entry:
   %c = icmp sgt i64 %n, 0
@@ -85,4 +112,38 @@ loop:
 exit:
   %r = phi double [0.0, %entry], [%s1, %loop]
   ret double %r
+}
+
+; y[i] += a * x[i]: the store gets its own address (IA64SplitStoreAddress),
+; so the loads of the next iteration do not wait for it. The kernel is one
+; group (one cycle for each element) with 11 stages: the fma is 6 stages
+; after the loads (the FP load latency), and the store 4 stages after the
+; fma (the fma latency).
+; CHECK-LABEL: daxpy#:
+; CHECK:       mov [[Q:r[0-9]+]] = r32
+; CHECK:       // =>This Inner Loop Header
+; CHECK-NEXT:  ;;
+; CHECK-NEXT:  (p26) stfd [[[Q]]] = f36, 8
+; CHECK-NEXT:  (p16) ldfd f37 = [r33], 8
+; CHECK-NEXT:  (p22) fma.d f32 = f8, f43, f50
+; CHECK-NEXT:  (p16) ldfd f44 = [r32], 8
+; CHECK-NEXT:  br.ctop.sptk
+define void @daxpy(ptr noalias %y, ptr noalias %x, double %a, i64 %n) {
+entry:
+  %c = icmp sgt i64 %n, 0
+  br i1 %c, label %loop, label %exit
+loop:
+  %i = phi i64 [0, %entry], [%i1, %loop]
+  %px = getelementptr double, ptr %x, i64 %i
+  %py = getelementptr double, ptr %y, i64 %i
+  %vx = load double, ptr %px
+  %vy = load double, ptr %py
+  %m = fmul contract double %a, %vx
+  %s = fadd contract double %vy, %m
+  store double %s, ptr %py
+  %i1 = add i64 %i, 1
+  %d = icmp eq i64 %i1, %n
+  br i1 %d, label %exit, label %loop
+exit:
+  ret void
 }

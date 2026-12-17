@@ -201,6 +201,11 @@ const EncInfo EncTable[] = {
     E(MOV_TO_AR_CCV, 0x02150000000 | (uint64_t(32) << 20), M, R2),
     E(MOV_TO_AR_LC, 0x00150000000 | (uint64_t(65) << 20), I, R2),
     E(MOV_FROM_AR_LC, 0x00190000000 | (uint64_t(65) << 20), I, R1),
+    E(MOV_TO_AR_EC, 0x00150000000 | (uint64_t(66) << 20), I, R2),
+    // I24 with imm44 = 0x10000: the imm27a field (bits 6-32) holds bit 16.
+    E(MOV_TO_PR_ROT_P16, 0x00400000040, I, End),
+    // I23 with mask17 = 0x10000: the mask bit 16 is the s field (bit 36).
+    E(FILL_ROTATING_PREDICATES_FROM_GR, 0x01600000000, I, R2),
 
     // Memory (M-unit).
     E(LD1, 0x08000000000, M, R1, R3),
@@ -344,6 +349,8 @@ const EncInfo EncTable[] = {
     // The branch hint is the wh field, bits 33-34: 0 .sptk, 1 .spnt,
     // 2 .dptk, 3 .dpnt.
     E(BR_CEXIT, B1Cond | (6 << 6) | WhSpnt, B, Tgt21), // B2, btype 6.
+    E(BR_CTOP, B1Cond | (7 << 6), B, Tgt21),           // B2, btype 7.
+    E(CLRRRB, 0x00020000000, B, End),                  // B8.
     E(BRCOND_NOTCALL_SPNT, B1Cond | WhSpnt, B, QP, Tgt21),
     E(BRCOND_NOTCALL_DPTK, B1Cond | WhDptk, B, QP, Tgt21),
     E(BRCOND_NOTCALL_DPNT, B1Cond | WhDpnt, B, QP, Tgt21),
@@ -401,7 +408,8 @@ bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
     return false;
   Out.Unit = Info->Unit;
   Out.IsBranch = Info->IsBranch;
-  Out.LastSlot = Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT;
+  Out.LastSlot =
+      Opc == IA64::BR_CLOOP || Opc == IA64::BR_CEXIT || Opc == IA64::BR_CTOP;
   return true;
 }
 

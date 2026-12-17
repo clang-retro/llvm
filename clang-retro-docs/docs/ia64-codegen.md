@@ -102,21 +102,62 @@ needs no compare and no add for its exit test.
 
 At `-O1` and higher, the MachinePipeliner pass runs on the counted loops.
 It puts the work of more than one iteration in the loop body (the
-kernel), and adds a prologue and an epilogue.
+kernel).
 
-- Each prologue tests the count with `br.cexit`. `br.cexit` goes to the
-  epilogue if `ar.lc` is zero. Else it decrements `ar.lc` and falls
-  through. Thus the kernel runs once less for each prologue.
-- `br.cexit` is a loop branch, so it is only allowed in slot 2.
+### Kernel-only loops with rotating registers
+
+The target first tries a kernel-only loop. This loop has no prologue and
+no epilogue. The rotating registers do the work of the prologue and the
+epilogue (`IA64RotatingExpander`).
+
+- Each instruction gets a qualifying predicate from `p16` to `p63`. Stage
+  `s` uses `p(16+s)`.
+- Before the loop, the code sets `ar.lc` to the count minus one, and
+  `ar.ec` to the number of stages. `mov pr.rot = 0x10000` sets `p16` and
+  clears `p17` to `p63`.
+- `br.ctop` closes the loop. Each time, it rotates `f32` to `f127` and
+  `p16` to `p63` by one register. While `ar.lc` is not zero, it sets `p63`
+  (the new `p16`). Then it clears `p63` until `ar.ec` is one. Thus the
+  loop runs for the count plus the number of stages minus one.
+- An FP value gets a rotating register. A use that is `d` iterations
+  later reads the register `d` above it. The FP registers must not be
+  more than 96.
+- A general register value stays in a virtual register. Its life must be
+  not longer than the initiation interval.
+- After the loop, `clrrrb` sets the rotation base to zero.
+- `p16` to `p63` are preserved across calls. The code copies `pr` before
+  the loop and restores these predicates after the loop with
+  `mov pr = r, 0x10000`. `ar.ec` needs no copy, because `br.call` and
+  `br.ret` keep it in `ar.pfs`.
+- `p16` to `p63` are always reserved. `f32` to `f127` are reserved only
+  in a function that has a loop with rotating registers.
+- A kernel-only loop can have up to 24 stages. Other loops can have only
+  3 stages.
+- `-mllvm -ia64-rotating-regs=false` disables kernel-only loops.
+
+### Loops with a prologue and an epilogue
+
+If the target cannot make a kernel-only loop, the pipeliner adds a
+prologue and an epilogue.
+
+- Each prologue tests the count with `br.cloop` to the next block, and
+  then goes to the epilogue with a plain branch. `br.cexit` is not used,
+  because it also rotates the registers and changes `ar.ec`.
+- The target uses the schedule only if no value lives longer than the
+  initiation interval.
+
+### Latency and memory order
+
 - The pipeliner uses the scheduling model. A DAG mutation
   (`IA64LoopCarriedLatency`) gives a value that goes to the next
-  iteration the latency of its writer. Thus the recurrence of an `fma`
-  accumulator is 4 cycles, not 1.
-- The target uses a schedule only if no value lives longer than the
-  initiation interval. Without rotating registers, such a value needs a
-  copy at the end of the kernel, and the copy waits for the latency of
-  its writer. Thus loops with FP loads (latency 6) do not change yet.
-  Step 5b of the plan (rotating registers) removes this limit.
+  iteration the latency of the operand that writes it. Thus the
+  recurrence of an `fma` accumulator is 4 cycles, and the recurrence of a
+  post-increment address is 1 cycle.
+- A post-increment store can share its address register with a load.
+  Then the store must wait for the load. The `IA64SplitStoreAddress` pass
+  gives the store its own address register. Thus `y[i] = a*x[i] + y[i]`
+  with `restrict` pointers runs at one element each cycle.
+- Loops with pointers that can alias still have a memory recurrence.
 - `-mllvm -ia64-pipeliner=false` disables the pass.
 
 ## Post-increment loads and stores

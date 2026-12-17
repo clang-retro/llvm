@@ -75,6 +75,17 @@ public:
   /// instruction that writes a physical register is not predicable.
   bool isPredicable(const MachineInstr &MI) const override;
 
+  /// Get the opcode of the predicated form of \p MI, or 0 if it has none.
+  /// Set \p OldIdx to the operand index of the old value in that form, or 0
+  /// if the form has no old value.
+  unsigned getPredicatedOpcode(const MachineInstr &MI, unsigned &OldIdx) const;
+
+  /// Change \p MI into the predicated form \p Opc with the qualifying
+  /// predicate \p P. If \p OldIdx is not 0, put the old value \p Old at that
+  /// operand index.
+  void setPredicatedForm(MachineInstr &MI, unsigned Opc, unsigned OldIdx,
+                         Register Old, Register P) const;
+
   /// Change \p MI into its predicated form with the predicate of the branch
   /// condition \p Pred. A reversed condition uses the complement: the
   /// second target of the compare (getComplementPred). The old value of the result is a new
@@ -123,6 +134,19 @@ public:
   /// br.cloop), or null for any other loop.
   std::unique_ptr<PipelinerLoopInfo>
   analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const override;
+
+  /// Get the address operand of the load or store \p MI. The offset is
+  /// always 0: IA-64 has no address offset. \p Width is the access size.
+  bool getMemOperandsWithOffsetWidth(
+      const MachineInstr &MI, SmallVectorImpl<const MachineOperand *> &BaseOps,
+      int64_t &Offset, bool &OffsetIsScalable,
+      LocationSize &Width) const override;
+
+  /// Get the increment \p Value of a post-increment load or store.
+  bool getIncrementValue(const MachineInstr &MI, int &Value) const override;
+
+  /// Return true if \p MI is a post-increment load or store.
+  bool isPostIncrement(const MachineInstr &MI) const override;
 };
 
 } // end namespace llvm
