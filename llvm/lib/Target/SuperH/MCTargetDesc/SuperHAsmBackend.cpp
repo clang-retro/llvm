@@ -108,7 +108,10 @@ void SuperHAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     return;
   }
   maybeAddReloc(F, Fixup, Target, Value, IsResolved);
-  if (!IsResolved)
+  // A data relocation keeps its addend in the field (see
+  // SuperHELFObjectWriter::usesInPlaceAddend), so write the value that the
+  // object writer left in Value.
+  if (!IsResolved && Kind >= FirstTargetFixupKind)
     return;
 
   if (Kind < FirstTargetFixupKind) {

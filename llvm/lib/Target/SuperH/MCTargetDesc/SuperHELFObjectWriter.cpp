@@ -43,6 +43,28 @@ protected:
                                unsigned Type) const override {
     return Val.getSpecifier() != SH::S_None;
   }
+
+  /// The GNU linker reads the addend of the 32-bit relocations from the
+  /// relocated field, and GNU as writes it there with r_addend zero. Do
+  /// the same.
+  bool usesInPlaceAddend(unsigned Type) const override {
+    switch (Type) {
+    case ELF::R_SH_DIR32:
+    case ELF::R_SH_REL32:
+    case ELF::R_SH_GOT32:
+    case ELF::R_SH_PLT32:
+    case ELF::R_SH_GOTOFF:
+    case ELF::R_SH_GOTPC:
+    case ELF::R_SH_TLS_GD_32:
+    case ELF::R_SH_TLS_LD_32:
+    case ELF::R_SH_TLS_LDO_32:
+    case ELF::R_SH_TLS_IE_32:
+    case ELF::R_SH_TLS_LE_32:
+      return true;
+    default:
+      return false;
+    }
+  }
 };
 } // end anonymous namespace
 
