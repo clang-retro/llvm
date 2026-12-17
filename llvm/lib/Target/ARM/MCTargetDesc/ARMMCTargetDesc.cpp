@@ -157,7 +157,8 @@ std::string ARM_MC::ParseARMTriple(const Triple &TT, StringRef CPU) {
     ARMArchFeature += "+thumb-mode,+v4t";
   }
 
-  if (TT.isOSWindows()) {
+  // Windows NT on ARM requires Thumb-2. Windows CE runs ARM code.
+  if (TT.isOSWindowsNT()) {
     if (!ARMArchFeature.empty())
       ARMArchFeature += ",";
     ARMArchFeature += "+noarm";

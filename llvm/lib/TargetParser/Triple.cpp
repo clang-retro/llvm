@@ -1018,6 +1018,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::x86_64:
     switch (T.getOS()) {
     case Triple::Win32:
+    case Triple::WinCE:
     case Triple::UEFI:
       return Triple::COFF;
     default:
@@ -1473,6 +1474,12 @@ std::string Triple::normalize(StringRef Str, CanonicalForm Form) {
       else
         Components[3] = getObjectFormatTypeName(ObjectFormat);
     }
+  } else if (OS == Triple::WinCE) {
+    // Windows CE has only the MinGW environment: keep the version, as in
+    // armv4t-pc-wince5.0-gnu, and make the environment explicit.
+    Components.resize(4);
+    if (Environment == UnknownEnvironment)
+      Components[3] = "gnu";
   } else if (IsMinGW32) {
     Components.resize(4);
     Components[2] = "windows";
@@ -2664,6 +2671,11 @@ ExceptionHandling Triple::getDefaultExceptionHandling() const {
   if (getArch() == Triple::i8086)
     return ExceptionHandling::SjLj;
 
+  // Windows CE has no table-based unwinder that LLVM can write (the ARM CE
+  // .pdata format is not the NT format). Use setjmp/longjmp-style contexts.
+  if (isOSWinCE())
+    return ExceptionHandling::SjLj;
+
   if (isOSBinFormatCOFF()) {
     if (getArch() == Triple::x86 &&
         (isOSCygMing() || isWindowsItaniumEnvironment()))
@@ -2724,7 +2736,7 @@ static FloatABI::ABIType getARMDefaultFloatABI(const Triple &T,
       Env == Triple::GNUEABIHF || Env == Triple::GNUEABIHFT64 ||
       Env == Triple::MuslEABIHF || Env == Triple::EABIHF ||
       (T.isOSBinFormatMachO() && T.getSubArch() == Triple::ARMSubArch_v7em) ||
-      T.isOSWindows() ||
+      T.isOSWindowsNT() ||
       ARM::computeTargetABI(T, ABIName) == ARM::ARM_ABI_AAPCS16;
   return IsHard ? FloatABI::Hard : FloatABI::Soft;
 }

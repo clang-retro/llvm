@@ -658,6 +658,23 @@ public:
   }
 };
 
+// x86-32 Windows CE target, with the MinGW environment.
+class LLVM_LIBRARY_VISIBILITY WinCEX86_32TargetInfo
+    : public MinGWX86_32TargetInfo {
+public:
+  WinCEX86_32TargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts)
+      : MinGWX86_32TargetInfo(Triple, Opts) {}
+
+  /// Defines the macros of the Windows CE compilers for x86 and the macros of
+  /// MinGW.
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override {
+    MinGWX86_32TargetInfo::getTargetDefines(Opts, Builder);
+    Builder.defineMacro("x86");
+    Builder.defineMacro("_M_IX86", "500");
+  }
+};
+
 // x86-32 Cygwin target
 class LLVM_LIBRARY_VISIBILITY CygwinX86_32TargetInfo : public X86_32TargetInfo {
 public:

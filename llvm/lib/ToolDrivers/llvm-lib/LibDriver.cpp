@@ -159,7 +159,9 @@ static Expected<COFF::MachineTypes> getCOFFFileMachine(MemoryBufferRef MB) {
   if (Machine != COFF::IMAGE_FILE_MACHINE_I386 &&
       Machine != COFF::IMAGE_FILE_MACHINE_AMD64 &&
       Machine != COFF::IMAGE_FILE_MACHINE_R4000 &&
-      Machine != COFF::IMAGE_FILE_MACHINE_ARMNT && !COFF::isAnyArm64(Machine)) {
+      Machine != COFF::IMAGE_FILE_MACHINE_ARMNT &&
+      Machine != COFF::IMAGE_FILE_MACHINE_ARM &&
+      Machine != COFF::IMAGE_FILE_MACHINE_THUMB && !COFF::isAnyArm64(Machine)) {
     return createStringError(inconvertibleErrorCode(),
                              "unknown machine: " + std::to_string(Machine));
   }
@@ -180,7 +182,8 @@ static Expected<COFF::MachineTypes> getBitcodeFileMachine(MemoryBufferRef MB) {
     return COFF::IMAGE_FILE_MACHINE_AMD64;
   case Triple::arm:
   case Triple::thumb:
-    return COFF::IMAGE_FILE_MACHINE_ARMNT;
+    return T.isOSWinCE() ? COFF::IMAGE_FILE_MACHINE_ARM
+                         : COFF::IMAGE_FILE_MACHINE_ARMNT;
   case Triple::aarch64:
     return T.isWindowsArm64EC() ? COFF::IMAGE_FILE_MACHINE_ARM64EC
                                 : COFF::IMAGE_FILE_MACHINE_ARM64;

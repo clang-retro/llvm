@@ -6483,6 +6483,9 @@ const ToolChain &Driver::getToolChain(const ArgList &Args,
     case llvm::Triple::UEFI:
       TC = std::make_unique<toolchains::UEFI>(*this, Target, Args);
       break;
+    case llvm::Triple::WinCE:
+      TC = std::make_unique<toolchains::MinGW>(*this, Target, Args);
+      break;
     case llvm::Triple::Win32:
       switch (Target.getEnvironment()) {
       default:

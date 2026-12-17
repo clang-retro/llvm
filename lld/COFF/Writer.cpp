@@ -2876,7 +2876,10 @@ void Writer::sortExceptionTables() {
     sortExceptionTable<EntryX64>(hybridPdata);
     [[fallthrough]];
   case ARMNT:
+  case ARMCE:
   case ARM64:
+    // Windows CE .pdata entries are two words too: the function address,
+    // then the prolog and function lengths and the flags.
     sortExceptionTable<EntryArm>(pdata);
     break;
   default:

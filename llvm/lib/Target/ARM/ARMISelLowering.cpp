@@ -1079,7 +1079,7 @@ ARMTargetLowering::ARMTargetLowering(const TargetMachine &TM_,
     setOperationAction(ISD::UDIV,  MVT::i32, LibCall);
   }
 
-  if (TT.isOSWindows() && !Subtarget->hasDivideInThumbMode()) {
+  if (TT.isOSWindowsNT() && !Subtarget->hasDivideInThumbMode()) {
     setOperationAction(ISD::SDIV, MVT::i32, Custom);
     setOperationAction(ISD::UDIV, MVT::i32, Custom);
 
@@ -1092,7 +1092,7 @@ ARMTargetLowering::ARMTargetLowering(const TargetMachine &TM_,
 
   // Register based DivRem for AEABI (RTABI 4.2)
   if (TT.isTargetAEABI() || TT.isAndroid() || TT.isTargetGNUAEABI() ||
-      TT.isTargetMuslAEABI() || TT.isOSFuchsia() || TT.isOSWindows()) {
+      TT.isTargetMuslAEABI() || TT.isOSFuchsia() || TT.isOSWindowsNT()) {
     setOperationAction(ISD::SREM, MVT::i64, Custom);
     setOperationAction(ISD::UREM, MVT::i64, Custom);
     HasStandaloneRem = false;
@@ -1122,7 +1122,7 @@ ARMTargetLowering::ARMTargetLowering(const TargetMachine &TM_,
   setOperationAction(ISD::STACKSAVE,          MVT::Other, Expand);
   setOperationAction(ISD::STACKRESTORE,       MVT::Other, Expand);
 
-  if (TT.isOSWindows())
+  if (TT.isOSWindowsNT())
     setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Custom);
   else
     setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Expand);
@@ -1181,8 +1181,10 @@ ARMTargetLowering::ARMTargetLowering(const TargetMachine &TM_,
     // encoding; see ARMISD::MEMBARRIER_MCR.)
     setMaxAtomicSizeInBitsSupported(64);
   } else if ((Subtarget->isMClass() && Subtarget->hasV8MBaselineOps()) ||
-             Subtarget->hasForced32BitAtomics()) {
-    // Cortex-M (besides Cortex-M0) have 32-bit atomics.
+             Subtarget->hasForced32BitAtomics() || TT.isOSWinCE()) {
+    // Cortex-M (besides Cortex-M0) have 32-bit atomics. Windows CE runtimes
+    // provide the 32-bit __sync_* routines (with InterlockedCompareExchange
+    // of coredll.dll).
     setMaxAtomicSizeInBitsSupported(32);
   } else {
     // We can't assume anything about other targets; just use libatomic
@@ -2574,8 +2576,21 @@ ARMTargetLowering::LowerCall(TargetLowering::CallLoweringInfo &CLI,
             MachinePointerInfo::getGOT(DAG.getMachineFunction()), MaybeAlign(),
             MachineMemOperand::MODereferenceable |
                 MachineMemOperand::MOInvariant);
+      } else if (Subtarget->isTargetCOFF() && !Subtarget->useMovt()) {
+        // Windows CE before ARMv6T2: a direct BL reaches the function or the
+        // import thunk of the linker. A dllimport function is called through
+        // its import address table slot, which a constant pool entry holds.
+        assert(Subtarget->isTargetWinCE() &&
+               "Windows on ARM expects to use movw/movt");
+        if (GVal->hasDLLImportStorageClass()) {
+          Callee = getWinCEImportSlotLoad(GVal, dl, DAG);
+          isDirect = false;
+          isLocalARMFunc = false;
+        } else {
+          Callee = DAG.getTargetGlobalAddress(GVal, dl, PtrVt, 0, 0);
+        }
       } else if (Subtarget->isTargetCOFF()) {
-        assert(Subtarget->isTargetWindows() &&
+        assert(Subtarget->getTargetTriple().isOSWindows() &&
                "Windows is the only supported COFF target");
         unsigned TargetFlags = ARMII::MO_NO_FLAG;
         if (GVal->hasDLLImportStorageClass())
@@ -3399,7 +3414,7 @@ ARMTargetLowering::LowerGlobalTLSAddressDarwin(SDValue Op,
 SDValue
 ARMTargetLowering::LowerGlobalTLSAddressWindows(SDValue Op,
                                                 SelectionDAG &DAG) const {
-  assert(getTargetMachine().getTargetTriple().isOSWindows() &&
+  assert(getTargetMachine().getTargetTriple().isOSWindowsNT() &&
          "Windows specific TLS lowering");
 
   SDValue Chain = DAG.getEntryNode();
@@ -3554,7 +3569,7 @@ ARMTargetLowering::LowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const {
   if (TT.isOSDarwin())
     return LowerGlobalTLSAddressDarwin(Op, DAG);
 
-  if (TT.isOSWindows())
+  if (TT.isOSWindowsNT())
     return LowerGlobalTLSAddressWindows(Op, DAG);
 
   // TODO: implement the "local dynamic" model
@@ -3801,17 +3816,50 @@ SDValue ARMTargetLowering::LowerGlobalAddressDarwin(SDValue Op,
   return Result;
 }
 
+/// Loads the address of the dllimport global \p GV for Windows CE: the
+/// constant pool holds the address of its import address table slot
+/// (__imp_<name>), and the slot holds the address of \p GV.
+SDValue ARMTargetLowering::getWinCEImportSlotLoad(const GlobalValue *GV,
+                                                  const SDLoc &DL,
+                                                  SelectionDAG &DAG) const {
+  EVT PtrVT = getPointerTy(DAG.getDataLayout());
+  MachineFunction &MF = DAG.getMachineFunction();
+  ARMConstantPoolValue *CPV =
+      ARMConstantPoolConstant::Create(GV, ARMCP::no_modifier);
+  SDValue CPAddr = DAG.getTargetConstantPool(CPV, PtrVT, Align(4));
+  CPAddr = DAG.getNode(ARMISD::Wrapper, DL, MVT::i32, CPAddr);
+  SDValue Slot = DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), CPAddr,
+                             MachinePointerInfo::getConstantPool(MF));
+  return DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), Slot,
+                     MachinePointerInfo::getGOT(MF));
+}
+
 SDValue ARMTargetLowering::LowerGlobalAddressWindows(SDValue Op,
                                                      SelectionDAG &DAG) const {
   assert(getTargetMachine().getTargetTriple().isOSWindows() &&
          "non-Windows COFF is not supported");
-  assert(Subtarget->useMovt() &&
-         "Windows on ARM expects to use movw/movt");
   assert(!Subtarget->isROPI() && !Subtarget->isRWPI() &&
          "ROPI/RWPI not currently supported for Windows");
 
   const TargetMachine &TM = getTargetMachine();
   const GlobalValue *GV = cast<GlobalAddressSDNode>(Op)->getGlobal();
+
+  if (!Subtarget->useMovt()) {
+    // Windows CE before ARMv6T2 has no movw/movt: load the address from the
+    // constant pool. The linker resolves a reference to data in a DLL with a
+    // runtime pseudo relocation, as MinGW does.
+    assert(Subtarget->isTargetWinCE() &&
+           "Windows on ARM expects to use movw/movt");
+    SDLoc DL(Op);
+    if (GV->hasDLLImportStorageClass())
+      return getWinCEImportSlotLoad(GV, DL, DAG);
+    EVT PtrVT = getPointerTy(DAG.getDataLayout());
+    SDValue CPAddr = DAG.getTargetConstantPool(GV, PtrVT, Align(4));
+    CPAddr = DAG.getNode(ARMISD::Wrapper, DL, MVT::i32, CPAddr);
+    return DAG.getLoad(
+        PtrVT, DL, DAG.getEntryNode(), CPAddr,
+        MachinePointerInfo::getConstantPool(DAG.getMachineFunction()));
+  }
   ARMII::TOF TargetFlags = ARMII::MO_NO_FLAG;
   if (GV->hasDLLImportStorageClass())
     TargetFlags = ARMII::MO_DLLIMPORT;
@@ -10526,12 +10574,12 @@ SDValue ARMTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
     return LowerRESET_FPMODE(Op, DAG);
   case ISD::MUL:           return LowerMUL(Op, DAG);
   case ISD::SDIV:
-    if (getTargetMachine().getTargetTriple().isOSWindows() &&
+    if (getTargetMachine().getTargetTriple().isOSWindowsNT() &&
         !Op.getValueType().isVector())
       return LowerDIV_Windows(Op, DAG, /* Signed */ true);
     return LowerSDIV(Op, DAG, Subtarget);
   case ISD::UDIV:
-    if (getTargetMachine().getTargetTriple().isOSWindows() &&
+    if (getTargetMachine().getTargetTriple().isOSWindowsNT() &&
         !Op.getValueType().isVector())
       return LowerDIV_Windows(Op, DAG, /* Signed */ false);
     return LowerUDIV(Op, DAG, Subtarget);
@@ -10590,7 +10638,7 @@ SDValue ARMTargetLowering::LowerOperation(SDValue Op, SelectionDAG &DAG) const {
   case ISD::SDIVREM:
   case ISD::UDIVREM:       return LowerDivRem(Op, DAG);
   case ISD::DYNAMIC_STACKALLOC:
-    if (getTargetMachine().getTargetTriple().isOSWindows())
+    if (getTargetMachine().getTargetTriple().isOSWindowsNT())
       return LowerDYNAMIC_STACKALLOC(Op, DAG);
     llvm_unreachable("Don't know how to custom lower this!");
   case ISD::STRICT_FP_ROUND:
@@ -10694,7 +10742,7 @@ void ARMTargetLowering::ReplaceNodeResults(SDNode *N,
     return;
   case ISD::UDIV:
   case ISD::SDIV:
-    assert(getTargetMachine().getTargetTriple().isOSWindows() &&
+    assert(getTargetMachine().getTargetTriple().isOSWindowsNT() &&
            "can only expand DIV on Windows");
     return ExpandDIV_Windows(SDValue(N, 0), DAG, N->getOpcode() == ISD::SDIV,
                              Results);
@@ -11638,7 +11686,7 @@ ARMTargetLowering::EmitLowered__chkstk(MachineInstr &MI,
   const TargetInstrInfo &TII = *Subtarget->getInstrInfo();
   DebugLoc DL = MI.getDebugLoc();
 
-  assert(TM.getTargetTriple().isOSWindows() &&
+  assert(TM.getTargetTriple().isOSWindowsNT() &&
          "__chkstk is only supported on Windows");
   assert(Subtarget->isThumb2() && "Windows on ARM requires Thumb-2 mode");
 
@@ -21402,7 +21450,7 @@ SDValue ARMTargetLowering::LowerDivRem(SDValue Op, SelectionDAG &DAG) const {
   SDValue Callee =
       DAG.getExternalSymbol(LCImpl, getPointerTy(DAG.getDataLayout()));
 
-  if (getTM().getTargetTriple().isOSWindows())
+  if (getTM().getTargetTriple().isOSWindowsNT())
     InChain = WinDBZCheckDenominator(DAG, Op.getNode(), InChain);
 
   TargetLowering::CallLoweringInfo CLI(DAG);
@@ -21450,7 +21498,7 @@ SDValue ARMTargetLowering::LowerREM(SDNode *N, SelectionDAG &DAG) const {
   SDValue Callee =
       DAG.getExternalSymbol(LCImpl, getPointerTy(DAG.getDataLayout()));
 
-  if (getTM().getTargetTriple().isOSWindows())
+  if (getTM().getTargetTriple().isOSWindowsNT())
     InChain = WinDBZCheckDenominator(DAG, N, InChain);
 
   // Lower call
@@ -21471,7 +21519,7 @@ SDValue ARMTargetLowering::LowerREM(SDNode *N, SelectionDAG &DAG) const {
 
 SDValue
 ARMTargetLowering::LowerDYNAMIC_STACKALLOC(SDValue Op, SelectionDAG &DAG) const {
-  assert(getTM().getTargetTriple().isOSWindows() &&
+  assert(getTM().getTargetTriple().isOSWindowsNT() &&
          "unsupported target platform");
   SDLoc DL(Op);
 

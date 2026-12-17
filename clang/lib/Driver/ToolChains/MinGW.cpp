@@ -98,7 +98,9 @@ void tools::MinGW::Linker::AddLibGCC(const ArgList &Args,
         return;
       }
     }
-    CmdArgs.push_back("-lmsvcrt");
+    // Windows CE has no msvcrt.dll: coredll.dll has the C run-time functions.
+    CmdArgs.push_back(getToolChain().getTriple().isOSWinCE() ? "-lcoredll"
+                                                            : "-lmsvcrt");
   }
 }
 
@@ -137,8 +139,10 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     break;
   case llvm::Triple::arm:
   case llvm::Triple::thumb:
-    // FIXME: this is incorrect for WinCE
-    CmdArgs.push_back("thumb2pe");
+    // Windows CE runs ARM code (machine ARM); Windows NT on ARM runs Thumb-2
+    // code (machine ARMNT).
+    CmdArgs.push_back(TC.getTriple().isOSWinCE() ? "arm_wince_pe"
+                                                 : "thumb2pe");
     break;
   case llvm::Triple::aarch64:
     if (Args.hasArg(options::OPT_marm64x))
@@ -155,9 +159,18 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     D.Diag(diag::err_target_unknown_triple) << TC.getEffectiveTriple().str();
   }
 
+  bool IsWinCE = TC.getTriple().isOSWinCE();
   Arg *SubsysArg =
       Args.getLastArg(options::OPT_mwindows, options::OPT_mconsole);
-  if (SubsysArg && SubsysArg->getOption().matches(options::OPT_mwindows)) {
+  if (IsWinCE) {
+    // Windows CE has one subsystem for all programs. The start-up code calls
+    // main, or WinMain when the program has no main.
+    CmdArgs.push_back("--subsystem");
+    CmdArgs.push_back("windowsce");
+    if (SubsysArg)
+      SubsysArg->claim();
+  } else if (SubsysArg &&
+             SubsysArg->getOption().matches(options::OPT_mwindows)) {
     CmdArgs.push_back("--subsystem");
     CmdArgs.push_back("windows");
   } else if (SubsysArg &&
@@ -171,6 +184,11 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // that ask for a newer version, so set the subsystem and OS version from it.
   // Versions given with -Wl come later and win.
   VersionTuple WindowsVersion = TC.getEffectiveTriple().getOSVersion();
+  // Windows CE refuses a program that asks for a newer subsystem version, and
+  // the default of the linker (6.0) is newer than any Windows CE except 7.0.
+  // Without a version in the triple, the program asks for Windows CE 5.0.
+  if (IsWinCE && WindowsVersion.empty())
+    WindowsVersion = VersionTuple(5, 0);
   if (!WindowsVersion.empty()) {
     const char *Major = Args.MakeArgString(Twine(WindowsVersion.getMajor()));
     const char *Minor =
@@ -182,7 +200,8 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     // predates the IAT directory, which later loaders use to make the table
     // writable while they fill it in, so make .rdata writable for it (and
     // for Win32s, which also asks for 3.10).
-    if (WindowsVersion < VersionTuple(4) && TC.HasNativeLLVMSupport())
+    if (!IsWinCE && WindowsVersion < VersionTuple(4) &&
+        TC.HasNativeLLVMSupport())
       CmdArgs.push_back("-Xlink=-section:.rdata,RW");
   }
 
@@ -196,11 +215,17 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("-Bdynamic");
   if (Args.hasArg(options::OPT_mdll) || Args.hasArg(options::OPT_shared)) {
     CmdArgs.push_back("-e");
+    // WINAPI is __cdecl on Windows CE for x86.
     if (TC.getArch() == llvm::Triple::x86)
-      CmdArgs.push_back("_DllMainCRTStartup@12");
+      CmdArgs.push_back(IsWinCE ? "_DllMainCRTStartup"
+                                : "_DllMainCRTStartup@12");
     else
       CmdArgs.push_back("DllMainCRTStartup");
     CmdArgs.push_back("--enable-auto-image-base");
+  } else if (IsWinCE) {
+    // A Windows CE program loads at the start of its process slot.
+    CmdArgs.push_back("--image-base");
+    CmdArgs.push_back("0x10000");
   }
 
   if (Args.hasArg(options::OPT_Z_Xlinker__no_demangle))
@@ -362,7 +387,10 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
       TC.addProfileRTLibs(Args, CmdArgs);
 
-      if (!HasWindowsApp && !NoLibc) {
+      if (IsWinCE && !NoLibc) {
+        // coredll.dll has the kernel, GDI and USER functions of Windows CE.
+        CmdArgs.push_back("-lcoredll");
+      } else if (!HasWindowsApp && !NoLibc) {
         // Add system libraries. If linking to libwindowsapp.a, that import
         // library replaces all these and we shouldn't accidentally try to
         // link to the normal desktop mode dlls.
@@ -381,7 +409,7 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       } else {
         AddLibGCC(Args, CmdArgs);
         if (!HasWindowsApp && !NoLibc)
-          CmdArgs.push_back("-lkernel32");
+          CmdArgs.push_back(IsWinCE ? "-lcoredll" : "-lkernel32");
       }
     }
 
@@ -636,6 +664,9 @@ toolchains::MinGW::getDefaultUnwindTableLevel(const ArgList &Args) const {
       ExceptionArg->getOption().matches(options::OPT_fseh_exceptions))
     return UnwindTableLevel::Asynchronous;
 
+  // Windows CE uses SjLj exceptions, which need no unwind tables.
+  if (getTriple().isOSWinCE())
+    return UnwindTableLevel::None;
   if (getArch() == llvm::Triple::x86_64 || getArch() == llvm::Triple::arm ||
       getArch() == llvm::Triple::thumb || getArch() == llvm::Triple::aarch64)
     return UnwindTableLevel::Asynchronous;
@@ -655,6 +686,10 @@ bool toolchains::MinGW::isPICDefaultForced() const { return true; }
 
 llvm::ExceptionHandling
 toolchains::MinGW::GetExceptionModel(const ArgList &Args) const {
+  // Windows CE: the Windows NT unwind data does not apply, and the Windows CE
+  // .pdata format has no unwinder in the C++ run-time libraries.
+  if (getTriple().isOSWinCE())
+    return llvm::ExceptionHandling::SjLj;
   if (getArch() == llvm::Triple::x86_64 || getArch() == llvm::Triple::aarch64 ||
       getArch() == llvm::Triple::arm || getArch() == llvm::Triple::thumb)
     return llvm::ExceptionHandling::WinEH;

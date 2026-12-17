@@ -25,9 +25,11 @@ namespace {
 
 class ARMWinCOFFObjectWriter : public MCWinCOFFObjectTargetWriter {
 public:
-  ARMWinCOFFObjectWriter()
-    : MCWinCOFFObjectTargetWriter(COFF::IMAGE_FILE_MACHINE_ARMNT) {
-  }
+  /// Makes a writer for Windows NT on ARM (machine ARMNT, Thumb-2 code), or
+  /// for Windows CE (machine ARM, ARM code) when \p IsWinCE is true.
+  ARMWinCOFFObjectWriter(bool IsWinCE)
+      : MCWinCOFFObjectTargetWriter(IsWinCE ? COFF::IMAGE_FILE_MACHINE_ARM
+                                            : COFF::IMAGE_FILE_MACHINE_ARMNT) {}
 
   ~ARMWinCOFFObjectWriter() override = default;
 
@@ -88,18 +90,31 @@ unsigned ARMWinCOFFObjectWriter::getRelocType(MCContext &Ctx,
   case ARM::fixup_t2_movw_lo16:
   case ARM::fixup_t2_movt_hi16:
     return COFF::IMAGE_REL_ARM_MOV32T;
+  // ARM-state code (Windows CE).
+  case ARM::fixup_arm_uncondbl:
+  case ARM::fixup_arm_condbl:
+  case ARM::fixup_arm_uncondbranch:
+  case ARM::fixup_arm_condbranch:
+  case ARM::fixup_arm_blx:
+    return COFF::IMAGE_REL_ARM_BRANCH24;
+  case ARM::fixup_arm_movw_lo16:
+  case ARM::fixup_arm_movt_hi16:
+    return COFF::IMAGE_REL_ARM_MOV32A;
   }
 }
 
+/// Records one relocation for each MOVW/MOVT pair: the MOV32 and MOV32T
+/// relocations are on the MOVW, and the linker also changes the MOVT after it.
 bool ARMWinCOFFObjectWriter::recordRelocation(const MCFixup &Fixup) const {
-  return static_cast<unsigned>(Fixup.getKind()) != ARM::fixup_t2_movt_hi16;
+  unsigned Kind = Fixup.getKind();
+  return Kind != ARM::fixup_t2_movt_hi16 && Kind != ARM::fixup_arm_movt_hi16;
 }
 
 namespace llvm {
 
 std::unique_ptr<MCObjectTargetWriter>
-createARMWinCOFFObjectWriter() {
-  return std::make_unique<ARMWinCOFFObjectWriter>();
+createARMWinCOFFObjectWriter(bool IsWinCE) {
+  return std::make_unique<ARMWinCOFFObjectWriter>(IsWinCE);
 }
 
 } // end namespace llvm

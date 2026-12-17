@@ -247,6 +247,60 @@ void SectionChunk::applyRelARM(uint8_t *off, uint16_t type, OutputSection *os,
   }
 }
 
+/// Adds \p v to the 16-bit immediate of the ARM-state MOVW or MOVT at \p off.
+static void addMOVImmARM(uint8_t *off, uint16_t v) {
+  uint32_t ins = read32le(off);
+  uint16_t imm = ((ins >> 4) & 0xf000) | (ins & 0x0fff);
+  imm += v;
+  write32le(off, (ins & 0xfff0f000) | ((imm & 0xf000) << 4) | (imm & 0x0fff));
+}
+
+/// Applies a MOV32 relocation: the ARM-state MOVW at \p off and the MOVT
+/// after it get the low and high halves of \p v plus their current value.
+void applyMOV32(uint8_t *off, uint32_t v) {
+  uint32_t movw = read32le(off), movt = read32le(off + 4);
+  uint32_t imm = ((movw >> 4) & 0xf000) | (movw & 0x0fff) |
+                 ((((movt >> 4) & 0xf000) | (movt & 0x0fff)) << 16);
+  v += imm;
+  write32le(off, movw & 0xfff0f000);
+  write32le(off + 4, movt & 0xfff0f000);
+  addMOVImmARM(off, v & 0xffff);
+  addMOVImmARM(off + 4, v >> 16);
+}
+
+/// Applies a BRANCH24 relocation to the ARM-state B, BL or BLX at \p off.
+/// The instruction holds the word offset to add to the target; \p v is the
+/// distance from the PC (the instruction address plus 8) to the target.
+static void applyBranch24(uint8_t *off, int32_t v) {
+  uint32_t ins = read32le(off);
+  v += SignExtend32<26>((ins & 0x00ffffff) << 2);
+  if (!isInt<26>(v))
+    error("relocation out of range");
+  if (v & 3)
+    error("misaligned branch target");
+  write32le(off, (ins & 0xff000000) | ((v >> 2) & 0x00ffffff));
+}
+
+void SectionChunk::applyRelARMCE(uint8_t *off, uint16_t type,
+                                 OutputSection *os, uint64_t s, uint64_t p,
+                                 uint64_t imageBase) const {
+  switch (type) {
+  case IMAGE_REL_ARM_ABSOLUTE:  break;
+  case IMAGE_REL_ARM_ADDR32:    add32(off, s + imageBase); break;
+  case IMAGE_REL_ARM_ADDR32NB:  add32(off, s); break;
+  case IMAGE_REL_ARM_BRANCH24:  applyBranch24(off, s - p - 8); break;
+  case IMAGE_REL_ARM_MOV32A:     applyMOV32(off, s + imageBase); break;
+  case IMAGE_REL_ARM_SECTION:
+    applySecIdx(off, os, file->symtab.ctx.outputSections.size());
+    break;
+  case IMAGE_REL_ARM_SECREL:    applySecRel(this, off, os, s); break;
+  case IMAGE_REL_ARM_REL32:     add32(off, s - p - 4); break;
+  default:
+    error("unsupported relocation type 0x" + Twine::utohexstr(type) + " in " +
+          toString(file));
+  }
+}
+
 // Interpret the existing immediate value as a byte offset to the
 // target symbol, then update the instruction with the immediate as
 // the page offset from the current instruction to the target.
@@ -505,6 +559,9 @@ void SectionChunk::applyRelocation(uint8_t *off,
   case Triple::thumb:
     applyRelARM(off, rel.Type, os, s, p, imageBase);
     break;
+  case Triple::arm:
+    applyRelARMCE(off, rel.Type, os, s, p, imageBase);
+    break;
   case Triple::aarch64:
     applyRelARM64(off, rel.Type, os, s, p, imageBase);
     break;
@@ -592,6 +649,12 @@ static uint8_t getBaserelType(const coff_relocation &rel,
       return IMAGE_REL_BASED_HIGHLOW;
     if (rel.Type == IMAGE_REL_ARM_MOV32T)
       return IMAGE_REL_BASED_ARM_MOV32T;
+    return IMAGE_REL_BASED_ABSOLUTE;
+  case Triple::arm:
+    if (rel.Type == IMAGE_REL_ARM_ADDR32)
+      return IMAGE_REL_BASED_HIGHLOW;
+    if (rel.Type == IMAGE_REL_ARM_MOV32A)
+      return IMAGE_REL_BASED_ARM_MOV32A;
     return IMAGE_REL_BASED_ABSOLUTE;
   case Triple::aarch64:
     if (rel.Type == IMAGE_REL_ARM64_ADDR64)
@@ -694,6 +757,7 @@ static int getRuntimePseudoRelocSize(uint16_t type, Triple::ArchType arch) {
       return 0;
     }
   case Triple::thumb:
+  case Triple::arm:
     switch (type) {
     case IMAGE_REL_ARM_ADDR32:
       return 32;
@@ -891,6 +955,15 @@ void ImportThunkChunkX86::getFixups(const COFFLinkerContext &,
                    static_cast<uint32_t>(impSymbol->getRVA()));
 }
 
+void ImportThunkChunkARMCE::getBaserels(std::vector<Baserel> *res) {
+  res->emplace_back(getRVA() + 8, IMAGE_REL_BASED_HIGHLOW);
+}
+
+void ImportThunkChunkARMCE::writeTo(uint8_t *buf) const {
+  memcpy(buf, importThunkARMCE, sizeof(importThunkARMCE));
+  write32le(buf + 8, impSymbol->getRVA() + ctx.config.imageBase);
+}
+
 void ImportThunkChunkARM::getBaserels(std::vector<Baserel> *res) {
   res->emplace_back(getRVA(), IMAGE_REL_BASED_ARM_MOV32T);
 }
@@ -1010,6 +1083,7 @@ uint16_t getAddr32NBRelocType(MachineTypes machine) {
   case ARM64X:
     return IMAGE_REL_ARM64_ADDR32NB;
   case ARMNT:
+  case ARMCE:
     return IMAGE_REL_ARM_ADDR32NB;
   default:
     llvm_unreachable("unsupported image machine");

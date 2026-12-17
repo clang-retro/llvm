@@ -116,6 +116,10 @@ Triple ObjectFile::makeTriple() const {
     const auto COFFObj = cast<COFFObjectFile>(this);
     if (COFFObj->getArch() == Triple::thumb)
       TheTriple.setTriple("thumbv7-windows");
+    // Windows CE on ARM: ARM code of any architecture version. ARMv7 decodes
+    // the instructions of the earlier versions too.
+    else if (COFFObj->getArch() == Triple::arm)
+      TheTriple.setTriple("armv7-pc-wince");
   } else if (isXCOFF()) {
     // XCOFF implies AIX.
     TheTriple.setOS(Triple::AIX);

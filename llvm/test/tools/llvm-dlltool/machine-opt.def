@@ -4,6 +4,8 @@
 ; RUN: llvm-readobj %t.a | FileCheck --check-prefix=X86_64 %s
 ; RUN: llvm-dlltool -m arm -d %s -l %t.a
 ; RUN: llvm-readobj %t.a | FileCheck --check-prefix=ARM %s
+; RUN: llvm-dlltool -m arm-wince -d %s -l %t.a
+; RUN: llvm-readobj %t.a | FileCheck --check-prefix=ARMCE %s
 ; RUN: llvm-dlltool -m arm64 -d %s -l %t.a
 ; RUN: llvm-readobj %t.a | FileCheck --check-prefix=ARM64 %s
 ; RUN: llvm-dlltool -m r4000 -d %s -l %t.a
@@ -16,5 +18,8 @@ TestFunction
 ; I386: Format: COFF-i386
 ; X86_64: Format: COFF-x86-64
 ; ARM: Format: COFF-ARM{{$}}
+; ARM: Arch: thumb{{$}}
+; ARMCE: Format: COFF-ARM{{$}}
+; ARMCE: Arch: arm{{$}}
 ; ARM64: Format: COFF-ARM64
 ; MIPS: Format: COFF-MIPS

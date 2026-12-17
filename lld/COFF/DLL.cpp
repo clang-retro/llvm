@@ -714,6 +714,7 @@ public:
       type = IMAGE_REL_I386_DIR32;
       break;
     case ARMNT:
+    case ARMCE:
       type = IMAGE_REL_ARM_ADDR32;
       break;
     case AMD64:

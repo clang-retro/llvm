@@ -2015,6 +2015,8 @@ static std::string getBaseRelocTypeName(uint8_t Type) {
     return "HIGHLOW";
   case COFF::IMAGE_REL_BASED_HIGHADJ:
     return "HIGHADJ";
+  case COFF::IMAGE_REL_BASED_ARM_MOV32A: // Also IMAGE_REL_BASED_MIPS_JMPADDR.
+    return "ARM_MOV32(A)";
   case COFF::IMAGE_REL_BASED_ARM_MOV32T:
     return "ARM_MOV32(T)";
   case COFF::IMAGE_REL_BASED_DIR64:

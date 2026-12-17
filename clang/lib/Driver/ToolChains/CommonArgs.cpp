@@ -155,8 +155,10 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
       return Triple.isOSBinFormatMachO();
     case llvm::Triple::arm:
     case llvm::Triple::thumb:
-      // Windows on ARM builds with FPO disabled to aid fast stack walking
-      return true;
+      // Windows on ARM builds with FPO disabled to aid fast stack walking.
+      // Windows CE unwinds with .pdata and needs no frame pointer.
+      return !Triple.isOSWinCE() ||
+             !clang::driver::tools::areOptimizationsEnabled(Args);
     default:
       // All other supported Windows ISAs use xdata unwind information, so frame
       // pointers are not generally useful.

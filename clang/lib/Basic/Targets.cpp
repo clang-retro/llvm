@@ -271,6 +271,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       default: // Assume MSVC for unknown environments
         return std::make_unique<MicrosoftARMleTargetInfo>(Triple, Opts);
       }
+    case llvm::Triple::WinCE:
+      return std::make_unique<WinCEARMTargetInfo>(Triple, Opts);
     default:
       return std::make_unique<ARMleTargetInfo>(Triple, Opts);
     }
@@ -678,6 +680,8 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
         return std::make_unique<MicrosoftX86_32TargetInfo>(Triple, Opts);
       }
     }
+    case llvm::Triple::WinCE:
+      return std::make_unique<WinCEX86_32TargetInfo>(Triple, Opts);
     case llvm::Triple::Haiku:
       return std::make_unique<HaikuX86_32TargetInfo>(Triple, Opts);
     case llvm::Triple::RTEMS:

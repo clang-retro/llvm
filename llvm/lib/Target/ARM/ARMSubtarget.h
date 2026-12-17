@@ -363,7 +363,12 @@ public:
   bool isTargetFuchsia() const { return TargetTriple.isOSFuchsia(); }
   bool isTargetLinux() const { return TargetTriple.isOSLinux(); }
   bool isTargetNetBSD() const { return TargetTriple.isOSNetBSD(); }
-  bool isTargetWindows() const { return TargetTriple.isOSWindows(); }
+  /// Tests whether the target is Windows NT on ARM (Windows RT and later),
+  /// which requires Thumb-2, AAPCS-VFP and the Windows NT unwind data.
+  bool isTargetWindows() const { return TargetTriple.isOSWindowsNT(); }
+  /// Tests whether the target is Windows CE or Windows Mobile, which uses
+  /// ARM code, APCS and the Windows CE .pdata format.
+  bool isTargetWinCE() const { return TargetTriple.isOSWinCE(); }
 
   bool isTargetCOFF() const { return TargetTriple.isOSBinFormatCOFF(); }
   bool isTargetELF() const { return TargetTriple.isOSBinFormatELF(); }
