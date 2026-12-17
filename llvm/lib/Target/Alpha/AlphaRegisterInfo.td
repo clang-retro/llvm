@@ -65,8 +65,10 @@ def R31 : AlphaGPR<31, "zero">;
 foreach i = 0...31 in
   def F#i : AlphaFPR<i, "f"#i>;
 
-/// The integer registers.
-def GPRC : RegisterClass<"Alpha", [i64], 64, (sequence "R%u", 0, 31)>;
+/// The integer registers. An i32 value is always held sign-extended to 64
+/// bits, as the Alpha calling standard requires.
+def GPRC : RegisterClass<"Alpha", [i64, i32], 64, (sequence "R%u", 0, 31)>;
 
-/// The floating-point registers.
-def F8RC : RegisterClass<"Alpha", [f64], 64, (sequence "F%u", 0, 31)>;
+/// The floating-point registers. LDS converts an f32 value to the register
+/// format, so f32 and f64 share the registers.
+def F8RC : RegisterClass<"Alpha", [f64, f32], 64, (sequence "F%u", 0, 31)>;

@@ -1,0 +1,137 @@
+# DEC Alpha code generator
+
+This page tells about the code generator of the Alpha back end (step A3).
+For the target, the assembler and the object files, refer to
+[DEC Alpha](alpha.md).
+
+## Use
+
+```sh
+llc -mtriple=alpha-pc-windows-gnu prog.ll -o prog.s
+llc -mtriple=alpha-pc-windows-gnu -filetype=obj prog.ll -o prog.obj
+```
+
+The default CPU is `generic` (an EV4 without extensions). All Windows NT
+Alpha systems can run this code. Use `-mcpu=ev56` or `-mattr=+bwx` for the
+byte and word instructions.
+
+The code generator writes only COFF objects and assembly for Windows
+triples.
+
+## Registers and values
+
+The registers are 64 bits. The code generator keeps the `i32` and the
+`i64` values in the integer registers, and the `f32` and the `f64` values
+in the floating-point registers.
+
+An `i32` value is always sign-extended to 64 bits. The Alpha calling
+standard sets this rule, also for unsigned values. Thus:
+
+- The 32-bit instructions `addl`, `subl`, `mull` and `ldl` make the `i32`
+  results.
+- The 64-bit compares (`cmpeq`, `cmplt`, `cmpult` and the others) give the
+  correct result for `i32` operands, signed and unsigned.
+- A sign extension from `i32` to `i64` needs no instruction. A zero
+  extension is `zapnot x, 15`. A truncation is `addl zero, x` (`sextl`).
+- A logical right shift of an `i32` value clears the high 32 bits first.
+
+The code generator uses these registers for special tasks:
+
+| Register | Task |
+| --- | --- |
+| `fp` (r15) | The frame pointer, when the function needs one |
+| `ra` (r26) | The return address |
+| `t12` (r27) | The address of the callee of an indirect call |
+| `at` (r28) | The scratch register for large frame offsets. It is reserved. |
+| `gp` (r29) | Not used by Windows NT. It is reserved. |
+| `sp` (r30) | The stack pointer |
+
+## Calling convention
+
+| Item | Rule |
+| --- | --- |
+| Arguments 1 to 6 | Argument N goes in `a0`+N if it is an integer, or in `f16`+N if it is a floating-point value. The register with the same number in the other register file is not used. |
+| Other arguments | 8-byte stack slots at `0(sp)`, `8(sp)`, and up, in the frame of the caller |
+| Integer result | `v0` |
+| Floating-point result | `f0`, and `f1` for the second part |
+| Callee-saved registers | `s0` to `s5`, `fp`, `ra`, `f2` to `f9` |
+| Stack alignment | 16 bytes |
+
+A direct call is `bsr ra, func`, with an `IMAGE_REL_ALPHA_BRADDR`
+relocation. The range of `bsr` is +/-4 MB. An indirect call loads the
+address in `t12`, then does `jsr ra, (t12)`. Windows NT does not use a
+global pointer, so the code generator does not set `gp`.
+
+## Stack frame
+
+From the top of the frame to `sp`:
+
+1. The stack arguments of the caller (above the frame).
+2. The save slots of the callee-saved registers.
+3. The local variables and the spill slots.
+4. The outgoing stack arguments (at `sp`).
+
+The prologue does `lda sp, -size(sp)`, then saves the callee-saved
+registers. A frame of 32 KB or more uses `ldah` and `lda`. A function with
+a variable-sized object (`alloca` with a variable size) sets `fp` to `sp`
+after the saves. The epilogue sets `sp` from `fp`, restores the registers,
+then releases the frame.
+
+An offset of 32 KB or more from `sp` or `fp` uses `ldah at, hi(sp)`, then
+`lo(at)` in the memory instruction.
+
+## Addresses and constants
+
+The address of a symbol is two instructions:
+
+```asm
+        ldah    t0, %hi(sym)(zero)
+        lda     t0, %lo(sym)(t0)
+```
+
+A load or a store puts the `%lo` part in its displacement:
+`ldl v0, %lo(sym)(t0)`.
+
+A constant is the zero register, one `lda`, or `ldah` and `lda`. A
+constant that does not fit in 32 bits makes its high 32 bits, shifts them
+left by 32 with `sll`, then adds the low 32 bits.
+
+## Byte and word access
+
+The EV4 and the EV5 have no byte or word load and store. Without BWX, the
+code generator uses these sequences:
+
+| Access | Sequence |
+| --- | --- |
+| Load a byte | `ldq_u q, 0(p)`, then `extbl q, p, v` |
+| Load an aligned word | `ldq_u q, 0(p)`, then `extwl q, p, v` |
+| Store a byte | `insbl v, p, i`, `ldq_u q, 0(p)`, `mskbl q, p, q`, `bis q, i, q`, `stq_u q, 0(p)` |
+| Store an aligned word | The same, with `inswl` and `mskwl` |
+
+A word that is not 2-byte aligned becomes two byte accesses. A store of a
+byte or a word loads and stores the full quadword. Thus two threads that
+write to different bytes of the same quadword can lose a write. Code that
+must prevent this needs BWX (`-mcpu=ev56` or later).
+
+With BWX, the code generator uses `ldbu`, `ldwu`, `stb`, `stw`, `sextb` and
+`sextw`.
+
+## Run-time helpers
+
+The Alpha has no divide instruction. A division or a remainder calls a
+compiler-rt helper with the standard calling convention: `__divsi3`,
+`__udivsi3`, `__modsi3`, `__umodsi3`, `__divdi3`, `__udivdi3`, `__moddi3`
+and `__umoddi3`. The Microsoft run-time library for Alpha has other helpers
+with a special calling convention. The code generator does not use them.
+
+## Limits
+
+These items are not complete. Step A3b adds them.
+
+- Floating-point compares, selects and conversions between integers and
+  floating-point values.
+- Functions with variable arguments (`va_start`). A call to such a
+  function is correct.
+- Copies between the integer and the floating-point registers on CPUs
+  without FIX.
+- Branch relaxation for conditional branches farther than 4 MB.
