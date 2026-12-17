@@ -42,6 +42,8 @@ const RawEntry RawTable[] = {
 
 /// The kind of the operand name \p S of IA64AsmTable.def.
 AsmOpKind parseKind(StringRef S) {
+  if (S.ends_with("[r3]"))
+    return AsmOpKind::Ind3;
   return StringSwitch<AsmOpKind>(S)
       .Case("r1", AsmOpKind::R1)
       .Case("r2", AsmOpKind::R2)
@@ -88,6 +90,17 @@ AsmOpKind parseKind(StringRef S) {
       .Case("i24", AsmOpKind::I24)
       .Case("tgt21", AsmOpKind::Tgt21)
       .Case("tgt60", AsmOpKind::Tgt60)
+      .Case("tgt21m", AsmOpKind::Tgt21m)
+      .Case("tgt21f", AsmOpKind::Tgt21f)
+      .Case("i2", AsmOpKind::I2)
+      .Case("imm5t", AsmOpKind::Imm5t)
+      .Case("cnt5", AsmOpKind::Cnt5)
+      .Case("ccnt5", AsmOpKind::Ccnt5)
+      .Case("cnt2a", AsmOpKind::Cnt2a)
+      .Case("cnt2m", AsmOpKind::Cnt2m)
+      .Case("mht8", AsmOpKind::Mht8)
+      .Case("i19", AsmOpKind::I19)
+      .Case("i62", AsmOpKind::I62)
       .Default(AsmOpKind::Literal);
 }
 
@@ -330,6 +343,58 @@ bool IA64::encodeAsmImm(AsmOpKind Kind, int64_t V, uint64_t &Bits) {
     if (!isUInt<24>(V))
       return false;
     Bits = fld(V, 6, 21) | fld(V >> 21, 31, 2) | fld(V >> 23, 36, 1);
+    return true;
+  case AsmOpKind::I2:
+    if (!isUInt<2>(V))
+      return false;
+    Bits = fld(V, 13, 2);
+    return true;
+  case AsmOpKind::Imm5t:
+    if (V < 32 || V > 63)
+      return false;
+    Bits = fld(V - 32, 14, 5);
+    return true;
+  case AsmOpKind::Cnt5:
+  case AsmOpKind::Ccnt5:
+    if (!isUInt<5>(V))
+      return false;
+    Bits = Kind == AsmOpKind::Cnt5 ? fld(V, 14, 5) : fld(31 - V, 20, 5);
+    return true;
+  case AsmOpKind::Cnt2a:
+    if (V < 1 || V > 3)
+      return false;
+    Bits = fld(V - 1, 27, 2);
+    return true;
+  case AsmOpKind::Cnt2m: {
+    unsigned Code;
+    switch (V) {
+    case 0:
+      Code = 0;
+      break;
+    case 7:
+      Code = 1;
+      break;
+    case 15:
+      Code = 2;
+      break;
+    case 16:
+      Code = 3;
+      break;
+    default:
+      return false;
+    }
+    Bits = fld(Code, 30, 2);
+    return true;
+  }
+  case AsmOpKind::Mht8:
+    if (!isUInt<8>(V))
+      return false;
+    Bits = fld(V, 20, 8);
+    return true;
+  case AsmOpKind::I19:
+    if (!isUInt<19>(V))
+      return false;
+    Bits = fld(V, 6, 20);
     return true;
   default:
     return false;

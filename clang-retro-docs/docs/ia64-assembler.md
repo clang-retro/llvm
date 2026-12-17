@@ -97,6 +97,36 @@ because the unwind information would be wrong without them.
   unaligned data), `real4`, `real8`, `string` and `stringz`.
 - `.psr`, `.radix` and `.pred.rel` are read but have no effect.
 
+## Instruction set
+
+`IA64AsmTable.def` has the instruction forms. Part 1 has the integer,
+memory, floating-point, branch and basic system instructions. Part 2 adds:
+
+- Parallel compares with zero (`cmp.lt.and p1, p2 = r0, r3` and the
+  others).
+- Multimedia: `padd`, `psub`, `pavg`, `pavgsub`, `pcmp`, `pshladd2`,
+  `pshradd2`, `pmpy2`, `pmpyshr2`, `pack`, `unpack`, `pmin`, `pmax`,
+  `psad1`, `mux1`, `mux2`, `pshl` and `pshr`.
+- Speculation checks: `chk.s.i`, `chk.s.m`, `chk.s` and `chk.a`, and
+  `fchkf`. Their targets use `R_IA64_PCREL21M`, `R_IA64_PCREL21B` and
+  `R_IA64_PCREL21F`, as GNU `as` writes them.
+- Paired floating-point loads (`ldfps`, `ldfpd`, `ldfp8`).
+- 16-byte accesses (`ld16`, `st16`, `cmp8xchg16`), `clz`, `mpy4`,
+  `mpyshl4`, `tf` and `vmsw`.
+- System and TLB instructions: `probe`, `itc`, `itr`, `ptc`, `ptr`,
+  `thash`, `ttag`, `tak`, `tpa`, and moves to and from the indirect
+  register files (`rr[r3]`, `dbr`, `ibr`, `pkr`, `pmc`, `pmd`, `msr`,
+  `cpuid`, `dahr`). A stop follows `itc` and `ptc.g`/`ptc.ga`, as GNU
+  `as` does.
+- `hint`, and `nop.x`, `break.x` and `hint.x` with a 62-bit immediate.
+- Parallel floating-point: `fpcmp`, `fpmin`, `fpmax`, `fpamin`, `fpamax`,
+  `fpcvt`, `fpmerge`, `fprcpa`, `fprsqrta`, `fpmpy`, `fpnmpy`, `fpabs`,
+  `fpneg`, `fpnegabs`, `fswap.nl`, `fswap.nr` and `fsxt`.
+
+The list of forms comes from the instructions that GNU `objdump` decodes
+from random slots of each unit. Each form was checked against GNU `as`
+2.45 with three sets of operands.
+
 ## Limits
 
 - The assembler does not add stops for dependencies (the `-xauto` mode
@@ -110,8 +140,11 @@ because the unwind information would be wrong without them.
 - The unwind information needs the size of each procedure. Data of
   unknown size in a procedure (such as `.skip` with a symbol difference)
   is an error.
-- No `chk`, `ld8.mov` (`@ltoffx`), `break.x`, `nop.x`, rotating register
-  names or multimedia (`padd` and the others) instructions.
+- No `ld8.mov` (`@ltoffx`), no rotating register names (`.rotr`,
+  `.rotf`, `.rotp`) and no instructions with branch tags (`brp`,
+  `mov.ret b = r, tag`).
+- No `lfetch.count` and no `mov dahr = imm` (Itanium 9500). `hint.m`
+  takes only 0 (`@pause`).
 - The DWARF line table has one row for each bundle.
 - Text output (`llvm-mc` without `-filetype=obj`) shows the encoded slot
   of each parsed instruction, not the instruction.
@@ -119,5 +152,7 @@ because the unwind information would be wrong without them.
 ## Tests
 
 - `llvm/test/MC/IA64`: the instruction formats, bundles and stops, the
-  relocations, the unwind sections and the errors.
+  relocations, the unwind sections and the errors. `insns2.s` has one
+  form of each instruction of part 2 of the table, with the bytes of GNU
+  `as`.
 - `llvm/test/CodeGen/IA64/obj-*.ll`: objects from the code generator.

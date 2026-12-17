@@ -66,7 +66,8 @@ MCFixupKindInfo IA64AsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   static const MCFixupKindInfo Infos[IA64::NumTargetFixupKinds] = {
       {"fixup_ia64_imm14", 0, 0, 0},    {"fixup_ia64_imm22", 0, 0, 0},
       {"fixup_ia64_imm64", 0, 0, 0},    {"fixup_ia64_pcrel21b", 0, 0, 0},
-      {"fixup_ia64_pcrel60b", 0, 0, 0},
+      {"fixup_ia64_pcrel60b", 0, 0, 0}, {"fixup_ia64_pcrel21m", 0, 0, 0},
+      {"fixup_ia64_pcrel21f", 0, 0, 0},
   };
   if (mc::isRelocation(Kind) || Kind < FirstTargetFixupKind)
     return MCAsmBackend::getFixupKindInfo(Kind);
@@ -113,6 +114,8 @@ void IA64AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     IA64::orSlot(Bundle, 2, IA64::encodeImm64X(Value));
     break;
   case IA64::fixup_ia64_pcrel21b:
+  case IA64::fixup_ia64_pcrel21m:
+  case IA64::fixup_ia64_pcrel21f:
   case IA64::fixup_ia64_pcrel60b: {
     // Value is target - (bundle + slot). The displacement counts bundles
     // from the start of this bundle.
@@ -120,10 +123,14 @@ void IA64AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     if (Disp & 15)
       Ctx.reportError(Fixup.getLoc(), "the branch target is not a bundle");
     Disp >>= 4;
-    if (Kind == IA64::fixup_ia64_pcrel21b) {
+    if (Kind != IA64::fixup_ia64_pcrel60b) {
       if (!isInt<21>(Disp))
         Ctx.reportError(Fixup.getLoc(), "the branch target is out of range");
-      IA64::orSlot(Bundle, Slot, IA64::encodeTarget21(Disp));
+      IA64::orSlot(
+          Bundle, Slot,
+          Kind == IA64::fixup_ia64_pcrel21m   ? IA64::encodeTarget21M(Disp)
+          : Kind == IA64::fixup_ia64_pcrel21f ? IA64::encodeTarget21F(Disp)
+                                              : IA64::encodeTarget21(Disp));
     } else {
       IA64::orSlot(Bundle, 1, IA64::encodeTarget60L(Disp));
       IA64::orSlot(Bundle, 2, IA64::encodeTarget60X(Disp));

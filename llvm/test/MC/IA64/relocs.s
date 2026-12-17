@@ -20,6 +20,11 @@ f:
         brl.call.sptk.many rp = h#
         br.cond.sptk.few f
         ;;
+        chk.s.m r2, h#
+        chk.a.nc r3, h#
+        ;;
+        fchkf   h#
+        ;;
         .data
         data8   @fptr(h#)
         data8   g# + 8
@@ -39,6 +44,9 @@ f:
 # CHECK-NEXT:     0x41 R_IA64_GPREL64I g 0x0
 # CHECK-NEXT:     0x52 R_IA64_PCREL21B h 0x0
 # CHECK-NEXT:     0x61 R_IA64_PCREL60B h 0x0
+# CHECK-NEXT:     0x80 R_IA64_PCREL21M h 0x0
+# CHECK-NEXT:     0x81 R_IA64_PCREL21B h 0x0
+# CHECK-NEXT:     0x91 R_IA64_PCREL21F h 0x0
 # CHECK-NEXT: }
 # CHECK: Section (5) .rela.data {
 # CHECK-NEXT:     0x0 R_IA64_FPTR64LSB h 0x0
