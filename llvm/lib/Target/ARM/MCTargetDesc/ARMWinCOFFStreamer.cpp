@@ -30,8 +30,6 @@ public:
   void emitWinEHHandlerData(SMLoc Loc) override;
   void emitWindowsUnwindTables() override;
   void emitWindowsUnwindTables(WinEH::FrameInfo *Frame) override;
-
-  void finishImpl() override;
 };
 
 void ARMWinCOFFStreamer::emitWinEHHandlerData(SMLoc Loc) {
@@ -51,13 +49,6 @@ void ARMWinCOFFStreamer::emitWindowsUnwindTables() {
   if (!getNumWinFrameInfos())
     return;
   EHStreamer.Emit(*this);
-}
-
-void ARMWinCOFFStreamer::finishImpl() {
-  emitFrames();
-  emitWindowsUnwindTables();
-
-  MCWinCOFFStreamer::finishImpl();
 }
 }
 
