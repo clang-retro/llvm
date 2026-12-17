@@ -16,6 +16,7 @@
 #include "SuperHInstPrinter.h"
 #include "SuperHMCAsmInfo.h"
 #include "TargetInfo/SuperHTargetInfo.h"
+#include "llvm/ADT/StringExtras.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCELFObjectWriter.h"

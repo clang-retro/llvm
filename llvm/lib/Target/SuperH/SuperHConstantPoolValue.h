@@ -14,6 +14,7 @@
 #ifndef LLVM_LIB_TARGET_SUPERH_SUPERHCONSTANTPOOLVALUE_H
 #define LLVM_LIB_TARGET_SUPERH_SUPERHCONSTANTPOOLVALUE_H
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include <string>
 

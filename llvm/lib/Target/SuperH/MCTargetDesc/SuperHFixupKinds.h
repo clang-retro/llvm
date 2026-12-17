@@ -16,6 +16,7 @@
 #define LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHFIXUPKINDS_H
 
 #include "llvm/MC/MCFixup.h"
+#include "llvm/Support/MathExtras.h"
 
 namespace llvm {
 namespace SH {
