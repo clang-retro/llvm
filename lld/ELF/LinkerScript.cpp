@@ -173,6 +173,10 @@ StringRef LinkerScript::getOutputSectionName(const InputSectionBase *s) const {
                       ".sdata",       ".srodata",    ".gnu.build.attributes"})
     if (isSectionPrefix(v, s->name))
       return v;
+  // The unwind tables and the unwind information of IA-64.
+  for (StringRef v : {".IA_64.unwind_info", ".IA_64.unwind"})
+    if (isSectionPrefix(v, s->name))
+      return v;
 
   return s->name;
 }

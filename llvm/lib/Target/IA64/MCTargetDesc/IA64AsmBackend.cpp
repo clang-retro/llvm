@@ -31,11 +31,6 @@ using namespace llvm;
 
 namespace {
 
-/// Set the bits \p Bits in slot \p Slot of the bundle at \p Bundle.
-void orSlot(uint8_t *Bundle, unsigned Slot, uint64_t Bits) {
-  IA64::setSlot(Bundle, Slot, IA64::getSlot(Bundle, Slot) | Bits);
-}
-
 class IA64AsmBackend : public MCAsmBackend {
   uint8_t OSABI;
 
@@ -105,17 +100,17 @@ void IA64AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   case IA64::fixup_ia64_imm14:
     if (!isInt<14>(int64_t(Value)))
       Ctx.reportError(Fixup.getLoc(), "the value does not fit 14 bits");
-    orSlot(Bundle, Slot, IA64::encodeImm14(int64_t(Value)));
+    IA64::orSlot(Bundle, Slot, IA64::encodeImm14(int64_t(Value)));
     break;
   case IA64::fixup_ia64_imm22:
     if (!isInt<22>(int64_t(Value)))
       Ctx.reportError(Fixup.getLoc(), "the value does not fit 22 bits");
-    orSlot(Bundle, Slot, IA64::encodeImm22(int64_t(Value)));
+    IA64::orSlot(Bundle, Slot, IA64::encodeImm22(int64_t(Value)));
     break;
   case IA64::fixup_ia64_imm64:
     // The fixup is on the L slot (1); the X slot (2) holds the rest.
-    orSlot(Bundle, 1, IA64::encodeImm64L(Value));
-    orSlot(Bundle, 2, IA64::encodeImm64X(Value));
+    IA64::orSlot(Bundle, 1, IA64::encodeImm64L(Value));
+    IA64::orSlot(Bundle, 2, IA64::encodeImm64X(Value));
     break;
   case IA64::fixup_ia64_pcrel21b:
   case IA64::fixup_ia64_pcrel60b: {
@@ -128,10 +123,10 @@ void IA64AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     if (Kind == IA64::fixup_ia64_pcrel21b) {
       if (!isInt<21>(Disp))
         Ctx.reportError(Fixup.getLoc(), "the branch target is out of range");
-      orSlot(Bundle, Slot, IA64::encodeTarget21(Disp));
+      IA64::orSlot(Bundle, Slot, IA64::encodeTarget21(Disp));
     } else {
-      orSlot(Bundle, 1, IA64::encodeTarget60L(Disp));
-      orSlot(Bundle, 2, IA64::encodeTarget60X(Disp));
+      IA64::orSlot(Bundle, 1, IA64::encodeTarget60L(Disp));
+      IA64::orSlot(Bundle, 2, IA64::encodeTarget60X(Disp));
     }
     break;
   }

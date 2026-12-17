@@ -741,6 +741,10 @@ void OutputSection::finalize(Ctx &ctx) {
     else if (first->flags & SHF_LINK_ORDER)
       if (auto *d = first->getLinkOrderDep())
         link = d->getParent()->sectionIndex;
+    // An IA-64 unwind table also has the index of its text section in
+    // sh_info, as the assembler and GNU ld write it.
+    if (ctx.arg.emachine == EM_IA_64 && type == SHT_IA_64_UNWIND)
+      info = link;
   }
 
   if (type == SHT_GROUP) {

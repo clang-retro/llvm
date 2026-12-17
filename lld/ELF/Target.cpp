@@ -85,6 +85,8 @@ void elf::setTarget(Ctx &ctx) {
     return setSPARCTargetInfo(ctx);
   case EM_SPARCV9:
     return setSPARCV9TargetInfo(ctx);
+  case EM_IA_64:
+    return setIA64TargetInfo(ctx);
   case EM_S390:
     return setSystemZTargetInfo(ctx);
   case EM_X86_64:

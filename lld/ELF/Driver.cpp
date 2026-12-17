@@ -184,6 +184,7 @@ static std::tuple<ELFKind, uint16_t, uint8_t> parseEmulation(Ctx &ctx,
           .Case("elf_iamcu", {ELF32LEKind, EM_IAMCU})
           .Cases({"elf32_sparc", "elf32_sparc_sol2"}, {ELF32BEKind, EM_SPARC})
           .Case("elf64_sparc", {ELF64BEKind, EM_SPARCV9})
+          .Case("elf64_ia64", {ELF64LEKind, EM_IA_64})
           .Case("msp430elf", {ELF32LEKind, EM_MSP430})
           .Case("m68kelf", {ELF32BEKind, EM_68K})
           .Case("moself", {ELF32LEKind, EM_MOS})
@@ -1350,7 +1351,7 @@ static bool getIsRela(Ctx &ctx, opt::InputArgList &args) {
   // The psABI specifies the default relocation entry format.
   bool rela = is_contained({EM_AARCH64, EM_AMDGPU, EM_HEXAGON, EM_LOONGARCH,
                             EM_PPC, EM_PPC64, EM_RISCV, EM_S390, EM_SPARC,
-                            EM_SPARCV9, EM_X86_64},
+                            EM_SPARCV9, EM_X86_64, EM_IA_64},
                            ctx.arg.emachine);
   // If -z rel or -z rela is specified, use the last option.
   for (auto *arg : args.filtered(OPT_z)) {
@@ -2106,6 +2107,12 @@ static void setConfigs(Ctx &ctx, opt::InputArgList &args) {
   ctx.arg.checkDynamicRelocs =
       args.hasFlag(OPT_check_dynamic_relocations,
                    OPT_no_check_dynamic_relocations, checkDynamicRelocsDefault);
+  // IA-64: an unwind table entry gives the code addresses relative to the
+  // start of the segment of the table (@segrel), and the unwinders use the
+  // segment of the code. Keep the read-only data and the code in one segment,
+  // as GNU ld does, so that the two segments are the same.
+  if (m == EM_IA_64 && !args.hasArg(OPT_rosegment))
+    ctx.arg.singleRoRx = true;
   ctx.arg.tocOptimize =
       args.hasFlag(OPT_toc_optimize, OPT_no_toc_optimize, m == EM_PPC64);
   ctx.arg.pcRelOptimize =

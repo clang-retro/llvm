@@ -97,6 +97,11 @@ enum RelExpr {
   RE_MIPS_OSEC_LOCAL_PAGE,
   RE_MIPS_TLSGD,
   RE_MIPS_TLSLD,
+  // IA-64: the offset from the start of the segment of the relocated
+  // section (@segrel), and from the start of the output section of the
+  // symbol (@secrel).
+  RE_IA64_SEGREL,
+  RE_IA64_SECREL,
   RE_PPC32_PLTREL,
   RE_PPC64_CALL,
   RE_PPC64_CALL_PLT,

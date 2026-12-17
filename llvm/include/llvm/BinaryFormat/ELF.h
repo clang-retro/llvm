@@ -1503,6 +1503,10 @@ enum {
   // MTE memory tag segment type
   PT_AARCH64_MEMTAG_MTE = 0x70000002,
 
+  // IA-64 program header types.
+  PT_IA_64_ARCHEXT = 0x70000000, // Architecture extensions
+  PT_IA_64_UNWIND = 0x70000001,  // Unwind table
+
   // MIPS program header types.
   PT_MIPS_REGINFO = 0x70000000,  // Register usage information.
   PT_MIPS_RTPROC = 0x70000001,   // Runtime procedure table.

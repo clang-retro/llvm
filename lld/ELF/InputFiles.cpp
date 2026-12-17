@@ -1921,6 +1921,8 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
     return EM_SPARC;
   case Triple::sparcv9:
     return EM_SPARCV9;
+  case Triple::ia64:
+    return EM_IA_64;
   case Triple::systemz:
     return EM_S390;
   case Triple::x86:

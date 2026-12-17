@@ -188,8 +188,11 @@ void elf::addReservedSymbols(Ctx &ctx) {
   // the .got section.
   // We do not allow _GLOBAL_OFFSET_TABLE_ to be defined by input objects as the
   // correctness of some relocations depends on its value.
-  StringRef gotSymName =
-      (ctx.arg.emachine == EM_PPC64) ? ".TOC." : "_GLOBAL_OFFSET_TABLE_";
+  // On IA-64, __gp (the global pointer) is the start of .got.
+  StringRef gotSymName = ctx.arg.emachine == EM_PPC64 ? ".TOC."
+                         : ctx.arg.emachine == EM_IA_64
+                             ? "__gp"
+                             : "_GLOBAL_OFFSET_TABLE_";
 
   if (Symbol *s = ctx.symtab->find(gotSymName)) {
     if (s->isDefined()) {
@@ -2145,6 +2148,9 @@ template <class ELFT> void Writer<ELFT>::finalizeSections() {
       // PT_ARM_EXIDX is the ARM EHABI equivalent of PT_GNU_EH_FRAME
       addPhdrForSection(SHT_ARM_EXIDX, PT_ARM_EXIDX, PF_R);
     }
+    if (ctx.arg.emachine == EM_IA_64)
+      // The unwinder finds the unwind table with PT_IA_64_UNWIND.
+      addPhdrForSection(SHT_IA_64_UNWIND, PT_IA_64_UNWIND, PF_R);
     if (ctx.arg.emachine == EM_MIPS) {
       // Add separate segments for MIPS-specific sections.
       addPhdrForSection(SHT_MIPS_REGINFO, PT_MIPS_REGINFO, PF_R);
@@ -2644,7 +2650,16 @@ template <class ELFT> void Writer<ELFT>::fixSectionAlignments() {
   prev = nullptr;
   for (auto &ph : ctx.phdrs)
     if (ph->p_type == PT_LOAD && ph->firstSec) {
+      bool hadAddr = ph->firstSec->addrExpr != nullptr;
       pageAlign(ph.get());
+      // IA-64: the data of an executable is in region 3, as with GNU ld. The
+      // text is in region 2 (the image base).
+      if (ctx.arg.emachine == EM_IA_64 && !hadAddr && !ctx.arg.isPic &&
+          (ph->p_flags & PF_W) && prev && !(prev->p_flags & PF_W))
+        ph->firstSec->addrExpr = [inner = ph->firstSec->addrExpr]() {
+          uint64_t a = inner().getValue();
+          return ExprValue(a >> 61 == 2 ? a + (uint64_t(1) << 61) : a);
+        };
       prev = ph.get();
     }
 }
