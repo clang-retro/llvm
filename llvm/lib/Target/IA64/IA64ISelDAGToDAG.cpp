@@ -369,8 +369,9 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
     // Loading a predicate: a predicate can't be loaded from memory directly, so
     // load the bool byte and test it != 0 (ld1 ;; cmp.ne dst = byte, r0).
     if (LD->getMemoryVT() == MVT::i1) {
-      SDNode *Byte = CurDAG->getMachineNode(IA64::LD1, dl, MVT::i64, MVT::Other,
-                                            Address, Chain);
+      MachineSDNode *Byte = CurDAG->getMachineNode(IA64::LD1, dl, MVT::i64,
+                                                   MVT::Other, Address, Chain);
+      CurDAG->setNodeMemRefs(Byte, {LD->getMemOperand()});
       SDValue Pred = SDValue(
           CurDAG->getMachineNode(IA64::CMPNE, dl, MVT::i1, SDValue(Byte, 0),
                                  CurDAG->getRegister(IA64::r0, MVT::i64)),
@@ -424,8 +425,9 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
       default:
         report_fatal_error("IA64: unexpected sign-extending load width");
       }
-      SDNode *Ld =
+      MachineSDNode *Ld =
           CurDAG->getMachineNode(Opc, dl, MVT::i64, MVT::Other, Address, Chain);
+      CurDAG->setNodeMemRefs(Ld, {LD->getMemOperand()});
       SDNode *Sxt =
           CurDAG->getMachineNode(SxtOpc, dl, MVT::i64, SDValue(Ld, 0));
       ReplaceUses(SDValue(N, 0), SDValue(Sxt, 0)); // sign-extended value
@@ -433,8 +435,12 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
       CurDAG->RemoveDeadNode(N);
       return;
     }
-    CurDAG->SelectNodeTo(N, Opc, N->getValueType(0), MVT::Other, Address,
-                         Chain);
+    // Keep the memory operand: alias analysis, the schedulers and
+    // IA64Speculate need it.
+    MachineMemOperand *LdMMO = LD->getMemOperand();
+    SDNode *Ld = CurDAG->SelectNodeTo(N, Opc, N->getValueType(0), MVT::Other,
+                                      Address, Chain);
+    CurDAG->setNodeMemRefs(cast<MachineSDNode>(Ld), {LdMMO});
     return;
   }
 
@@ -461,7 +467,10 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
                       IA64::TPCADDS, dl, MVT::i64, Zero,
                       CurDAG->getTargetConstant(1, dl, MVT::i64), Value),
                   0);
-      CurDAG->SelectNodeTo(N, IA64::ST1, MVT::Other, Address, Wide, Chain);
+      MachineMemOperand *StMMO = ST->getMemOperand();
+      SDNode *St =
+          CurDAG->SelectNodeTo(N, IA64::ST1, MVT::Other, Address, Wide, Chain);
+      CurDAG->setNodeMemRefs(cast<MachineSDNode>(St), {StMMO});
       return;
     }
 
@@ -503,7 +512,10 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
       }
     }
     // ST* operands are (dstPtr, value): address first, then the stored value.
-    CurDAG->SelectNodeTo(N, Opc, MVT::Other, Address, Value, Chain);
+    MachineMemOperand *StMMO = ST->getMemOperand();
+    SDNode *St =
+        CurDAG->SelectNodeTo(N, Opc, MVT::Other, Address, Value, Chain);
+    CurDAG->setNodeMemRefs(cast<MachineSDNode>(St), {StMMO});
     return;
   }
   }

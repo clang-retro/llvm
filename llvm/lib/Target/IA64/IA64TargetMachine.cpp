@@ -38,6 +38,8 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeIA64Target() {
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeIA64DAGToDAGISelLegacyPass(PR);
+  initializeIA64DataSpeculationPass(PR);
+  initializeIA64CheckLoadFixupPass(PR);
 }
 
 static Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
@@ -210,11 +212,16 @@ void IA64PassConfig::addPreRegAlloc() {
   // Software pipelining of the counted loops (br.cloop).
   if (EnableIA64Pipeliner)
     addPass(&MachinePipelinerID);
+  // Move loads above the stores that can alias them (ld.a and ld.c).
+  addPass(createIA64DataSpeculationPass());
   // Give the caller its ar.lc back in a function with counted loops.
   addPass(createIA64SaveLoopCountPass());
 }
 
 void IA64PassConfig::addPreEmitPass() {
+  // Check that each check load has its advanced load in the same register.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createIA64CheckLoadFixupPass());
   // Insert stop bits so the assembler can bundle correctly.
   addPass(createIA64BundlingPass());
   // Order the instructions of each group for fewer bundles.

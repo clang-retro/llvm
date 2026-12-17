@@ -184,6 +184,22 @@ void IA64AsmPrinter::emitInstruction(const MachineInstr *MI) {
 // Print an inline-asm operand referenced by a '$N' substitution. We handle the
 // no-modifier register and immediate cases (covering the 'r'/'f' and immediate
 // constraints); anything else defers to the generic AsmPrinter handler.
+/// Return the name of register \p Reg for the inline assembly of \p MI.
+/// The integrated assembler parses each inline assembly statement alone: it
+/// does not see the alloc of the function, so it cannot know which register
+/// out0-out7 name. Give these as rN, from the alloc of the function.
+static std::string inlineAsmRegName(const MachineInstr *MI, MCRegister Reg) {
+  if (Reg >= IA64::out0 && Reg <= IA64::out7) {
+    for (const MachineBasicBlock &MBB : *MI->getMF())
+      for (const MachineInstr &A : MBB)
+        if (A.getOpcode() == IA64::ALLOC)
+          return "r" +
+                 std::to_string(32 + A.getOperand(1).getImm() +
+                                A.getOperand(2).getImm() + (Reg - IA64::out0));
+  }
+  return IA64InstPrinter::getRegisterName(Reg);
+}
+
 bool IA64AsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                                      const char *ExtraCode, raw_ostream &O) {
   if (ExtraCode && ExtraCode[0])
@@ -193,7 +209,7 @@ bool IA64AsmPrinter::PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
   const MachineOperand &MO = MI->getOperand(OpNo);
   switch (MO.getType()) {
   case MachineOperand::MO_Register:
-    O << IA64InstPrinter::getRegisterName(MO.getReg().asMCReg());
+    O << inlineAsmRegName(MI, MO.getReg().asMCReg());
     return false;
   case MachineOperand::MO_Immediate:
     O << MO.getImm();
@@ -215,7 +231,7 @@ bool IA64AsmPrinter::PrintAsmMemoryOperand(const MachineInstr *MI,
   const MachineOperand &MO = MI->getOperand(OpNo);
   if (!MO.isReg())
     return true;
-  O << '[' << IA64InstPrinter::getRegisterName(MO.getReg().asMCReg()) << ']';
+  O << '[' << inlineAsmRegName(MI, MO.getReg().asMCReg()) << ']';
   return false;
 }
 

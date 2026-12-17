@@ -28,6 +28,7 @@ add_llvm_target(IA64CodeGen
   IA64MachineFunctionInfo.cpp
   IA64RegisterInfo.cpp
   IA64SaveLoopCount.cpp
+  IA64Speculate.cpp
   IA64SelectionDAGInfo.cpp
   IA64Subtarget.cpp
   IA64TargetMachine.cpp

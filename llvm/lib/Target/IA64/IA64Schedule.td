@@ -68,6 +68,7 @@ def WriteIA64MM : SchedWrite;      // Multimedia: shr/shl by register, mix,
 def WriteIA64MovL : SchedWrite;    // movl (L+X, I port).
 def WriteIA64Load : SchedWrite;    // Integer load (M0, M1).
 def WriteIA64FLoad : SchedWrite;   // FP load (M0, M1, from the L2).
+def WriteIA64LdC : SchedWrite;     // Check load (ld.c) that hits the ALAT.
 def WriteIA64Store : SchedWrite;   // Integer or FP store (M2, M3).
 def WriteIA64Atomic : SchedWrite;  // cmpxchg.
 def WriteIA64GetF : SchedWrite;    // getf (FR to GR).
@@ -90,6 +91,9 @@ def : WriteRes<WriteIA64MovL, [IA64PortInt]> { let Latency = 1; }
 def : WriteRes<WriteIA64Load, [IA64PortLoad]> { let Latency = 1; }
 // M + 1 with M = 5 (L2 hit).
 def : WriteRes<WriteIA64FLoad, [IA64PortLoad]> { let Latency = 6; }
+// A check load that hits the ALAT gives its value with no latency (Itanium 2
+// manual, table 4-1); the consumer is in the next instruction group.
+def : WriteRes<WriteIA64LdC, [IA64PortLoad]> { let Latency = 1; }
 def : WriteRes<WriteIA64Store, [IA64PortStore]> { let Latency = 1; }
 // cmpxchg reads and writes the L1D. Use the L2 latency, because the manual
 // gives no lower value.
@@ -114,8 +118,9 @@ def : InstRW<[WriteIA64Shift], (instregex
 def : InstRW<[WriteIA64MM], (instregex
   "^(SHL|SHRU|SHRS|POPCNT|MIX[124][LR])$")>;
 def : InstRW<[WriteIA64MovL], (instregex "^MOVL")>;
-def : InstRW<[WriteIA64Load], (instregex "^LD[1248]$")>;
-def : InstRW<[WriteIA64FLoad], (instregex "^LDF")>;
+def : InstRW<[WriteIA64Load], (instregex "^LD[1248](_A)?$")>;
+def : InstRW<[WriteIA64FLoad], (instregex "^LDF(4|8|E|_FILL)(_A)?$")>;
+def : InstRW<[WriteIA64LdC], (instregex "^LDF?[1248]_C$")>;
 def : InstRW<[WriteIA64Store], (instregex "^ST[1248]$", "^STF")>;
 def : InstRW<[WriteIA64Atomic], (instregex "^CMPXCHG")>;
 def : InstRW<[WriteIA64GetF], (instregex "^GETF")>;

@@ -626,6 +626,43 @@ let canFoldAsLoad = 1, mayLoad = 1 in {
     "ldfe $dst = [$srcPtr]">, isM;
 }
 
+// Data speculation (advanced loads). IA64Speculate moves a load above the
+// stores that can change its memory: "ld.a" loads early and writes an ALAT
+// entry for its target register; a store to the same address removes the
+// entry. "ld.c.clr" stays where the load was. If the ALAT entry is still there,
+// it keeps the register value and costs nothing; else it loads again. The
+// check has the target of the advanced load as a tied input, so the register
+// allocator gives both the same register. IA64Speculate checks this after
+// register allocation and makes the check a plain load if not.
+let mayLoad = 1 in {
+  def LD1_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld1.a $dst = [$srcPtr]">, isM;
+  def LD2_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld2.a $dst = [$srcPtr]">, isM;
+  def LD4_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld4.a $dst = [$srcPtr]">, isM;
+  def LD8_A : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$srcPtr),
+    "ld8.a $dst = [$srcPtr]">, isM;
+  def LDF4_A : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfs.a $dst = [$srcPtr]">, isM;
+  def LDF8_A : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
+    "ldfd.a $dst = [$srcPtr]">, isM;
+  let Constraints = "$dst = $prev" in {
+    def LD1_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld1.c.clr $dst = [$srcPtr]">, isM;
+    def LD2_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld2.c.clr $dst = [$srcPtr]">, isM;
+    def LD4_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld4.c.clr $dst = [$srcPtr]">, isM;
+    def LD8_C : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$prev, GR:$srcPtr),
+      "ld8.c.clr $dst = [$srcPtr]">, isM;
+    def LDF4_C : AForm<0x03, 0x0b, (outs FP:$dst), (ins FP:$prev, GR:$srcPtr),
+      "ldfs.c.clr $dst = [$srcPtr]">, isM;
+    def LDF8_C : AForm<0x03, 0x0b, (outs FP:$dst), (ins FP:$prev, GR:$srcPtr),
+      "ldfd.c.clr $dst = [$srcPtr]">, isM;
+  }
+}
+
 def POPCNT : AForm_DAG<0x03, 0x0b, (outs GR:$dst), (ins GR:$src),
   "popcnt $dst = $src", [(set GR:$dst, (ctpop GR:$src))]>, isI;
 
