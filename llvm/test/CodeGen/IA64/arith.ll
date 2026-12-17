@@ -16,7 +16,6 @@ define i64 @add_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    add r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp add_i64#
   %r = add i64 %a, %b
@@ -33,7 +32,6 @@ define i64 @sub_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    sub r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp sub_i64#
   %r = sub i64 %a, %b
@@ -50,7 +48,6 @@ define i64 @and_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    and r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp and_i64#
   %r = and i64 %a, %b
@@ -67,7 +64,6 @@ define i64 @or_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    or r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp or_i64#
   %r = or i64 %a, %b
@@ -84,7 +80,6 @@ define i64 @xor_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    xor r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp xor_i64#
   %r = xor i64 %a, %b
@@ -101,7 +96,6 @@ define i64 @shl_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    shl r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp shl_i64#
   %r = shl i64 %a, %b
@@ -118,7 +112,6 @@ define i64 @lshr_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    shr.u r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp lshr_i64#
   %r = lshr i64 %a, %b
@@ -135,7 +128,6 @@ define i64 @ashr_i64(i64 %a, i64 %b) {
 ; CHECK-NEXT:    shr r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp ashr_i64#
   %r = ashr i64 %a, %b
@@ -152,7 +144,6 @@ define i32 @add_i32(i32 %a, i32 %b) {
 ; CHECK-NEXT:    add r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp add_i32#
   %r = add i32 %a, %b
@@ -169,7 +160,6 @@ define i32 @sub_i32(i32 %a, i32 %b) {
 ; CHECK-NEXT:    sub r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp sub_i32#
   %r = sub i32 %a, %b

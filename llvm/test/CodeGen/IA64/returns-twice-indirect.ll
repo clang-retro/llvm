@@ -65,7 +65,6 @@ define i64 @indirect_returns_twice(ptr %fp, i64 %v) {
 ; CHECK-NEXT:    mov rp = r35
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 64, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp indirect_returns_twice#
   %r = call i64 %fp() returns_twice

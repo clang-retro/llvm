@@ -37,7 +37,6 @@ define void @call_fp(ptr %fp) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp call_fp#
   call void %fp()
@@ -50,6 +49,7 @@ define i64 @call_fp_ret(ptr %fp, i64 %a) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r34
 ; CHECK-NEXT:    alloc r34 = ar.pfs,0,4,1,0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r35
 ; CHECK-NEXT:    mov r35 = rp
 ; CHECK-NEXT:    .fframe 32
@@ -72,7 +72,6 @@ define i64 @call_fp_ret(ptr %fp, i64 %a) {
 ; CHECK-NEXT:    mov rp = r35
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp call_fp_ret#
   %r = call i64 %fp(i64 %a)
@@ -85,6 +84,7 @@ define ptr @func_addr() {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r32
 ; CHECK-NEXT:    alloc r32 = ar.pfs,0,1,0,0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    addl r3 = @ltoff(@fptr(target#)), r1
 ; CHECK-NEXT:    ;;

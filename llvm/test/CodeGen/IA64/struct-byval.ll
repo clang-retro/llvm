@@ -19,7 +19,6 @@ define i64 @pass_struct(%struct.two %s) {
 ; CHECK-NEXT:    add r8 = r32, r33
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp pass_struct#
   %a = extractvalue %struct.two %s, 0
@@ -39,7 +38,6 @@ define %struct.two @ret_struct(i64 %a, i64 %b) {
 ; CHECK-NEXT:    mov r8 = r32
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp ret_struct#
   %s0 = insertvalue %struct.two undef, i64 %a, 0
@@ -71,7 +69,6 @@ define i64 @call_struct(i64 %a, i64 %b) {
 ; CHECK-NEXT:    mov rp = r35
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp call_struct#
   %s0 = insertvalue %struct.two undef, i64 %a, 0

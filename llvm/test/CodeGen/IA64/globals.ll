@@ -60,7 +60,6 @@ define void @store_g(i64 %v) {
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    st8 [r3] = r32
 ; CHECK-NEXT:    mov ar.pfs = r33
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp store_g#
   store i64 %v, ptr @g

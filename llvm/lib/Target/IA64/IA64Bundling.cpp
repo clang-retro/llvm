@@ -7,22 +7,27 @@
 //===----------------------------------------------------------------------===//
 //
 // Add stops (;;) where required to prevent read-after-write and write-after-
-// write dependencies for registers.
+// write dependencies for registers. The architecture allows some RAW pairs in
+// one instruction group, and this pass uses them as the assembler's
+// dependency checks (IA64DepCheck) do:
+//   - an integer compare (or any predicate write that is not an FP compare)
+//     and a branch on its predicate;
+//   - a move to a branch register (b6, rp) and a branch through it;
+//   - a move to ar.pfs and a return.
 //
-// FIXME: actual bundle formation is left to the assembler; this only inserts
-// stop bits.
+// The object streamer forms the bundles; this pass only inserts stop bits.
 //
 //===----------------------------------------------------------------------===//
 
 #include "IA64.h"
+#include "IA64RegisterInfo.h"
 #include "MCTargetDesc/IA64MCTargetDesc.h"
-#include "llvm/ADT/SetOperations.h"
+#include "llvm/ADT/DenseMap.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetSubtargetInfo.h"
-#include <set>
 
 using namespace llvm;
 
@@ -54,9 +59,24 @@ struct IA64BundlingPass : public MachineFunctionPass {
 private:
   const TargetInstrInfo *TII = nullptr;
 
+  /// The kind of the instruction that wrote a pending register. It selects
+  /// the RAW exceptions.
+  enum WriterKind : uint8_t {
+    PlainWriter,
+    IntPredWriter, // A predicate write that is not an FP compare.
+    MovToBR,       // A move to a branch register.
+    MovToPFS,      // A move to ar.pfs.
+  };
+
   // Ugly carried state, but pending writes can cross basic blocks. Taken
   // branches end instruction groups, so only fallthrough code matters.
-  std::set<unsigned> PendingRegWrites;
+  DenseMap<unsigned, WriterKind> PendingRegWrites;
+
+  /// Return the writer kind of \p MI for its def \p Reg.
+  WriterKind writerKind(const MachineInstr &MI, Register Reg) const;
+  /// True if \p MI can read \p Reg in the group in which a writer of kind
+  /// \p K wrote it.
+  static bool isAllowedRAW(const MachineInstr &MI, Register Reg, WriterKind K);
 
   // Likewise carried across blocks: an alloc writes the RSE/CFM and must be
   // separated from a later call by a stop. The alloc commonly lives in the
@@ -72,6 +92,41 @@ char IA64BundlingPass::ID = 0;
 /// createIA64BundlingPass - Returns a pass that adds STOP (;;) instructions
 /// where inter-instruction register dependencies require them.
 FunctionPass *llvm::createIA64BundlingPass() { return new IA64BundlingPass(); }
+
+IA64BundlingPass::WriterKind
+IA64BundlingPass::writerKind(const MachineInstr &MI, Register Reg) const {
+  if (IA64::PRRegClass.contains(Reg)) {
+    // fcmp and fclass (F unit) read FP registers; their predicates need a
+    // stop before a branch.
+    for (const MachineOperand &MO : MI.uses())
+      if (MO.isReg() && MO.getReg() && IA64::FPRegClass.contains(MO.getReg()))
+        return PlainWriter;
+    return IntPredWriter;
+  }
+  if (MI.isCall())
+    return PlainWriter;
+  if (Reg == IA64::rp || Reg == IA64::B6)
+    return MovToBR;
+  if (Reg == IA64::AR_PFS)
+    return MovToPFS;
+  return PlainWriter;
+}
+
+bool IA64BundlingPass::isAllowedRAW(const MachineInstr &MI, Register Reg,
+                                    WriterKind K) {
+  bool IsBranch = MI.isBranch() || MI.isCall() || MI.isReturn();
+  switch (K) {
+  case IntPredWriter:
+    return IsBranch;
+  case MovToBR:
+    return IsBranch;
+  case MovToPFS:
+    return MI.isReturn();
+  case PlainWriter:
+    return false;
+  }
+  llvm_unreachable("unknown writer kind");
+}
 
 bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
   bool Changed = false;
@@ -94,36 +149,33 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
       continue;
     }
 
-    std::set<unsigned> CurrentReads, CurrentWrites, OrigWrites;
-    for (const MachineOperand &MO : MI.operands()) {
-      if (!MO.isReg())
-        continue;
-      if (MO.isUse()) // TODO: exclude p0
-        CurrentReads.insert(MO.getReg());
-      if (MO.isDef()) { // TODO: exclude p0
-        CurrentWrites.insert(MO.getReg());
-        OrigWrites.insert(MO.getReg());
-      }
-    }
-
     // Does this instruction read or write any register that is pending a
     // write (i.e. not yet separated from its writer by a stop)?
-    set_intersect(CurrentReads, PendingRegWrites);
-    set_intersect(CurrentWrites, PendingRegWrites);
+    bool Conflict = RSEWrite && MI.isCall();
+    for (const MachineOperand &MO : MI.operands()) {
+      if (Conflict)
+        break;
+      if (!MO.isReg() || !MO.getReg())
+        continue;
+      auto It = PendingRegWrites.find(MO.getReg());
+      if (It == PendingRegWrites.end())
+        continue;
+      Conflict = MO.isDef() || !isAllowedRAW(MI, MO.getReg(), It->second);
+    }
 
-    if ((RSEWrite && MI.isCall()) ||
-        !(CurrentReads.empty() && CurrentWrites.empty())) {
+    if (Conflict) {
       // Conflict (or the forced stop after an alloc): insert a stop before this
       // instruction and reset the pending set to this instruction's writes.
       BuildMI(MBB, MI, MI.getDebugLoc(), TII->get(IA64::STOP));
-      PendingRegWrites = OrigWrites;
+      PendingRegWrites.clear();
       Changed = true;
       RSEWrite = false;
       ++StopBitsAdded;
-    } else {
-      // No conflict: accumulate this instruction's writes.
-      set_union(PendingRegWrites, OrigWrites);
     }
+    // Accumulate this instruction's writes.
+    for (const MachineOperand &MO : MI.operands())
+      if (MO.isReg() && MO.isDef() && MO.getReg())
+        PendingRegWrites[MO.getReg()] = writerKind(MI, MO.getReg());
 
     // An alloc writes into the RSE and has to be separated from calls.
     if (MI.getOpcode() == IA64::ALLOC)

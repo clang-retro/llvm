@@ -29,7 +29,6 @@ define half @trunc_f32_to_f16(float %x) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp trunc_f32_to_f16#
   %r = fptrunc float %x to half
@@ -42,13 +41,13 @@ define half @trunc_f64_to_f16(double %x) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,3,1,0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r34
 ; CHECK-NEXT:    mov r34 = rp
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    mov r32 = r1
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = __truncdfhf2#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32
@@ -56,7 +55,6 @@ define half @trunc_f64_to_f16(double %x) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp trunc_f64_to_f16#
   %r = fptrunc double %x to half
@@ -69,13 +67,13 @@ define half @trunc_f80_to_f16(x86_fp80 %x) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,3,2,0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r34
 ; CHECK-NEXT:    mov r34 = rp
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    mov r32 = r1
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = __truncxfhf2#
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r32
@@ -83,7 +81,6 @@ define half @trunc_f80_to_f16(x86_fp80 %x) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp trunc_f80_to_f16#
   %r = fptrunc x86_fp80 %x to half
@@ -96,6 +93,7 @@ define float @ext_f16_to_f32(half %x) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,3,1,0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r34
 ; CHECK-NEXT:    mov r34 = rp
 ; CHECK-NEXT:    .fframe 32
@@ -111,7 +109,6 @@ define float @ext_f16_to_f32(half %x) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp ext_f16_to_f32#
   %r = fpext half %x to float
@@ -124,6 +121,7 @@ define double @ext_f16_to_f64(half %x) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,3,1,0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r34
 ; CHECK-NEXT:    mov r34 = rp
 ; CHECK-NEXT:    .fframe 32
@@ -139,7 +137,6 @@ define double @ext_f16_to_f64(half %x) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp ext_f16_to_f64#
   %r = fpext half %x to double
@@ -152,6 +149,7 @@ define x86_fp80 @ext_f16_to_f80(half %x) {
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r33
 ; CHECK-NEXT:    alloc r33 = ar.pfs,0,3,1,0
+; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    .save rp, r34
 ; CHECK-NEXT:    mov r34 = rp
 ; CHECK-NEXT:    .fframe 32
@@ -167,7 +165,6 @@ define x86_fp80 @ext_f16_to_f80(half %x) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp ext_f16_to_f80#
   %r = fpext half %x to x86_fp80
@@ -187,7 +184,6 @@ define void @load_store_f16(ptr %p, ptr %q) {
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    st2 [r33] = r3
 ; CHECK-NEXT:    mov ar.pfs = r34
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp load_store_f16#
   %v = load half, ptr %p

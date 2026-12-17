@@ -22,7 +22,6 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    adds r3 = 4, r0
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    cmp.gtu p6, p0 = r32, r3
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    (p6) brl.cond.sptk .LBB0_8
 ; CHECK-NEXT:  // %bb.1: // %entry
 ; CHECK-NEXT:    adds r3 = 3, r0
@@ -37,7 +36,6 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    ld8 r3 = [r3]
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov b6 = r3
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    (p0) br.cond.sptk b6
 ; CHECK-NEXT:  .LBB0_2: // %c0
 ; CHECK-NEXT:    adds out0 = 10, r0
@@ -71,7 +69,6 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    mov rp = r34
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
-; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:    .endp jt#
 entry:
