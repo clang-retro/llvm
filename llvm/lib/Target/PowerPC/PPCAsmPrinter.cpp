@@ -33,6 +33,7 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/Twine.h"
+#include "llvm/BinaryFormat/COFF.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/BinaryFormat/MachO.h"
 #include "llvm/CodeGen/AsmPrinter.h"
@@ -57,6 +58,7 @@
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCInstBuilder.h"
+#include "llvm/MC/MCSectionCOFF.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSectionMachO.h"
 #include "llvm/MC/MCSectionXCOFF.h"
@@ -259,6 +261,35 @@ public:
   void emitFunctionBodyStart() override;
   void emitFunctionBodyEnd() override;
   void emitInstruction(const MachineInstr *MI) override;
+};
+
+/// PPCWinNTAsmPrinter - PowerPC assembly printer for Windows NT (COFF).
+///
+/// A function "f" has two symbols. "f" is its function descriptor: two words
+/// that hold the address of the first instruction and the TOC base of the
+/// module. "..f" is its first instruction. Function pointers, the entry point
+/// and exports refer to the descriptor; direct calls go to "..f". The
+/// descriptor is put in the function's own section, just before the code, so
+/// that it is in the COMDAT of the function.
+///
+/// The TOC entries of the object are in the section ".toc". The linker puts
+/// all ".toc" sections together and defines ".TOC." 32 KB after their start.
+class PPCWinNTAsmPrinter : public PPCAsmPrinter {
+public:
+  static char ID;
+
+  explicit PPCWinNTAsmPrinter(TargetMachine &TM,
+                              std::unique_ptr<MCStreamer> Streamer)
+      : PPCAsmPrinter(TM, std::move(Streamer), ID) {}
+
+  StringRef getPassName() const override {
+    return "Windows NT PPC Assembly Printer";
+  }
+
+  void SetupMachineFunction(MachineFunction &MF) override;
+  void emitFunctionEntryLabel() override;
+  void emitEndOfAsmFile(Module &M) override;
+  void emitGlobalAlias(const Module &M, const GlobalAlias &GA) override;
 };
 
 class PPCAIXAsmPrinter : public PPCAsmPrinter {
@@ -794,6 +825,10 @@ static MCSymbol *getMCSymbolForTOCPseudoMO(const MachineOperand &MO,
                                            AsmPrinter &AP) {
   switch (MO.getType()) {
   case MachineOperand::MO_GlobalAddress:
+    // Windows NT: the import address table slot of a dllimport symbol.
+    if (MO.getTargetFlags() == PPCII::MO_DLLIMPORT)
+      return AP.OutContext.getOrCreateSymbol(
+          Twine("__imp_") + AP.getSymbol(MO.getGlobal())->getName());
     return AP.getSymbol(MO.getGlobal());
   case MachineOperand::MO_ConstantPoolIndex:
     return AP.GetCPISymbol(MO.getIndex());
@@ -1100,6 +1135,18 @@ void PPCAsmPrinter::emitInstruction(const MachineInstr *MI) {
     // 'MOSymbol'. Said TOC entry will be synthesized later.
     MCSymbol *TOCEntry =
         lookUpOrCreateTOCEntry(MOSymbol, getTOCEntryTypeForMO(MO), VK);
+
+    // Windows NT: "lwz rN, entry@toc(r2)". The linker puts the offset of the
+    // entry from the TOC base in the displacement.
+    if (Subtarget->isWinNTABI()) {
+      TmpInst.getOperand(1) =
+          MCOperand::createExpr(symbolWithSpecifier(TOCEntry, PPC::S_TOC));
+      if (isVerbose())
+        OutStreamer->getCommentOS() << MO << '\n';
+      EmitToStreamer(*OutStreamer, TmpInst);
+      return;
+    }
+
     const MCExpr *Exp = MCSymbolRefExpr::create(TOCEntry, OutContext);
 
     // AIX uses the label directly as the lwz displacement operand for
@@ -3600,6 +3647,88 @@ void PPCDarwinAsmPrinter::emitEndOfAsmFile(Module &M) {
 
 char PPCDarwinAsmPrinter::ID = 0;
 
+/// Set the symbols of the function: CurrentFnSym is the first instruction
+/// ("..f") and CurrentFnDescSym is the function descriptor ("f").
+void PPCWinNTAsmPrinter::SetupMachineFunction(MachineFunction &MF) {
+  AsmPrinter::SetupMachineFunction(MF);
+  CurrentFnDescSym = CurrentFnSym;
+  CurrentFnSym =
+      getObjFileLowering().getFunctionEntryPointSymbol(&MF.getFunction(), TM);
+  if (CurrentFnSymForSize == CurrentFnDescSym)
+    CurrentFnSymForSize = CurrentFnSym;
+}
+
+/// Emit the function descriptor and then the label of the first instruction.
+void PPCWinNTAsmPrinter::emitFunctionEntryLabel() {
+  const Function &F = MF->getFunction();
+  emitLinkage(&F, CurrentFnDescSym);
+  OutStreamer->emitLabel(CurrentFnDescSym);
+  OutStreamer->emitValue(MCSymbolRefExpr::create(CurrentFnSym, OutContext), 4);
+  OutStreamer->emitValue(
+      MCSymbolRefExpr::create(OutContext.getOrCreateSymbol(".TOC."),
+                              OutContext),
+      4);
+  PPCAsmPrinter::emitFunctionEntryLabel();
+}
+
+/// Emit the TOC entries of the object in the section ".toc". An entry for a
+/// temporary symbol in a COMDAT section (a jump table, for example) goes in an
+/// associative ".toc" section of that COMDAT, so that the linker discards it
+/// with the COMDAT.
+void PPCWinNTAsmPrinter::emitEndOfAsmFile(Module &M) {
+  const unsigned Chars =
+      COFF::IMAGE_SCN_CNT_INITIALIZED_DATA | COFF::IMAGE_SCN_MEM_READ;
+  MapVector<MCSection *, SmallVector<std::pair<MCSymbol *, const MCSymbol *>>>
+      Groups;
+  for (const auto &TOCMapPair : TOC) {
+    const MCSymbol *Target = TOCMapPair.first.first;
+    MCSection *Section = nullptr;
+    if (Target->isInSection() && Target->isTemporary()) {
+      // All sections of this object file are COFF sections.
+      auto *CS = static_cast<const MCSectionCOFF *>(&Target->getSection());
+      if ((CS->getCharacteristics() & COFF::IMAGE_SCN_LNK_COMDAT) &&
+          CS->getCOMDATSymbol())
+        Section = OutContext.getCOFFSection(
+            ".toc", Chars | COFF::IMAGE_SCN_LNK_COMDAT,
+            CS->getCOMDATSymbol()->getName(),
+            COFF::IMAGE_COMDAT_SELECT_ASSOCIATIVE);
+    }
+    if (!Section)
+      Section = OutContext.getCOFFSection(".toc", Chars);
+    Groups[Section].push_back({TOCMapPair.second, Target});
+  }
+  for (const auto &[Section, Entries] : Groups) {
+    OutStreamer->switchSection(Section);
+    OutStreamer->emitValueToAlignment(Align(4));
+    for (const auto &[Label, Target] : Entries) {
+      OutStreamer->emitLabel(Label);
+      OutStreamer->emitSymbolValue(Target, 4);
+    }
+  }
+  PPCAsmPrinter::emitEndOfAsmFile(M);
+}
+
+/// Emit an alias. An alias of a function is a descriptor, so also emit
+/// "..alias" for the first instruction, for direct calls to the alias.
+void PPCWinNTAsmPrinter::emitGlobalAlias(const Module &M,
+                                         const GlobalAlias &GA) {
+  AsmPrinter::emitGlobalAlias(M, GA);
+  const auto *F = dyn_cast<Function>(GA.getAliasee()->stripPointerCasts());
+  if (!F)
+    return;
+  MCSymbol *Entry = getObjFileLowering().getFunctionEntryPointSymbol(&GA, TM);
+  MCSymbol *Target = getObjFileLowering().getFunctionEntryPointSymbol(F, TM);
+  if (!GA.hasLocalLinkage())
+    OutStreamer->emitSymbolAttribute(Entry, MCSA_Global);
+  OutStreamer->emitAssignment(Entry,
+                              MCSymbolRefExpr::create(Target, OutContext));
+}
+
+char PPCWinNTAsmPrinter::ID = 0;
+
+INITIALIZE_PASS(PPCWinNTAsmPrinter, "ppc-winnt-asm-printer",
+                "Windows NT PPC Assembly Printer", false, false)
+
 INITIALIZE_PASS(PPCDarwinAsmPrinter, "ppc-darwin-asm-printer",
                 "Darwin PPC Assembly Printer", false, false)
 
@@ -3612,6 +3741,8 @@ createPPCAsmPrinterPass(TargetMachine &tm,
     return new PPCAIXAsmPrinter(tm, std::move(Streamer));
   if (tm.getTargetTriple().isOSBinFormatMachO())
     return new PPCDarwinAsmPrinter(tm, std::move(Streamer));
+  if (tm.getTargetTriple().isPPCWindowsNTABI())
+    return new PPCWinNTAsmPrinter(tm, std::move(Streamer));
 
   return new PPCLinuxAsmPrinter(tm, std::move(Streamer));
 }

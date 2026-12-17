@@ -126,6 +126,9 @@ StringRef getNormalizedPPCTargetCPU(const Triple &T, StringRef CPUName) {
   // them.
   if (T.isOSMacOSClassic())
     return "601";
+  // Windows NT 3.51 and 4.0 run on the 601 and later.
+  if (T.isPPCWindowsNTABI())
+    return "601";
   else if (T.getArch() == Triple::ppc64le)
     return "ppc64le";
   else if (T.getArch() == Triple::ppc64)

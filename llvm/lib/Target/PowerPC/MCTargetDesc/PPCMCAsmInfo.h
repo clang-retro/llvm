@@ -13,6 +13,7 @@
 #ifndef LLVM_LIB_TARGET_POWERPC_MCTARGETDESC_PPCMCASMINFO_H
 #define LLVM_LIB_TARGET_POWERPC_MCTARGETDESC_PPCMCASMINFO_H
 
+#include "llvm/MC/MCAsmInfoCOFF.h"
 #include "llvm/MC/MCAsmInfoDarwin.h"
 #include "llvm/MC/MCAsmInfoELF.h"
 #include "llvm/MC/MCAsmInfoXCOFF.h"
@@ -36,6 +37,14 @@ public:
                               const MCTargetOptions &Options);
 };
 
+/// Windows NT on PowerPC: little-endian COFF objects with the GNU assembler
+/// syntax. The relocation specifiers are sym@toc, sym@l, sym@ha, sym@h and
+/// sym@imgrel.
+class PPCCOFFMCAsmInfo : public MCAsmInfoGNUCOFF {
+public:
+  explicit PPCCOFFMCAsmInfo(const Triple &, const MCTargetOptions &Options);
+};
+
 class PPCXCOFFMCAsmInfo : public MCAsmInfoXCOFF {
 public:
   explicit PPCXCOFFMCAsmInfo(bool is64Bit, const Triple &,
@@ -46,7 +55,8 @@ namespace PPC {
 enum Specifier {
   S_None,
 
-  S_LO,
+  // Start after the generic specifiers (such as @imgrel for COFF).
+  S_LO = MCSymbolRefExpr::FirstTargetSpecifier,
   S_HI,
   S_HA,
   S_HIGH,

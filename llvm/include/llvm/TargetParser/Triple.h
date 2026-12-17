@@ -847,6 +847,13 @@ public:
     return isOSAIX() || (isOSMacOSClassic() && getArch() == Triple::ppc);
   }
 
+  /// Is this Windows NT on PowerPC? NT runs PowerPC processors in
+  /// little-endian mode. Its ABI is close to the 32-bit AIX ABI (a TOC in r2
+  /// and two-word function descriptors), but it uses COFF objects.
+  bool isPPCWindowsNTABI() const {
+    return getArch() == Triple::ppcle && isOSWindows();
+  }
+
   bool isOSUnknown() const { return getOS() == Triple::UnknownOS; }
 
   bool isGNUEnvironment() const {

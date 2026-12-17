@@ -29,6 +29,16 @@ namespace llvm {
     const MCExpr *getDebugThreadLocalSymbol(const MCSymbol *Sym) const override;
   };
 
+  /// The object file lowering for Windows NT on PowerPC (COFF). A function
+  /// has two symbols: the C name is its function descriptor, and the name
+  /// with the prefix ".." is its first instruction.
+  class PPCWinNTTargetObjectFile : public TargetLoweringObjectFileCOFF {
+  public:
+    /// Return the symbol of the first instruction of a function ("..name").
+    MCSymbol *getFunctionEntryPointSymbol(const GlobalValue *Func,
+                                          const TargetMachine &TM) const override;
+  };
+
 }  // end namespace llvm
 
 #endif

@@ -8,6 +8,8 @@ add_llvm_component_library(LLVMPowerPCDesc
   PPCELFObjectWriter.cpp
   PPCMachObjectWriter.cpp
   PPCXCOFFObjectWriter.cpp
+  PPCWinCOFFObjectWriter.cpp
+  PPCWinCOFFStreamer.cpp
   PPCELFStreamer.cpp
   PPCXCOFFStreamer.cpp
 

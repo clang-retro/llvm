@@ -230,7 +230,7 @@ static std::string computePowerDataLayout(const Triple &T, StringRef ABIName) {
   if ((T.getArch() == Triple::ppc64 &&
        (!T.isPPC64ELFv2ABI() && ABIName != "elfv2"))) {
     Ret += "-Fi64";
-  } else if (T.isPPCAIXABI()) {
+  } else if (T.isPPCAIXABI() || T.isPPCWindowsNTABI()) {
     Ret += is64Bit ? "-Fi64" : "-Fi32";
   } else {
     Ret += "-Fn32";

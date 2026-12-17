@@ -35,7 +35,12 @@ STATISTIC(NumPESpillVSR, "Number of spills to vector in prologue");
 STATISTIC(NumPEReloadVSR, "Number of reloads from vector in epilogue");
 STATISTIC(NumPrologProbed, "Number of prologues probed");
 
-static unsigned computeReturnSaveOffset(const PPCSubtarget &STI) {
+static int64_t computeReturnSaveOffset(const PPCSubtarget &STI) {
+  // Windows NT saves the return address in the callee's own frame, in the
+  // word below the incoming stack pointer. A callee must not write the
+  // linkage area of its caller.
+  if (STI.isWinNTABI())
+    return -4;
   // 32-bit Darwin uses the same 24-byte linkage area as 32-bit AIX.
   if (STI.isAIXABI() || STI.isDarwinABI())
     return STI.isPPC64() ? 16 : 8;
@@ -44,6 +49,10 @@ static unsigned computeReturnSaveOffset(const PPCSubtarget &STI) {
 }
 
 static unsigned computeTOCSaveOffset(const PPCSubtarget &STI) {
+  // Windows NT: the import glue saves the caller's TOC in the second word of
+  // the linkage area.
+  if (STI.isWinNTABI())
+    return 4;
   // Darwin has no TOC, but the linkage area still has the slot.
   if (STI.isAIXABI() || STI.isDarwinABI())
     return STI.isPPC64() ? 40 : 20;
@@ -51,7 +60,9 @@ static unsigned computeTOCSaveOffset(const PPCSubtarget &STI) {
 }
 
 static unsigned computeFramePointerSaveOffset(const PPCSubtarget &STI) {
-  // First slot in the general register save area.
+  // First slot in the general register save area. (On Windows NT,
+  // processFunctionBeforeFrameFinalized moves the whole save area down by
+  // two words, for the return address and the condition register.)
   return STI.isPPC64() ? -8U : -4U;
 }
 
@@ -72,7 +83,10 @@ static unsigned computeBasePointerSaveOffset(const PPCSubtarget &STI) {
   return STI.isPPC64() ? -16U : -8U;
 }
 
-static unsigned computeCRSaveOffset(const PPCSubtarget &STI) {
+static int64_t computeCRSaveOffset(const PPCSubtarget &STI) {
+  // Windows NT: in the callee's own frame, below the return address.
+  if (STI.isWinNTABI())
+    return -8;
   return ((STI.isAIXABI() || STI.isDarwinABI()) && !STI.isPPC64()) ? 4 : 8;
 }
 
@@ -2017,6 +2031,12 @@ void PPCFrameLowering::determineCalleeSaves(MachineFunction &MF,
   FI->setMustSaveLR(MustSaveLR(MF, LR));
   SavedRegs.reset(LR);
 
+  // On Windows NT the return address is saved in this function's own frame,
+  // so the frame must hold its slot.
+  MachineFrameInfo &FrameInfo = MF.getFrameInfo();
+  if (Subtarget.isWinNTABI() && FI->mustSaveLR())
+    FrameInfo.CreateFixedObject(4, getReturnSaveOffset(), /*IsImmutable=*/true);
+
   //  Save R31 if necessary
   int FPSI = FI->getFramePointerSaveIndex();
   const bool isPPC64 = Subtarget.isPPC64();
@@ -2087,6 +2107,7 @@ void PPCFrameLowering::determineCalleeSaves(MachineFunction &MF,
     const uint64_t SpillSize = 4; // Condition register is always 4 bytes.
     const int64_t SpillOffset =
         Subtarget.isPPC64()                                 ? 8
+        : Subtarget.isWinNTABI()                            ? -8
         : (Subtarget.isAIXABI() || Subtarget.isDarwinABI()) ? 4
                                                             : -4;
     int FrameIdx =
@@ -2187,7 +2208,10 @@ void PPCFrameLowering::processFunctionBeforeFrameFinalized(MachineFunction &MF,
   PPCFunctionInfo *PFI = MF.getInfo<PPCFunctionInfo>();
   const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
 
-  int64_t LowerBound = 0;
+  // On Windows NT, the two words below the incoming stack pointer hold the
+  // return address and the condition register. The save areas start below
+  // them.
+  int64_t LowerBound = Subtarget.isWinNTABI() ? -8 : 0;
 
   // Take into account stack space reserved for tail calls.
   int TCSPDelta = 0;

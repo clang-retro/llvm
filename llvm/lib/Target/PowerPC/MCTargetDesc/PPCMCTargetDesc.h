@@ -27,6 +27,8 @@ class MCAsmBackend;
 class MCCodeEmitter;
 class MCContext;
 class MCInstrDesc;
+class MCObjectWriter;
+class MCStreamer;
 class MCInstrInfo;
 class MCObjectTargetWriter;
 class MCRegisterInfo;
@@ -69,6 +71,15 @@ createPPCMachObjectWriter(bool Is64Bit, uint32_t CPUType, uint32_t CPUSubtype);
 
 /// Construct a PPC XCOFF object writer.
 std::unique_ptr<MCObjectTargetWriter> createPPCXCOFFObjectWriter(bool Is64Bit);
+
+/// Construct a PPC COFF object writer (Windows NT on PowerPC).
+std::unique_ptr<MCObjectTargetWriter> createPPCWinCOFFObjectWriter();
+
+/// Construct a COFF streamer for Windows NT on PowerPC.
+MCStreamer *createPPCWinCOFFStreamer(MCContext &C,
+                                     std::unique_ptr<MCAsmBackend> &&AB,
+                                     std::unique_ptr<MCObjectWriter> &&OW,
+                                     std::unique_ptr<MCCodeEmitter> &&CE);
 
 /// Returns true iff Val consists of one contiguous run of 1s with any number of
 /// 0s on either side.  The 1s are allowed to wrap from LSB to MSB, so
