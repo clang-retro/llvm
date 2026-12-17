@@ -46,6 +46,8 @@ template <typename T> Triple::ArchType getMachineArchType(T machine) {
     return llvm::Triple::ArchType::aarch64;
   case COFF::IMAGE_FILE_MACHINE_R4000:
     return llvm::Triple::ArchType::mipsel;
+  case COFF::IMAGE_FILE_MACHINE_ALPHA:
+    return llvm::Triple::ArchType::alpha;
   case COFF::IMAGE_FILE_MACHINE_POWERPC:
   case COFF::IMAGE_FILE_MACHINE_POWERPCFP:
     return llvm::Triple::ArchType::ppcle;

@@ -171,6 +171,24 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_FALSE(T.isOSAmigaOS());
   EXPECT_EQ("m68k-unknown-tos", Triple::normalize("m68k-tos"));
 
+  // DEC Alpha. Windows NT uses COFF and 32-bit pointers.
+  T = Triple("alpha-pc-windows4.0-gnu");
+  EXPECT_EQ(Triple::alpha, T.getArch());
+  EXPECT_EQ(Triple::Win32, T.getOS());
+  EXPECT_EQ(Triple::COFF, T.getObjectFormat());
+  EXPECT_TRUE(T.isArch64Bit());
+  EXPECT_TRUE(T.isLittleEndian());
+  EXPECT_EQ(Triple::UnknownArch, T.get32BitArchVariant().getArch());
+  EXPECT_EQ(Triple::alpha, T.get64BitArchVariant().getArch());
+  EXPECT_EQ(Triple::UnknownArch, T.getBigEndianArchVariant().getArch());
+  EXPECT_EQ("e-m:w-p:32:32-i64:64-n64-S128", T.computeDataLayout());
+  for (const char *Name : {"alphaev4", "alphaev5", "alphaev56", "alphaev6"})
+    EXPECT_EQ(Triple::alpha,
+              Triple(std::string(Name) + "-unknown-linux-gnu").getArch());
+  T = Triple("alpha-unknown-linux-gnu");
+  EXPECT_EQ(Triple::ELF, T.getObjectFormat());
+  EXPECT_EQ("e-m:e-p:64:64-i64:64-n64-S128", T.computeDataLayout());
+
   // OS-9/68K, and CD-RTOS, its version for the Philips CD-i.
   T = Triple("m68k-unknown-os9");
   EXPECT_EQ(Triple::m68k, T.getArch());

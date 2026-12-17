@@ -70,6 +70,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
     return "dxil";
   case hexagon:
     return "hexagon";
+  case alpha:
+    return "alpha";
   case ia64:
     return "ia64";
   case hsail64:
@@ -359,6 +361,8 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
   case hexagon:
     return "hexagon";
 
+  case alpha:
+    return "alpha";
   case ia64:
     return "ia64";
 
@@ -587,6 +591,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("riscv32be", riscv32be)
       .Case("riscv64be", riscv64be)
       .Case("hexagon", hexagon)
+      .Case("alpha", alpha)
       .Case("ia64", ia64)
       .StartsWith("sh", SHArch)
       .Case("sparc", sparc)
@@ -752,6 +757,8 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
           .Case("riscv32be", Triple::riscv32be)
           .Case("riscv64be", Triple::riscv64be)
           .Case("hexagon", Triple::hexagon)
+          .Cases({"alpha", "alphaev4", "alphaev5", "alphaev56", "alphaev6"},
+                 Triple::alpha)
           .Cases({"ia64", "ia-64", "ia64le"}, Triple::ia64)
           .Cases({"s390x", "systemz"}, Triple::systemz)
           .Cases({"s390", "systemz32"}, Triple::systemz32)
@@ -1168,6 +1175,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
     return Triple::ELF;
 
   case Triple::mipsel:
+  case Triple::alpha:
     if (T.isOSWindows())
       return Triple::COFF;
     return Triple::ELF;
@@ -2013,6 +2021,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::ve:
   case llvm::Triple::wasm64:
   case llvm::Triple::ia64:
+  case llvm::Triple::alpha:
   case llvm::Triple::x86_64:
     return 64;
   }
@@ -2060,6 +2069,7 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::mos:
   case Triple::msp430:
   case Triple::ia64:
+  case Triple::alpha:
   case Triple::pisa:
   case Triple::ve:
   case Triple::z80:
@@ -2231,6 +2241,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::ve:
   case Triple::wasm64:
   case Triple::ia64:
+  case Triple::alpha:
   case Triple::x86_64:
     // Already 64-bit.
     break;
@@ -2356,6 +2367,7 @@ Triple Triple::getBigEndianArchVariant() const {
   case Triple::csky:
   case Triple::xtensa:
   case Triple::ia64:
+  case Triple::alpha:
 
   // ARM is intentionally unsupported here, changing the architecture would
   // drop any arch suffixes.
@@ -2516,6 +2528,7 @@ bool Triple::isLittleEndian() const {
   case Triple::i8086:
   case Triple::xcore:
   case Triple::ia64:
+  case Triple::alpha:
   case Triple::xtensa:
     return true;
   default:

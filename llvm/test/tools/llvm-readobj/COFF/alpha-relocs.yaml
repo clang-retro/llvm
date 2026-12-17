@@ -1,0 +1,103 @@
+## Test that llvm-readobj, llvm-objdump and obj2yaml read a DEC Alpha
+## COFF object. PAIR, MATCH and LITUSE keep a value in SymbolTableIndex,
+## not a symbol index.
+
+# RUN: yaml2obj %s -o %t.obj
+# RUN: llvm-readobj --file-headers -r %t.obj | FileCheck %s --check-prefix=READOBJ
+# RUN: llvm-objdump -r %t.obj | FileCheck %s --check-prefix=OBJDUMP
+# RUN: obj2yaml %t.obj | FileCheck %s --check-prefix=YAML
+
+# READOBJ:      Format: COFF-Alpha
+# READOBJ-NEXT: Arch: alpha
+# READOBJ:      Machine: IMAGE_FILE_MACHINE_ALPHA (0x184)
+# READOBJ:      Relocations [
+# READOBJ-NEXT:   Section (1) .text {
+# READOBJ-NEXT:     0x0 IMAGE_REL_ALPHA_REFHI sym (0)
+# READOBJ-NEXT:     0x0 IMAGE_REL_ALPHA_PAIR -28672
+# READOBJ-NEXT:     0x4 IMAGE_REL_ALPHA_REFLO sym (0)
+# READOBJ-NEXT:     0x8 IMAGE_REL_ALPHA_INLINE_REFLONG sym (0)
+# READOBJ-NEXT:     0x8 IMAGE_REL_ALPHA_MATCH 8
+# READOBJ-NEXT:     0xC IMAGE_REL_ALPHA_LITUSE 3
+# READOBJ-NEXT:     0x10 IMAGE_REL_ALPHA_BRADDR sym (0)
+# READOBJ-NEXT:     0x14 IMAGE_REL_ALPHA_HINT sym (0)
+# READOBJ-NEXT:   }
+# READOBJ-NEXT:   Section (2) .data {
+# READOBJ-NEXT:     0x0 IMAGE_REL_ALPHA_REFLONG sym (0)
+# READOBJ-NEXT:     0x4 IMAGE_REL_ALPHA_REFQUAD sym (0)
+# READOBJ-NEXT:   }
+
+# OBJDUMP:      file format coff-alpha
+# OBJDUMP:      00000000 IMAGE_REL_ALPHA_REFHI{{ +}}sym
+# OBJDUMP-NEXT: 00000000 IMAGE_REL_ALPHA_PAIR{{ +}}-28672
+# OBJDUMP-NEXT: 00000004 IMAGE_REL_ALPHA_REFLO{{ +}}sym
+# OBJDUMP-NEXT: 00000008 IMAGE_REL_ALPHA_INLINE_REFLONG{{ +}}sym
+# OBJDUMP-NEXT: 00000008 IMAGE_REL_ALPHA_MATCH{{ +}}8
+# OBJDUMP-NEXT: 0000000c IMAGE_REL_ALPHA_LITUSE{{ +}}3
+
+# YAML:      Machine: IMAGE_FILE_MACHINE_ALPHA
+# YAML:        SymbolName:      sym
+# YAML-NEXT:   Type:            IMAGE_REL_ALPHA_REFHI
+# YAML-NEXT: - VirtualAddress:  0
+# YAML-NEXT:   SymbolTableIndex: 36864
+# YAML-NEXT:   Type:            IMAGE_REL_ALPHA_PAIR
+# YAML:        Type:            IMAGE_REL_ALPHA_INLINE_REFLONG
+# YAML-NEXT: - VirtualAddress:  8
+# YAML-NEXT:   SymbolTableIndex: 8
+# YAML-NEXT:   Type:            IMAGE_REL_ALPHA_MATCH
+# YAML-NEXT: - VirtualAddress:  12
+# YAML-NEXT:   SymbolTableIndex: 3
+# YAML-NEXT:   Type:            IMAGE_REL_ALPHA_LITUSE
+
+--- !COFF
+header:
+  Machine:         IMAGE_FILE_MACHINE_ALPHA
+  Characteristics: [ ]
+sections:
+  - Name:            .text
+    Characteristics: [ IMAGE_SCN_CNT_CODE, IMAGE_SCN_MEM_EXECUTE, IMAGE_SCN_MEM_READ ]
+    Alignment:       16
+    SectionData:     000000001F04FF471F04FF471F04FF471F04FF471F04FF47
+    Relocations:
+      - VirtualAddress:  0
+        SymbolName:      sym
+        Type:            IMAGE_REL_ALPHA_REFHI
+      - VirtualAddress:  0
+        SymbolTableIndex: 36864
+        Type:            IMAGE_REL_ALPHA_PAIR
+      - VirtualAddress:  4
+        SymbolName:      sym
+        Type:            IMAGE_REL_ALPHA_REFLO
+      - VirtualAddress:  8
+        SymbolName:      sym
+        Type:            IMAGE_REL_ALPHA_INLINE_REFLONG
+      - VirtualAddress:  8
+        SymbolTableIndex: 8
+        Type:            IMAGE_REL_ALPHA_MATCH
+      - VirtualAddress:  12
+        SymbolTableIndex: 3
+        Type:            IMAGE_REL_ALPHA_LITUSE
+      - VirtualAddress:  16
+        SymbolName:      sym
+        Type:            IMAGE_REL_ALPHA_BRADDR
+      - VirtualAddress:  20
+        SymbolName:      sym
+        Type:            IMAGE_REL_ALPHA_HINT
+  - Name:            .data
+    Characteristics: [ IMAGE_SCN_CNT_INITIALIZED_DATA, IMAGE_SCN_MEM_READ, IMAGE_SCN_MEM_WRITE ]
+    Alignment:       8
+    SectionData:     '000000000000000000000000'
+    Relocations:
+      - VirtualAddress:  0
+        SymbolName:      sym
+        Type:            IMAGE_REL_ALPHA_REFLONG
+      - VirtualAddress:  4
+        SymbolName:      sym
+        Type:            IMAGE_REL_ALPHA_REFQUAD
+symbols:
+  - Name:            sym
+    Value:           0
+    SectionNumber:   0
+    SimpleType:      IMAGE_SYM_TYPE_NULL
+    ComplexType:     IMAGE_SYM_DTYPE_NULL
+    StorageClass:    IMAGE_SYM_CLASS_EXTERNAL
+...

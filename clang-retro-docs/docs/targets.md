@@ -27,6 +27,8 @@ puts it.
 | SCO UnixWare 2 and later, OpenServer 5 and later | `i386-pc-sco` | ELF | lld | static SVR4 ELF program | [sco-sdk](https://github.com/clang-retro/sco-sdk) |
 | IBM AIX PS/2 1.1 to 1.3 | `i386-ibm-aixps2` | ELF | lld with `aixps2.ld`, then `llvm-elf2coff` | static i386 COFF program | [aix-sdk](https://github.com/clang-retro/aix-sdk) |
 | NeXTSTEP 3, OPENSTEP 4 (68k, i386) | `m68k-next-nextstep3`, `i386-next-nextstep3` (or `openstep4.2`) | Mach-O | `ld_classic` (Apple cctools 877.8) | static Mach-O program | [nextstep-sdk](https://github.com/clang-retro/nextstep-sdk) |
+| Windows NT 4.0, MIPS | `mipsel-pc-windows4.0-gnu` | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
+| Windows NT 3.1 to 4.0, DEC Alpha (experimental, not complete) | `alpha-pc-windows4.0-gnu` | COFF | none yet | none yet | none yet; refer to [DEC Alpha](alpha.md) |
 | Linux on Itanium (experimental) | `ia64-unknown-linux-gnu` | ELF (GNU `as`) | GNU `ld` | ELF program | none yet; refer to [IA-64](ia64.md) |
 | SuperH SH-3, SH-4 (experimental) | `sh4el-unknown-elf`, `sh3el-unknown-elf` | ELF | GNU `ld` | ELF program | none yet; refer to [SuperH](superh.md) |
 

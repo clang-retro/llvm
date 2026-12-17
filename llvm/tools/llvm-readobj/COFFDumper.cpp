@@ -342,6 +342,8 @@ void COFFDumper::printBinaryBlockWithRelocs(StringRef Label,
 
 constexpr EnumStringDef<COFF::MachineTypes> ImageFileMachineTypeDefs[] = {
     LLVM_READOBJ_ENUM_ENT(COFF, IMAGE_FILE_MACHINE_UNKNOWN),
+    LLVM_READOBJ_ENUM_ENT(COFF, IMAGE_FILE_MACHINE_ALPHA),
+    LLVM_READOBJ_ENUM_ENT(COFF, IMAGE_FILE_MACHINE_ALPHA64),
     LLVM_READOBJ_ENUM_ENT(COFF, IMAGE_FILE_MACHINE_AM33),
     LLVM_READOBJ_ENUM_ENT(COFF, IMAGE_FILE_MACHINE_AMD64),
     LLVM_READOBJ_ENUM_ENT(COFF, IMAGE_FILE_MACHINE_ARM),
@@ -1683,26 +1685,25 @@ void COFFDumper::printRelocation(const SectionRef &Section,
     SymbolIndex = Obj->getSymbolIndex(Obj->getCOFFSymbol(*Symbol));
   }
 
-  // A MIPS PAIR relocation has a displacement, not a symbol.
-  std::optional<int16_t> Displacement;
-  if (Obj->getMachine() == COFF::IMAGE_FILE_MACHINE_R4000 &&
-      RelocType == COFF::IMAGE_REL_MIPS_PAIR)
-    Displacement =
-        static_cast<int16_t>(Obj->getCOFFRelocation(Reloc)->SymbolTableIndex);
+  // Some relocations hold a value in SymbolTableIndex (for example PAIR).
+  std::optional<int64_t> Value;
+  if (COFF::relocationHasValue(Obj->getMachine(), RelocType))
+    Value = COFF::getRelocationValue(
+        Obj->getMachine(), RelocType,
+        Obj->getCOFFRelocation(Reloc)->SymbolTableIndex);
 
   if (opts::ExpandRelocs) {
     DictScope Group(W, "Relocation");
     W.printHex("Offset", Offset);
     W.printNumber("Type", RelocName, RelocType);
-    if (Displacement) {
-      W.printNumber("Displacement", *Displacement);
+    if (Value) {
+      W.printNumber("Value", *Value);
       return;
     }
     W.printString("Symbol", SymbolName.empty() ? "-" : SymbolName);
     W.printNumber("SymbolIndex", SymbolIndex);
-  } else if (Displacement) {
-    W.startLine() << W.hex(Offset) << " " << RelocName << " " << *Displacement
-                  << "\n";
+  } else if (Value) {
+    W.startLine() << W.hex(Offset) << " " << RelocName << " " << *Value << "\n";
   } else {
     raw_ostream &OS = W.startLine();
     OS << W.hex(Offset) << " " << RelocName << " "
