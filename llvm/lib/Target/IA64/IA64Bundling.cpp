@@ -135,6 +135,12 @@ bool IA64BundlingPass::runOnMachineBasicBlock(MachineBasicBlock &MBB) {
     MachineInstr &MI = *I;
     ++I;
 
+    // A debug value or another meta instruction makes no code. Its register
+    // operands are not reads or writes, and must not add a stop: else code
+    // with debug information is not the same as code without it.
+    if (MI.isMetaInstruction())
+      continue;
+
     // Inline assembly can hold more than one instruction, and its operands
     // do not show all the registers that it reads and writes. Put a stop
     // before and after it, so that it is a group of its own.

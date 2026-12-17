@@ -208,6 +208,9 @@ void IA64PassConfig::addPreRegAlloc() {
 void IA64PassConfig::addPreEmitPass() {
   // Insert stop bits so the assembler can bundle correctly.
   addPass(createIA64BundlingPass());
+  // Order the instructions of each group for fewer bundles.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createIA64BundleOrderPass());
 }
 
 void IA64PassConfig::addPreEmitPass2() {

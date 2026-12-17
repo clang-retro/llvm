@@ -317,6 +317,33 @@ bool isFPReg(MCRegister Reg) { return Reg >= IA64::F0 && Reg <= IA64::F127; }
 
 } // end anonymous namespace
 
+/// Get the unit and the slot rules of opcode \p Opc from the encoding table.
+/// A MOV uses the unit of the form that its registers select.
+bool llvm::IA64::getSlotNeed(unsigned Opc, unsigned Dst, unsigned Src,
+                             SlotNeed &Out) {
+  Out = SlotNeed();
+  if (Opc == IA64::ALLOC) {
+    Out.Unit = UnitM;
+    return true;
+  }
+  if (Opc == IA64::MOV) {
+    if (isFPReg(Dst))
+      Out.Unit = UnitF;
+    else if (Src == IA64::rp || Dst == IA64::rp)
+      Out.Unit = UnitI;
+    else
+      Out.Unit = UnitA;
+    return true;
+  }
+  const EncInfo *Info = lookup(Opc);
+  if (!Info)
+    return false;
+  Out.Unit = Info->Unit;
+  Out.IsBranch = Info->IsBranch;
+  Out.LastSlot = Opc == IA64::BR_CLOOP;
+  return true;
+}
+
 unsigned IA64MCCodeEmitter::regNum(MCRegister Reg) const {
   if (Reg >= IA64::out0 && Reg <= IA64::out7)
     return OutBase + (Reg - IA64::out0);
@@ -326,19 +353,6 @@ unsigned IA64MCCodeEmitter::regNum(MCRegister Reg) const {
 IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
   IA64EncodedInst Out;
   unsigned Opc = MI.getOpcode();
-
-  // 'alloc rX = ar.pfs, i, l, o, r': sof = i + l + o, sol = i + l, sor = r/8.
-  // It also sets the frame that out0-out7 name until the next alloc.
-  if (Opc == IA64::ALLOC) {
-    int64_t I = MI.getOperand(1).getImm(), L = MI.getOperand(2).getImm(),
-            O = MI.getOperand(3).getImm(), R = MI.getOperand(4).getImm();
-    unsigned Dst = regNum(MI.getOperand(0).getReg());
-    OutBase = 32 + I + L;
-    Out.Unit = UnitM;
-    Out.Slot = 0x02c00000000ULL | field(Dst, 6, 7) | field(I + L + O, 13, 7) |
-               field(I + L, 20, 7) | field(R >> 3, 27, 4);
-    return Out;
-  }
 
   // An instruction from the assembly parser: it is encoded already.
   if (Opc == IA64::RAWSLOT) {
@@ -354,36 +368,47 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
     return Out;
   }
 
+  // The unit and the slot rules come from getSlotNeed, which the code
+  // generator also uses to count bundles.
+  MCRegister Dst, Src;
+  if (Opc == IA64::MOV) {
+    Dst = MI.getOperand(0).getReg();
+    Src = MI.getOperand(1).getReg();
+  }
+  if (!getSlotNeed(Opc, Dst.id(), Src.id(), Out))
+    reportUnsupportedInst(MI);
+
+  // 'alloc rX = ar.pfs, i, l, o, r': sof = i + l + o, sol = i + l, sor = r/8.
+  // It also sets the frame that out0-out7 name until the next alloc.
+  if (Opc == IA64::ALLOC) {
+    int64_t I = MI.getOperand(1).getImm(), L = MI.getOperand(2).getImm(),
+            O = MI.getOperand(3).getImm(), R = MI.getOperand(4).getImm();
+    unsigned D = regNum(MI.getOperand(0).getReg());
+    OutBase = 32 + I + L;
+    Out.Slot = 0x02c00000000ULL | field(D, 6, 7) | field(I + L + O, 13, 7) |
+               field(I + L, 20, 7) | field(R >> 3, 27, 4);
+    return Out;
+  }
+
   // 'mov' between any two registers that copyPhysReg and frame lowering use:
   // general (adds rX = 0, rY), FP (fmerge.s fX = fY, fY), and the return
   // pointer b0 (rp) in either direction.
   if (Opc == IA64::MOV) {
-    MCRegister Dst = MI.getOperand(0).getReg(), Src = MI.getOperand(1).getReg();
-    if (isFPReg(Dst)) {
-      Out.Unit = UnitF;
+    if (Out.Unit == UnitF) {
       unsigned S = regNum(Src);
       Out.Slot = F9MergeS | field(regNum(Dst), 6, 7) | field(S, 13, 7) |
                  field(S, 20, 7);
     } else if (Src == IA64::rp) {
-      Out.Unit = UnitI;
       Out.Slot = I22MovFromB | field(regNum(Dst), 6, 7);
     } else if (Dst == IA64::rp) {
-      Out.Unit = UnitI;
       Out.Slot = I21MovToB | field(regNum(Src), 13, 7);
     } else {
-      Out.Unit = UnitA;
       Out.Slot = A4Adds | field(regNum(Dst), 6, 7) | field(regNum(Src), 20, 7);
     }
     return Out;
   }
 
   const EncInfo *Info = lookup(Opc);
-  if (!Info)
-    reportUnsupportedInst(MI);
-
-  Out.Unit = Info->Unit;
-  Out.IsBranch = Info->IsBranch;
-  Out.LastSlot = Opc == IA64::BR_CLOOP;
   uint64_t V = Info->Base;
   uint64_t L = 0;
 

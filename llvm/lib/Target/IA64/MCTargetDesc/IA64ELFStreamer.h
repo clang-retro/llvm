@@ -47,6 +47,8 @@ class IA64ELFStreamer : public MCELFStreamer {
     bool StopAfter = false;
     /// The order of the instruction in the file.
     uint64_t Seq = 0;
+    /// The slot need, for the packer.
+    const IA64::SlotNeed &need() const { return Enc; }
   };
   std::vector<Pending> Queue;
   /// The subtarget of the kept instructions.

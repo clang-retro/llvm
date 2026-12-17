@@ -37,16 +37,16 @@ define i64 @indirect_returns_twice(ptr %fp, i64 %v) {
 ; CHECK-NEXT:    ld8 r8 = [r32]
 ; CHECK-NEXT:    ld8 r3 = [r3]
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    mov b6 = r8
 ; CHECK-NEXT:    mov r1 = r3
+; CHECK-NEXT:    mov b6 = r8
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = b6
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    mov r1 = r4
 ; CHECK-NEXT:    mov r12 = r6
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    add r22 = 32, r12
 ; CHECK-NEXT:    mov rp = r7
+; CHECK-NEXT:    add r22 = 32, r12
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    ld8 r3 = [r22]
 ; CHECK-NEXT:    add r22 = 40, r12
