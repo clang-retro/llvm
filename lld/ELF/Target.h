@@ -223,6 +223,7 @@ void setSPARCTargetInfo(Ctx &);
 void setIA64TargetInfo(Ctx &);
 void setSPARCV9TargetInfo(Ctx &);
 void setSystemZTargetInfo(Ctx &);
+void setSuperHTargetInfo(Ctx &);
 void setX86TargetInfo(Ctx &);
 void setX86_64TargetInfo(Ctx &);
 void setZ80TargetInfo(Ctx &);
