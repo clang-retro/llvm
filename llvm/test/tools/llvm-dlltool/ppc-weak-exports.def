@@ -1,0 +1,26 @@
+; Windows NT on PowerPC: an alias of a function makes weak aliases for the
+; function descriptor ("name"), the import address ("__imp_name") and the
+; import glue ("..name"). An alias of data makes only "__imp_name".
+; RUN: llvm-dlltool -m ppc --input-def %s --output-lib %t.a
+; RUN: llvm-nm %t.a | FileCheck %s
+
+LIBRARY test.dll
+EXPORTS
+AltTestFunction
+AltTestData DATA
+TestFunction == AltTestFunction
+TestData DATA == AltTestData
+
+; CHECK:      T ..AltTestFunction
+; CHECK-NEXT: T AltTestFunction
+; CHECK-NEXT: T __imp_AltTestFunction
+; CHECK:      U AltTestFunction
+; CHECK-NEXT: W TestFunction
+; CHECK:      U ..AltTestFunction
+; CHECK-NEXT: W ..TestFunction
+; CHECK:      U __imp_AltTestFunction
+; CHECK-NEXT: W __imp_TestFunction
+; CHECK-NOT:  W TestData
+; CHECK-NOT:  W ..TestData
+; CHECK:      U __imp_AltTestData
+; CHECK-NEXT: W __imp_TestData

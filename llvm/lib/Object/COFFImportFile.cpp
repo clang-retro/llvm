@@ -789,8 +789,15 @@ Error writeImportLibrary(StringRef ImportName, StringRef Path,
         // We have a regular import entry for a symbol with the name we
         // want to reference; produce an alias pointing at that.
         StringRef Symbol = It->second;
-        if (D.ImpType == IMPORT_CODE)
+        if (D.ImpType == IMPORT_CODE) {
           Members.push_back(OF.createWeakExternal(Symbol, D.Name, false, M));
+          // On PowerPC, the function name is the function descriptor and
+          // "..name" is the import glue: make an alias for the glue too.
+          if (M == IMAGE_FILE_MACHINE_POWERPC)
+            Members.push_back(OF.createWeakExternal(
+                (Twine("..") + Symbol).str(), (Twine("..") + D.Name).str(),
+                false, M));
+        }
         Members.push_back(OF.createWeakExternal(Symbol, D.Name, true, M));
       } else {
         Members.push_back(OF.createShortImport(D.Name, D.Export->Ordinal,

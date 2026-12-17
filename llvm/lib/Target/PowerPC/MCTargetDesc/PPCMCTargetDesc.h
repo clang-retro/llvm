@@ -52,6 +52,10 @@ const char *stripRegisterPrefix(const char *RegName);
 MCRegister getRegNumForOperand(const MCInstrDesc &Desc, MCRegister Reg,
                                unsigned OpNo);
 
+/// Map the 32-bit PowerPC registers to their CodeView register numbers, for
+/// the debug information of Windows NT on PowerPC.
+void initLLVMToCVRegMapping(MCRegisterInfo *MRI);
+
 } // namespace PPC
 
 MCCodeEmitter *createPPCMCCodeEmitter(const MCInstrInfo &MCII,
