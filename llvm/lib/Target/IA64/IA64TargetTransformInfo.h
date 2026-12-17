@@ -45,6 +45,15 @@ public:
   bool isHardwareLoopProfitable(Loop *L, ScalarEvolution &SE,
                                 AssumptionCache &AC, TargetLibraryInfo *LibInfo,
                                 HardwareLoopInfo &HWLoopInfo) const override;
+
+  /// IA-64 addresses memory only through a register, and its loads and
+  /// stores can add an increment to it after the access. Ask loop strength
+  /// reduction for addresses that post-increment loads and stores can use.
+  TargetTransformInfo::AddressingModeKind
+  getPreferredAddressingMode(const Loop *L,
+                             ScalarEvolution *SE) const override {
+    return TargetTransformInfo::AMK_PostIndexed;
+  }
 };
 
 } // end namespace llvm

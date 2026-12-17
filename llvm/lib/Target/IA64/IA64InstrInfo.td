@@ -80,6 +80,8 @@ def s8imm : Operand<i8> {
 def s14imm  : Operand<i64> {
   let PrintMethod = "printS14ImmOperand";
 }
+// The increment of a post-increment load or store: -256 to 255.
+def s9imm  : Operand<i64>;
 def s22imm  : Operand<i64> {
   let PrintMethod = "printS22ImmOperand";
 }
@@ -624,6 +626,30 @@ let canFoldAsLoad = 1, mayLoad = 1 in {
   // Load the 80-bit double-extended (long double) memory format; see STFE.
   def LDFE : AForm<0x03, 0x0b, (outs FP:$dst), (ins GR:$srcPtr),
     "ldfe $dst = [$srcPtr]">, isM;
+}
+
+// Post-increment loads and stores: "ld8 r1 = [r3], imm9" loads from r3 and
+// then adds imm9 to r3; "st8 [r3] = r2, imm9" stores and adds. The new
+// address is a second result, tied to the address input. The selector makes
+// them from the POST_INC indexed loads and stores of the DAG combiner.
+let mayLoad = 1, Constraints = "$base = $base_wb" in {
+  foreach Sz = ["1", "2", "4", "8"] in
+  def LD#Sz#_POST : AForm<0x03, 0x0b, (outs GR:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ld"#Sz#" $dst = [$base], $inc">, isM;
+  def LDF4_POST : AForm<0x03, 0x0b, (outs FP:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ldfs $dst = [$base], $inc">, isM;
+  def LDF8_POST : AForm<0x03, 0x0b, (outs FP:$dst, GR:$base_wb),
+    (ins GR:$base, s9imm:$inc), "ldfd $dst = [$base], $inc">, isM;
+}
+let mayStore = 1, Constraints = "$base = $base_wb" in {
+  foreach Sz = ["1", "2", "4", "8"] in
+  def ST#Sz#_POST : AForm<0x03, 0x0b, (outs GR:$base_wb),
+    (ins GR:$base, GR:$value, s9imm:$inc),
+    "st"#Sz#" [$base] = $value, $inc">, isM;
+  def STF4_POST : AForm<0x03, 0x0b, (outs GR:$base_wb),
+    (ins GR:$base, FP:$value, s9imm:$inc), "stfs [$base] = $value, $inc">, isM;
+  def STF8_POST : AForm<0x03, 0x0b, (outs GR:$base_wb),
+    (ins GR:$base, FP:$value, s9imm:$inc), "stfd [$base] = $value, $inc">, isM;
 }
 
 // Data speculation (advanced loads). IA64Speculate moves a load above the

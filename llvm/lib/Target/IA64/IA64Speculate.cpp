@@ -183,8 +183,11 @@ static bool isBarrier(const MachineInstr &MI) {
 /// address register, or the same IR value and offset.
 bool IA64DataSpeculation::mustAlias(const MachineInstr &Store,
                                     const MachineInstr &Load) const {
-  // Operand 0 of a store and operand 1 of a load is the address.
-  if (Store.getOperand(0).getReg() == Load.getOperand(1).getReg())
+  // The address is operand 0 of a store, and operand 1 of a post-increment
+  // store (after the new address); operand 1 of a load.
+  unsigned StoreAddr = Store.getNumExplicitDefs();
+  if (Store.getOperand(StoreAddr).isReg() &&
+      Store.getOperand(StoreAddr).getReg() == Load.getOperand(1).getReg())
     return true;
   if (!Store.hasOneMemOperand() || !Load.hasOneMemOperand())
     return false;

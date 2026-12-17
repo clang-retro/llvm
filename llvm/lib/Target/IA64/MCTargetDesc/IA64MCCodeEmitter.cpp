@@ -55,6 +55,8 @@ enum FieldKind : uint8_t {
   QP,      // Qualifying predicate, bits 0-5.
   AR3,     // Application register, bits 20-26.
   Imm8,    // Signed 8-bit immediate (A3, A8).
+  Imm9a,   // Signed 9-bit increment of a store (M5): bits 6-12, 27, 36.
+  Imm9b,   // Signed 9-bit increment of a load (M3): bits 13-19, 27, 36.
   Imm14,   // Signed 14-bit immediate or expression (A4).
   Imm22,   // Signed 22-bit immediate or expression (A5).
   Imm64,   // 64-bit immediate or expression (X2).
@@ -219,6 +221,20 @@ const EncInfo EncTable[] = {
     E(ST8, 0x08cc0000000, M, R3, R2),
     E(STF4, 0x0cc80000000, M, R3, Fr2),
     E(STF8, 0x0ccc0000000, M, R3, Fr2),
+    // Post-increment forms: opcode 5 (integer) or 7 (FP), the same x6. The
+    // first result (the new address) is tied to the address input.
+    E(LD1_POST, 0x0a000000000, M, R1, Skip, R3, Imm9b),
+    E(LD2_POST, 0x0a040000000, M, R1, Skip, R3, Imm9b),
+    E(LD4_POST, 0x0a080000000, M, R1, Skip, R3, Imm9b),
+    E(LD8_POST, 0x0a0c0000000, M, R1, Skip, R3, Imm9b),
+    E(LDF4_POST, 0x0e080000000, M, Fr1, Skip, R3, Imm9b),
+    E(LDF8_POST, 0x0e0c0000000, M, Fr1, Skip, R3, Imm9b),
+    E(ST1_POST, 0x0ac00000000, M, Skip, R3, R2, Imm9a),
+    E(ST2_POST, 0x0ac40000000, M, Skip, R3, R2, Imm9a),
+    E(ST4_POST, 0x0ac80000000, M, Skip, R3, R2, Imm9a),
+    E(ST8_POST, 0x0acc0000000, M, Skip, R3, R2, Imm9a),
+    E(STF4_POST, 0x0ec80000000, M, Skip, R3, Fr2, Imm9a),
+    E(STF8_POST, 0x0ecc0000000, M, Skip, R3, Fr2, Imm9a),
     E(STFE, 0x0cc00000000, M, R3, Fr2),
     E(STF_SPILL, 0x0cec0000000, M, R3, Fr2),
     E(CMPXCHG1, 0x08008000000, M, R1, R3, R2),
@@ -493,6 +509,13 @@ IA64EncodedInst IA64MCCodeEmitter::encodeSlot(const MCInst &MI) const {
     case Imm8:
       V |= encodeImm8(MO.getImm());
       break;
+    case Imm9a:
+    case Imm9b: {
+      uint64_t Imm = uint64_t(MO.getImm()) & 0x1ff;
+      V |= field(Imm & 0x7f, K == Imm9a ? 6 : 13, 7) |
+           field((Imm >> 7) & 1, 27, 1) | field(Imm >> 8, 36, 1);
+      break;
+    }
     case Imm14:
       if (MO.isImm())
         V |= encodeImm14(MO.getImm());

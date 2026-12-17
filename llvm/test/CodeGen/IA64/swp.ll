@@ -12,15 +12,14 @@
 ; The kernel is one group (one cycle) for each iteration.
 ; CHECK-LABEL: sum#:
 ; CHECK:       mov ar.lc = [[N:r[0-9]+]]
-; CHECK:       ld8 [[V:r[0-9]+]] = [r32]
+; CHECK:       ld8 [[V:r[0-9]+]] = [r32], 8
 ; CHECK-NEXT:  ;;
 ; CHECK-NEXT:  br.cexit.spnt [[EPI:.LBB0_[0-9]+]]
 ; CHECK-NEXT:  [[KERNEL:.LBB0_[0-9]+]]:
 ; CHECK-NEXT:  // =>This Inner Loop Header
 ; CHECK-NEXT:  ;;
 ; CHECK-NEXT:  add [[S:r[0-9]+]] = [[S]], [[V]]
-; CHECK-NEXT:  ld8 [[V]] = [{{r[0-9]+}}]
-; CHECK-NEXT:  adds {{r[0-9]+}} = 8, {{r[0-9]+}}
+; CHECK-NEXT:  ld8 [[V]] = [r32], 8
 ; CHECK-NEXT:  br.cloop.sptk [[KERNEL]]
 ; CHECK-NEXT:  [[EPI]]:
 ; CHECK-NEXT:  ;;
@@ -28,15 +27,14 @@
 
 ; OFF-LABEL:   sum#:
 ; OFF-NOT:     br.cexit
-; OFF:         ld8
-; OFF-NEXT:    adds
+; OFF:         ld8 {{r[0-9]+}} = [r32], 8
 ; OFF-NEXT:    ;;
 ; OFF-NEXT:    add
 ; OFF-NEXT:    br.cloop.sptk
 
 ; br.cexit (B2, btype 6) is a loop branch: it goes only in slot 2. The bundle
 ; at 0x40 is MIB with a stop (0x11), and slot 2 has br.cexit.spnt (wh = 1).
-; OBJ: 000040 11 00 00 00 01 00 00 00 00 02 00 c0 30 00 00 41
+; OBJ: 000040 11 00 00 00 01 00 00 00 00 02 00 c0 20 00 00 41
 define i64 @sum(ptr %a, i64 %n) {
 entry:
   %c = icmp sgt i64 %n, 0
@@ -55,14 +53,18 @@ exit:
   ret i64 %r
 }
 
-; An FP load has a latency of 6 cycles, more than the interval of 4 that the
-; fma recurrence permits. Without rotating registers the loaded values need
-; copies at the end of the kernel, and each copy waits for the load. So the
-; loop does not change.
+; The FP loads use post-increment addresses, so the loaded values are the
+; only values that go from one iteration to the next. The kernel is one group
+; with the fma and the loads of the next iteration. The fma still waits for
+; the loads (6 cycles); rotating registers (Step 5b) let more loads be in
+; flight.
 ; CHECK-LABEL: dot#:
-; CHECK-NOT:   br.cexit
-; CHECK:       ldfd
-; CHECK:       fma.d [[ACC:f[0-9]+]] = {{f[0-9]+}}, {{f[0-9]+}}, [[ACC]]
+; CHECK:       br.cexit.spnt
+; CHECK:       // =>This Inner Loop Header
+; CHECK-NEXT:  ;;
+; CHECK-NEXT:  fma.d [[ACC:f[0-9]+]] = [[A:f[0-9]+]], [[B:f[0-9]+]], [[ACC]]
+; CHECK-NEXT:  ldfd [[A]] = [r32], 8
+; CHECK-NEXT:  ldfd [[B]] = [r33], 8
 ; CHECK-NEXT:  br.cloop.sptk
 define double @dot(ptr %a, ptr %b, i64 %n) {
 entry:
