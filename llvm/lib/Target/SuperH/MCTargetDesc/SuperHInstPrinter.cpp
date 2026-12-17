@@ -7,11 +7,13 @@
 //===----------------------------------------------------------------------===//
 
 #include "SuperHInstPrinter.h"
+#include "SuperHDSPCodec.h"
 #include "SuperHMCTargetDesc.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCRegisterInfo.h"
+#include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/Support/Format.h"
 #include "llvm/Support/raw_ostream.h"
 
@@ -37,6 +39,19 @@ void SuperHInstPrinter::printRegName(raw_ostream &OS, MCRegister Reg) {
 void SuperHInstPrinter::printInst(const MCInst *MI, uint64_t Address,
                                   StringRef Annot, const MCSubtargetInfo &STI,
                                   raw_ostream &O) {
+  // The SH-DSP double data transfer and parallel instruction: the code of
+  // SuperHDSPCodec makes the text from the bits.
+  unsigned Opc = MI->getOpcode();
+  if (Opc == SH::DSP_DDT || Opc == SH::DSP_PPI) {
+    std::string Text;
+    bool SH4AL = STI.hasFeature(SuperH::FeatureSH4A);
+    uint32_t Bits = uint32_t(MI->getOperand(0).getImm());
+    bool Valid = Opc == SH::DSP_DDT ? SuperHDSP::printDDT(Bits, SH4AL, Text)
+                                    : SuperHDSP::printPPI(Bits, SH4AL, Text);
+    O << '\t' << (Valid ? Text : std::string("<invalid DSP instruction>"));
+    printAnnotation(O, Annot);
+    return;
+  }
   if (!printAliasInstr(MI, Address, O))
     printInstruction(MI, Address, O);
   printAnnotation(O, Annot);

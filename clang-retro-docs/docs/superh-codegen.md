@@ -94,6 +94,19 @@ the other precision. It sets the ABI mode again before each call and
 return. On the SH-4A, the change is `fpchg`. On the SH-4, the change is
 `sts fpscr`, an `xor` of the `PR` bit and `lds fpscr`.
 
+### Multiply and add
+
+With an FPU, a `float` multiply and add (`a * b + c`) is one `fmac`
+instruction. With no FPU, it is a call to `__mulsf3` and a call to
+`__addsf3`. It is not a call to `fmaf`, because `fmaf` is in the math
+library and is slower.
+
+## SH-DSP
+
+The code generator uses the base CPU for `sh-dsp` (SH-2), `sh3-dsp` (SH-3)
+and `sh4al-dsp` (SH-4A with no FPU). It does not use the DSP instructions.
+The object file has the DSP ELF flags.
+
 ## SH-2A
 
 On the SH-2A, the code generator uses these instructions:

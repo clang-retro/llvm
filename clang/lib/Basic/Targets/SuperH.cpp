@@ -26,6 +26,7 @@ struct SHCPUInfo {
   unsigned ISA;
   bool SH4A;
   bool SH2A;
+  bool DSP;
   SuperHTargetInfo::FPUKind FPU;
 };
 } // namespace
@@ -34,22 +35,25 @@ using FK = SuperHTargetInfo::FPUKind;
 
 /// The CPUs. The names agree with the processors in SuperH.td.
 static constexpr SHCPUInfo CPUInfo[] = {
-    {{"generic"}, 1, false, false, FK::None},
-    {{"sh1"}, 1, false, false, FK::None},
-    {{"sh2"}, 2, false, false, FK::None},
-    {{"sh2e"}, 2, false, false, FK::Single},
-    {{"sh2a"}, 2, false, true, FK::Double},
-    {{"sh2a-nofpu"}, 2, false, true, FK::None},
-    {{"sh3"}, 3, false, false, FK::None},
-    {{"sh3e"}, 3, false, false, FK::Single},
-    {{"sh4"}, 4, false, false, FK::Double},
-    {{"sh4-nofpu"}, 4, false, false, FK::None},
-    {{"sh4a"}, 4, true, false, FK::Double},
-    {{"sh4a-nofpu"}, 4, true, false, FK::None},
-    {{"sh7091"}, 4, false, false, FK::Double},
-    {{"sh7750"}, 4, false, false, FK::Double},
-    {{"sh7751"}, 4, false, false, FK::Double},
-    {{"sh7780"}, 4, true, false, FK::Double},
+    {{"generic"}, 1, false, false, false, FK::None},
+    {{"sh1"}, 1, false, false, false, FK::None},
+    {{"sh2"}, 2, false, false, false, FK::None},
+    {{"sh2e"}, 2, false, false, false, FK::Single},
+    {{"sh2a"}, 2, false, true, false, FK::Double},
+    {{"sh2a-nofpu"}, 2, false, true, false, FK::None},
+    {{"sh3"}, 3, false, false, false, FK::None},
+    {{"sh3e"}, 3, false, false, false, FK::Single},
+    {{"sh4"}, 4, false, false, false, FK::Double},
+    {{"sh4-nofpu"}, 4, false, false, false, FK::None},
+    {{"sh4a"}, 4, true, false, false, FK::Double},
+    {{"sh4a-nofpu"}, 4, true, false, false, FK::None},
+    {{"sh7091"}, 4, false, false, false, FK::Double},
+    {{"sh7750"}, 4, false, false, false, FK::Double},
+    {{"sh7751"}, 4, false, false, false, FK::Double},
+    {{"sh7780"}, 4, true, false, false, FK::Double},
+    {{"sh-dsp"}, 2, false, false, true, FK::None},
+    {{"sh3-dsp"}, 3, false, false, true, FK::None},
+    {{"sh4al-dsp"}, 4, true, false, true, FK::None},
 };
 
 /// Makes the target. The types agree with GCC: 64-bit integers and double
@@ -105,6 +109,7 @@ bool SuperHTargetInfo::setCPU(StringRef Name) {
   ISA = It->ISA;
   IsSH4A = It->SH4A;
   IsSH2A = It->SH2A;
+  HasDSP = It->DSP;
   FPU = It->FPU;
   SingleOnly = FPU == FK::Single;
   return true;
@@ -128,8 +133,8 @@ bool SuperHTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
   return true;
 }
 
-/// Returns true for "sh", the ISA levels of the CPU, "sh2a" and the FPU
-/// kinds.
+/// Returns true for "sh", the ISA levels of the CPU, "sh2a", "dsp" and
+/// the FPU kinds.
 bool SuperHTargetInfo::hasFeature(StringRef Feature) const {
   return llvm::StringSwitch<bool>(Feature)
       .Case("sh", true)
@@ -138,6 +143,7 @@ bool SuperHTargetInfo::hasFeature(StringRef Feature) const {
       .Case("sh4", ISA >= 4)
       .Case("sh4a", IsSH4A)
       .Case("sh2a", IsSH2A)
+      .Case("dsp", HasDSP)
       .Case("fpu", FPU != FK::None)
       .Case("fpu-double", FPU == FK::Double && !SingleOnly)
       .Case("fpu-single", SingleDefault)
@@ -215,8 +221,7 @@ void SuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
         Builder.defineMacro(SingleDefault ? "__SH2A_SINGLE__"
                                           : "__SH2A_DOUBLE__");
       else
-        Builder.defineMacro(HasFPU ? "__SH2A_SINGLE_ONLY__"
-                                   : "__SH2A_NOFPU__");
+        Builder.defineMacro(HasFPU ? "__SH2A_SINGLE_ONLY__" : "__SH2A_NOFPU__");
     } else if (HasFPU) {
       Builder.defineMacro("__SH2E__");
     } else {

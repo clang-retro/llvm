@@ -146,6 +146,12 @@ public:
 /// Return the e_flags machine value of GNU as for the subtarget \p STI.
 static unsigned getEFlags(const MCSubtargetInfo &STI) {
   bool FPU = STI.hasFeature(SuperH::FeatureFPU);
+  if (STI.hasFeature(SuperH::FeatureDSP)) {
+    if (STI.hasFeature(SuperH::FeatureSH4A))
+      return ELF::EF_SH4AL_DSP;
+    return STI.hasFeature(SuperH::FeatureSH3) ? ELF::EF_SH3_DSP
+                                              : ELF::EF_SH_DSP;
+  }
   if (STI.hasFeature(SuperH::FeatureSH4A))
     return FPU ? ELF::EF_SH4A : ELF::EF_SH4A_NOFPU;
   if (STI.hasFeature(SuperH::FeatureSH4))

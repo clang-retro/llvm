@@ -99,6 +99,8 @@ private:
   unsigned ISA = 1; ///< 1, 2, 3 or 4.
   bool IsSH4A = false;
   bool IsSH2A = false;
+  /// The CPU has the SH-DSP unit.
+  bool HasDSP = false;
   FPUKind FPU = FPUKind::None;
   bool SingleDefault = false; ///< -m4-single: FPSCR.PR is 0 at calls.
   bool SingleOnly = false;    ///< double is float.

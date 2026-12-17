@@ -6,6 +6,8 @@
 # CPU (llvm/utils/clang-retro/superh-isa), and run the programs of
 # llvm/utils/clang-retro/superh-qemu in qemu-sh4 (SH-4, SH-4A) and in the GNU
 # SuperH simulator (SH-2A and the sh-elf ABI), and compare their output with GCC.
+# The SH-DSP program of llvm/utils/clang-retro/superh-dsp is assembled by
+# llvm-mc and GNU as, and runs in the GNU SuperH simulator.
 #
 # A pull request runs this workflow only when it changes the SuperH back end,
 # the SuperH linker, their tests or the shared files that they depend on. A
@@ -21,6 +23,7 @@ on:
       - 'llvm/test/MC/Disassembler/SuperH/**'
       - 'llvm/utils/clang-retro/superh-qemu/**'
       - 'llvm/utils/clang-retro/superh-isa/**'
+      - 'llvm/utils/clang-retro/superh-dsp/**'
       - 'llvm/include/llvm/MC/MCELFObjectWriter.h'
       - 'llvm/include/llvm/TargetParser/SuperHTargetParser.h'
       - 'llvm/lib/TargetParser/SuperHTargetParser.cpp'
@@ -141,6 +144,13 @@ jobs:
               python3 $C --bin build/bin $c $c $e w32
             done
           done
+          # The SH-DSP CPUs: the 16-bit words and the 32-bit parallel words.
+          for p in sh-dsp:sh-dsp sh3-dsp:sh3-dsp sh4al-dsp:sh4al-dsp; do
+            for e in big little; do
+              python3 $C --bin build/bin "${p%%:*}" "${p##*:}" $e half
+              python3 $C --bin build/bin "${p%%:*}" "${p##*:}" $e dsp32
+            done
+          done
       - name: Run programs in qemu-sh4
         run: |
           CLANG=$PWD/build/bin/clang llvm/utils/clang-retro/superh-qemu/run.sh
@@ -163,5 +173,9 @@ jobs:
           for m in -m2 -m3 -m4; do
             sim -ml $m sh-unknown-elf
           done
+      - name: Run the SH-DSP program in the GNU SuperH simulator
+        run: |
+          LLVM_MC=$PWD/build/bin/llvm-mc SIM=$HOME/sh-sim/bin/sh-elf-run \
+            llvm/utils/clang-retro/superh-dsp/run.sh
       - run: ccache -s
         if: always()

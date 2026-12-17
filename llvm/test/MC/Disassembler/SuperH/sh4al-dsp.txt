@@ -1,0 +1,27 @@
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh4al-dsp --disassemble %s \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh-dsp --disassemble %s \
+# RUN:   2>&1 >/dev/null | FileCheck %s --check-prefix=SHDSP
+
+# The SH4AL-DSP adds "ldrc", the DMX and DMY mode instructions, and "pclr"
+# with "pmuls". The SH-DSP does not decode these words.
+
+# SHDSP-COUNT-6: warning: invalid instruction encoding
+# SHDSP-NOT: warning
+
+# CHECK: ldrc r3
+0x43 0x34
+# CHECK: ldrc #5
+0x8a 0x05
+# CHECK: clrdmxy
+0x00 0x88
+# CHECK: setdmx
+0x00 0x98
+# CHECK: setdmy
+0x00 0xc8
+# CHECK: movx.w @r4,x0
+0xf0 0x04
+# CHECK: movy.w a0,@r6+
+0xf0 0x12
+# CHECK: pclr a0 pmuls x0,y0,m0
+0xf8 0x00 0x40 0x12

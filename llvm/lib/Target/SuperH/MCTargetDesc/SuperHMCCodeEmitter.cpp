@@ -82,6 +82,16 @@ public:
     return unsigned(MI.getOperand(OpNo).getImm() >> Shift) & 0xfffff;
   }
 
+  /// Return the 2-bit field of the address register of movs.w and movs.l:
+  /// 0 is r4, 1 is r5, 2 is r2 and 3 is r3.
+  unsigned getMovsAddrOpValue(const MCInst &MI, unsigned OpNo,
+                              SmallVectorImpl<MCFixup> &Fixups,
+                              const MCSubtargetInfo &STI) const {
+    return Ctx.getRegisterInfo()->getEncodingValue(
+               MI.getOperand(OpNo).getReg()) &
+           3;
+  }
+
   /// Return the field of a PC-relative operand. A symbol makes a fixup of
   /// kind \p Kind, and the field is zero.
   template <unsigned Kind>

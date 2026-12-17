@@ -113,6 +113,24 @@ foreach I = [0, 4, 8, 12] in
                                !cast<Register>("FR"#!add(I, 3))],
                               [sub_fv0, sub_fv1, sub_fv2, sub_fv3]>;
 
+// The SH-DSP registers. The encoding is the number of the register in the
+// destination fields of the DSP instructions (movs and the Dz field).
+def DSP_A1 : SHReg<5, "a1">;
+def DSP_A0 : SHReg<7, "a0">;
+def DSP_X0 : SHReg<8, "x0">;
+def DSP_X1 : SHReg<9, "x1">;
+def DSP_Y0 : SHReg<10, "y0">;
+def DSP_Y1 : SHReg<11, "y1">;
+def DSP_M0 : SHReg<12, "m0">;
+def DSP_A1G : SHReg<13, "a1g">;
+def DSP_M1 : SHReg<14, "m1">;
+def DSP_A0G : SHReg<15, "a0g">;
+// The DSP status register, and the modulo and repeat registers.
+def DSR : SHReg<0, "dsr">;
+def MOD : SHReg<0, "mod">;
+def RS : SHReg<0, "rs">;
+def RE : SHReg<0, "re">;
+
 // The matrix register of ftrv is the XF bank.
 let Aliases = [XF0, XF1, XF2, XF3, XF4, XF5, XF6, XF7, XF8, XF9, XF10, XF11,
                XF12, XF13, XF14, XF15] in
@@ -136,6 +154,19 @@ def GPRNoR0 : RegisterClass<"SH", [i32], 32, (sub GPR, R0)>;
 def R0C : RegisterClass<"SH", [i32], 32, (add R0)>;
 
 def BANKR : RegisterClass<"SH", [i32], 32, (sequence "R%u_BANK", 0, 7)> {
+  let isAllocatable = 0;
+}
+
+// The DSP registers that movs.w and movs.l move.
+def DSPR : RegisterClass<"SH", [i32], 32,
+    (add DSP_A0, DSP_A1, DSP_X0, DSP_X1, DSP_Y0, DSP_Y1, DSP_M0, DSP_M1,
+         DSP_A0G, DSP_A1G)> {
+  let isAllocatable = 0;
+}
+
+// The address registers of movs.w and movs.l: r2 to r5. The 2-bit field is
+// 0 for r4, 1 for r5, 2 for r2 and 3 for r3.
+def MOVSAddr : RegisterClass<"SH", [i32], 32, (add R2, R3, R4, R5)> {
   let isAllocatable = 0;
 }
 
