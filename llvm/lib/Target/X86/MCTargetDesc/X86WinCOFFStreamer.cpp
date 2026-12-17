@@ -31,7 +31,6 @@ public:
   void emitWindowsUnwindTables(WinEH::FrameInfo *Frame) override;
   void emitWindowsUnwindTables() override;
   void emitCVFPOData(const MCSymbol *ProcSym, SMLoc Loc) override;
-  void finishImpl() override;
 };
 
 void X86WinCOFFStreamer::emitInstruction(const MCInst &Inst,
@@ -65,13 +64,6 @@ void X86WinCOFFStreamer::emitCVFPOData(const MCSymbol *ProcSym, SMLoc Loc) {
   X86TargetStreamer *XTS =
       static_cast<X86TargetStreamer *>(getTargetStreamer());
   XTS->emitFPOData(ProcSym, Loc);
-}
-
-void X86WinCOFFStreamer::finishImpl() {
-  emitFrames();
-  emitWindowsUnwindTables();
-
-  MCWinCOFFStreamer::finishImpl();
 }
 } // namespace
 

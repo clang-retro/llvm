@@ -1476,8 +1476,9 @@ public:
     // 32-bit Mac OS X (PowerPC and Intel) before 10.7 has no thread-local
     // variables in dyld; they came with 10.7.
     // The Windows CE loader does not use the TLS directory of a program.
+    // The PowerPC back end has no native TLS for Windows NT.
     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
-           isOSWinCE() ||
+           isOSWinCE() || isPPCWindowsNTABI() ||
            (isMacOSX() && (getArch() == ppc || getArch() == x86) &&
             isMacOSXVersionLT(10, 7)) ||
            isWindowsCygwinEnvironment() || isOHOSFamily() || isOSOS2() ||

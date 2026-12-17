@@ -3213,9 +3213,12 @@ SDValue PPCTargetLowering::LowerBlockAddress(SDValue Op,
 
 SDValue PPCTargetLowering::LowerGlobalTLSAddress(SDValue Op,
                                               SelectionDAG &DAG) const {
+  // Windows NT on PowerPC has only emulated TLS (__emutls_get_address).
+  if (DAG.getTarget().useEmulatedTLS())
+    return LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(Op), DAG);
   if (Subtarget.isWinNTABI())
-    report_fatal_error("thread-local variables are not supported yet for "
-                       "Windows NT on PowerPC");
+    report_fatal_error("native thread-local variables are not supported for "
+                       "Windows NT on PowerPC; use -femulated-tls");
   if (Subtarget.isAIXABI())
     return LowerGlobalTLSAddressAIX(Op, DAG);
 
@@ -6087,7 +6090,9 @@ buildCallOperands(SmallVectorImpl<SDValue> &Ops,
     }
 
     // Add the register used for the environment pointer.
-    if (Subtarget.usesFunctionDescriptors() && !CFlags.HasNest)
+    // Windows NT descriptors have no environment pointer.
+    if (Subtarget.usesFunctionDescriptors() && !CFlags.HasNest &&
+        !Subtarget.isWinNTABI())
       Ops.push_back(DAG.getRegister(Subtarget.getEnvironmentPointerRegister(),
                                     RegVT));
 
@@ -7632,7 +7637,10 @@ static bool CC_AIX(unsigned ValNo, MVT ValVT, MVT LocVT,
       NextReg = State.getFirstUnallocated(GPRs);
     }
 
-    const unsigned StackSize = alignTo(ByValSize, ObjAlign);
+    // Windows NT pads an aggregate only to a word, as its va_arg macro does.
+    // The next argument thus can use the word after the aggregate.
+    const unsigned StackSize =
+        alignTo(ByValSize, IsWinNT ? PtrAlign : ObjAlign);
     unsigned Offset = State.AllocateStack(StackSize, ObjAlign);
     for (const unsigned E = Offset + StackSize; Offset < E; Offset += PtrSize) {
       if (MCRegister Reg = State.AllocateReg(GPRs))

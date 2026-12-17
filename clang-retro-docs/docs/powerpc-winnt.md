@@ -73,6 +73,15 @@ the parameter area. An argument of 8 bytes or more starts on an 8-byte
 boundary of the parameter area. Thus a `double` or `long long` uses an even
 pair of argument words.
 
+A structure that is passed by value also starts on an 8-byte boundary when
+it has 8 bytes or more. It takes only the words that it fills: the next
+argument uses the word after the structure. For example, a 12-byte
+structure after an `sret` pointer goes in r5 to r7 (r4 is skipped), and
+the next argument goes in r8.
+
+A descriptor has no environment pointer. Thus a call through a pointer
+does not load r11.
+
 `va_list` is a pointer into the parameter area.
 
 ## Stack frames
@@ -132,6 +141,23 @@ The compiler writes DWARF (the default of the `gnu` triples) or CodeView
 CPU type `PPC601` and the register numbers of the CodeView `CV_PPC_`
 registers. lld writes a PDB with `-Wl,--pdb=FILE` (MinGW) or `/debug`.
 
+## C++ exceptions and thread-local variables
+
+C++ exceptions use DWARF unwind tables, as on 32-bit x86 MinGW. The
+compiler writes CFI directives, and the COFF object writer makes an
+`.eh_frame` section from them. The personality function is
+`__gxx_personality_v0`. The `.eh_frame` section contains code addresses
+(`..f`) for the functions and a descriptor address for the personality
+function. libunwind finds the section in the image (the PE section name is
+`.eh_fram`). The `.pdata` table is for the system unwinder only.
+
+The clang driver selects the DWARF exception model for the `gnu` triples.
+With `llc`, give `-exception-model=dwarf`.
+
+Thread-local variables use emulated TLS: the compiler calls
+`__emutls_get_address` from the compiler-rt builtins. Emulated TLS is the
+default for this target. Native TLS is not supported.
+
 ## Run-time library
 
 compiler-rt builds its builtins library for `powerpcle` (the generic C
@@ -147,8 +173,9 @@ entries of the glue and the import descriptors.
 
 ## Limits
 
-* Thread-local variables are not supported.
-* C++ exceptions are not supported. Use `-fno-exceptions`.
+* Thread-local variables use emulated TLS only.
+* C++ exceptions use DWARF unwind tables only. Windows structured
+  exception handling (SEH) and the MSVC C++ ABI are not supported.
 * A frame larger than 4 KB has its stack probe loop in the prologue. The
   `.pdata` entry of such a function ends the prologue before the loop, so
   the system unwinder cannot unwind through it correctly.

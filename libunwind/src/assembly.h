@@ -291,6 +291,19 @@ aliasname:                                                                     \
   .csect .text[PR], 2 SEPARATOR                                                \
 .name:
   // clang-format on
+#elif defined(__powerpc__) && defined(_WIN32)
+// Windows NT on PowerPC: the name is the function descriptor (the code
+// address and the TOC), and "..name" is the code. C code calls "..name".
+  // clang-format off
+#define DEFINE_LIBUNWIND_FUNCTION(name)                                        \
+  .globl SYMBOL_NAME(name) SEPARATOR                                           \
+  .globl ..name SEPARATOR                                                      \
+  .p2align 2 SEPARATOR                                                         \
+  SYMBOL_NAME(name):                                                           \
+  .long ..name SEPARATOR                                                       \
+  .long .TOC. SEPARATOR                                                        \
+  ..name:
+  // clang-format on
 #else
 #define DEFINE_LIBUNWIND_FUNCTION(name)                                        \
   .globl SYMBOL_NAME(name) SEPARATOR                                           \
