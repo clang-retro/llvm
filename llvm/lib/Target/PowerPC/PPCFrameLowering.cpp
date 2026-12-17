@@ -17,6 +17,7 @@
 #include "PPCMachineFunctionInfo.h"
 #include "PPCSubtarget.h"
 #include "PPCTargetMachine.h"
+#include "llvm/ADT/ScopeExit.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -621,8 +622,26 @@ bool PPCFrameLowering::stackUpdateCanBeMoved(MachineFunction &MF) const {
   return !RegInfo->requiresFrameIndexScavenging(MF);
 }
 
+/// Set the FrameSetup flag on the instructions from the start of \p MBB up
+/// to \p End. Windows NT needs it: the .pdata entry gives the end of the
+/// prologue, and the system unwinder reads the prologue to undo it.
+static void markFrameSetup(MachineBasicBlock &MBB, MachineInstr *End) {
+  for (MachineInstr &I : MBB) {
+    if (&I == End)
+      break;
+    I.setFlag(MachineInstr::FrameSetup);
+  }
+}
+
 void PPCFrameLowering::emitPrologue(MachineFunction &MF,
                                     MachineBasicBlock &MBB) const {
+  // On Windows NT, mark the prologue instructions that this function adds
+  // before the first instruction that is in the block now.
+  MachineInstr *OrigFront = MBB.empty() ? nullptr : &MBB.front();
+  auto MarkPrologue = scope_exit([&] {
+    if (Subtarget.isWinNTABI())
+      markFrameSetup(MBB, OrigFront);
+  });
   MachineBasicBlock::iterator MBBI = MBB.begin();
   MachineFrameInfo &MFI = MF.getFrameInfo();
   const PPCInstrInfo &TII = *Subtarget.getInstrInfo();
@@ -2471,6 +2490,14 @@ bool PPCFrameLowering::spillCalleeSavedRegisters(
   bool MustSaveTOC = FI->mustSaveTOC();
   DebugLoc DL;
   bool CRSpilled = false;
+
+  // On Windows NT, the spills are part of the prologue: mark the
+  // instructions that this function adds before MI.
+  MachineInstr *SpillEnd = MI == MBB.end() ? nullptr : &*MI;
+  auto MarkSpills = scope_exit([&] {
+    if (Subtarget.isWinNTABI())
+      markFrameSetup(MBB, SpillEnd);
+  });
   MachineInstrBuilder CRMIB;
   BitVector Spilled(TRI->getNumRegs());
 
@@ -2807,6 +2834,10 @@ uint64_t PPCFrameLowering::getBasePointerSaveOffset() const {
 
 bool PPCFrameLowering::enableShrinkWrapping(const MachineFunction &MF) const {
   if (MF.getInfo<PPCFunctionInfo>()->shrinkWrapDisabled())
+    return false;
+  // Windows NT: the .pdata entry describes one prologue at the function
+  // entry.
+  if (MF.getSubtarget<PPCSubtarget>().isWinNTABI())
     return false;
   return !MF.getSubtarget<PPCSubtarget>().is32BitELFABI();
 }

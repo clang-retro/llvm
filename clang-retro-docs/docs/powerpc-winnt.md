@@ -111,6 +111,16 @@ goes to the glue and the next instruction is `nop`, lld changes the `nop` to
 holds the glue and the TOC of the image, for code that takes the address of
 `f`.
 
+## The function table
+
+The compiler writes one `.pdata` entry for each function. The entry has
+five words: the address of the code `..f`, the address after the last
+instruction, the exception handler (0), the handler data (0) and the
+address after the prologue. The system unwinder reads the prologue to
+undo it. Thus the compiler keeps the prologue instructions together at
+the start of the function, and it does not use shrink-wrapping. lld sorts
+the entries by address.
+
 ## Relocations
 
 lld applies these relocations: `ADDR32`, `ADDR32NB`, `ADDR16`, `REFLO`,
@@ -122,7 +132,8 @@ entries of the glue and the import descriptors.
 
 * Thread-local variables are not supported.
 * C++ exceptions are not supported. Use `-fno-exceptions`.
-* The compiler does not write `.pdata`. Debuggers and structured exception
-  handling cannot unwind through the code.
+* A frame larger than 4 KB has its stack probe loop in the prologue. The
+  `.pdata` entry of such a function ends the prologue before the loop, so
+  the system unwinder cannot unwind through it correctly.
 * `TOCREL16` relocations without `TOCDEFN` (TOC slots that the linker
   makes, from other compilers) are not supported.
