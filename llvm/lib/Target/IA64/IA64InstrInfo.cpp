@@ -944,11 +944,26 @@ bool IA64InstrInfo::getMemOperandsWithOffsetWidth(
   int Idx = addressOperand(MI.getOpcode(), IncIdx);
   if (Idx < 0 || !MI.hasOneMemOperand())
     return false;
-  const MachineOperand &Base = MI.getOperand(Idx);
-  if (!Base.isReg() && !Base.isFI())
+  const MachineOperand *Base = &MI.getOperand(Idx);
+  if (!Base->isReg() && !Base->isFI())
     return false;
-  BaseOps.push_back(&Base);
   Offset = 0;
+  // IA-64 has no register + offset address. In SSA form, look through an
+  // "adds rB = imm, rA" in the same block, so that a[i] and a[i - 1] get
+  // the same base and different offsets. The pipeliner then knows that the
+  // accesses do not overlap. A post-increment access keeps its own base.
+  const MachineFunction &MF = *MI.getMF();
+  const MachineRegisterInfo &MRI = MF.getRegInfo();
+  if (!IncIdx && Base->isReg() && Base->getReg().isVirtual() && MRI.isSSA())
+    if (const MachineInstr *Def = MRI.getUniqueVRegDef(Base->getReg()))
+      if (Def->getOpcode() == IA64::ADDS &&
+          Def->getParent() == MI.getParent() && Def->getOperand(1).isReg() &&
+          Def->getOperand(1).getReg().isVirtual() &&
+          Def->getOperand(2).isImm()) {
+        Base = &Def->getOperand(1);
+        Offset = Def->getOperand(2).getImm();
+      }
+  BaseOps.push_back(Base);
   OffsetIsScalable = false;
   Width = (*MI.memoperands_begin())->getSize();
   return true;
@@ -956,6 +971,11 @@ bool IA64InstrInfo::getMemOperandsWithOffsetWidth(
 
 bool IA64InstrInfo::getIncrementValue(const MachineInstr &MI,
                                       int &Value) const {
+  // An "adds r = imm, r" that steps a pointer in a loop.
+  if (MI.getOpcode() == IA64::ADDS && MI.getOperand(2).isImm()) {
+    Value = MI.getOperand(2).getImm();
+    return true;
+  }
   unsigned IncIdx;
   if (addressOperand(MI.getOpcode(), IncIdx) < 0 || !IncIdx ||
       !MI.getOperand(IncIdx).isImm())

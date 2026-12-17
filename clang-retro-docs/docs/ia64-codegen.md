@@ -218,6 +218,11 @@ prologue and an epilogue.
   Then the store must wait for the load. The `IA64SplitStoreAddress` pass
   gives the store its own address register. Thus `y[i] = a*x[i] + y[i]`
   with `restrict` pointers runs at one element each cycle.
+- IA-64 has no register + offset address, so `a[i - 1]` uses
+  `adds r = -1, r`. Before register allocation, the target gives the
+  pipeliner the base and offset through this `adds`. Thus the pipeliner
+  knows that `a[i - 1]` and `a[i]` of two iterations with a step of 2 do
+  not overlap.
 - A loop with pointers that can alias has a memory recurrence. The next
   section tells how the compiler removes it.
 - `-mllvm -ia64-pipeliner=false` disables the pass.
