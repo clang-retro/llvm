@@ -186,4 +186,8 @@ convention.
 These items are not complete:
 
 - Branch relaxation for conditional branches farther than 4 MB.
-- The clang driver and the `va_arg` code of clang come in step A4.
+- Atomic operations. The back end has no `LDx_L` and `STx_C` sequences
+  yet, so each atomic operation is an `__atomic` library call. Clang
+  reports a lock-free size of 0 bytes.
+- CodeView debug information. A COFF object gets the compiler information
+  with the CPU type Alpha (0x30), but no line or type records.

@@ -158,6 +158,9 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   case llvm::Triple::ppcle:
     CmdArgs.push_back("ppcpe");
     break;
+  case llvm::Triple::alpha:
+    CmdArgs.push_back("alphape");
+    break;
   default:
     D.Diag(diag::err_target_unknown_triple) << TC.getEffectiveTriple().str();
   }

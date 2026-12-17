@@ -46,6 +46,9 @@ AlphaTargetLowering::AlphaTargetLowering(const TargetMachine &TM,
   setBooleanContents(ZeroOrOneBooleanContent);
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(16));
+  // There are no atomic instruction sequences yet (LDx_L and STx_C), so
+  // AtomicExpand turns all atomic operations into __atomic library calls.
+  setMaxAtomicSizeInBitsSupported(0);
 
   MVT PtrVT = MVT::getIntegerVT(TM.getPointerSizeInBits(0));
   setOperationAction({ISD::GlobalAddress, ISD::ExternalSymbol,

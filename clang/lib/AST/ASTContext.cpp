@@ -10877,6 +10877,30 @@ static TypedefDecl *CreateSuperHBuiltinVaListDecl(const ASTContext *Context) {
   return Context->buildImplicitTypedef(VaListTagType, "__builtin_va_list");
 }
 
+/// Makes the DEC Alpha va_list: a structure with the base address of the
+/// argument area and the byte offset of the next argument. The structure
+/// itself, not an array of it, is the va_list type.
+static TypedefDecl *CreateAlphaBuiltinVaListDecl(const ASTContext *Context) {
+  RecordDecl *VaListTagDecl = Context->buildImplicitRecord("__va_list_tag");
+  VaListTagDecl->startDefinition();
+
+  const std::pair<const char *, QualType> Fields[] = {
+      {"__base", Context->getPointerType(Context->CharTy)},
+      {"__offset", Context->IntTy}};
+  for (const auto &[Name, Ty] : Fields) {
+    FieldDecl *Field = FieldDecl::Create(
+        *Context, VaListTagDecl, SourceLocation(), SourceLocation(),
+        &Context->Idents.get(Name), Ty, /*TInfo=*/nullptr,
+        /*BitWidth=*/nullptr, /*Mutable=*/false, ICIS_NoInit);
+    Field->setAccess(AS_public);
+    VaListTagDecl->addDecl(Field);
+  }
+  VaListTagDecl->completeDefinition();
+  Context->VaListTagDecl = VaListTagDecl;
+  CanQualType VaListTagType = Context->getCanonicalTagType(VaListTagDecl);
+  return Context->buildImplicitTypedef(VaListTagType, "__builtin_va_list");
+}
+
 static TypedefDecl *CreateVaListDecl(const ASTContext *Context,
                                      TargetInfo::BuiltinVaListKind Kind) {
   switch (Kind) {
@@ -10900,6 +10924,8 @@ static TypedefDecl *CreateVaListDecl(const ASTContext *Context,
     return CreateXtensaABIBuiltinVaListDecl(Context);
   case TargetInfo::SuperHBuiltinVaList:
     return CreateSuperHBuiltinVaListDecl(Context);
+  case TargetInfo::AlphaBuiltinVaList:
+    return CreateAlphaBuiltinVaListDecl(Context);
   }
 
   llvm_unreachable("Unhandled __builtin_va_list type kind");

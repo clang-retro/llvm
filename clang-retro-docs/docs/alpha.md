@@ -19,11 +19,12 @@ The work is in steps. Each step is a separate pull request.
 | A3 | Code generation: integer code and the Windows NT calling convention | Done |
 | A3b | Code generation: floating-point compares and conversions, variable arguments | Done |
 | A4a | lld: relocations, import thunks and `.pdata` sort | Done |
-| A4b | Clang target, `va_arg` and driver (`alpha-pc-windows`) | Not started |
+| A4b | Clang target, `va_arg` and driver (`alpha-pc-windows`) | Done |
 | A5 | `.pdata` function tables, sysroot and packaging | Not started |
 
 The code generator has its own page: [DEC Alpha code generator](alpha-codegen.md).
 The linker has its own page: [DEC Alpha in lld](alpha-lld.md).
+Clang has its own page: [DEC Alpha in clang](alpha-clang.md).
 
 ## Triple
 

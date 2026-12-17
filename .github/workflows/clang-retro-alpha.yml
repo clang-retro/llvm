@@ -1,7 +1,8 @@
 # Build the LLVM tools with only the experimental DEC Alpha back end and run
 # the Alpha tests: llvm/test/CodeGen/Alpha, llvm/test/MC/Alpha,
 # llvm/test/MC/Disassembler/Alpha, the Alpha COFF tests of the object
-# tools and the Alpha tests of the lld COFF linker (lld/test/COFF/alpha-*).
+# tools, the Alpha tests of the lld COFF linker (lld/test/COFF/alpha-*) and
+# the Alpha tests of clang.
 #
 # A pull request runs this workflow only when it changes the Alpha back end,
 # its tests or the shared files that they depend on. A push to main always
@@ -25,6 +26,17 @@ on:
       - 'llvm/lib/Object/COFFObjectFile.cpp'
       - 'llvm/lib/ObjectYAML/COFFYAML.cpp'
       - 'llvm/lib/Object/COFFImportFile.cpp'
+      - 'llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp'
+      - 'clang/lib/Basic/Targets/Alpha.*'
+      - 'clang/lib/Basic/Targets.cpp'
+      - 'clang/lib/CodeGen/Targets/Alpha.cpp'
+      - 'clang/lib/AST/ASTContext.cpp'
+      - 'clang/include/clang/Basic/TargetInfo.h'
+      - 'clang/lib/Driver/ToolChains/MinGW.cpp'
+      - 'clang/lib/Driver/ToolChains/CommonArgs.cpp'
+      - 'clang/test/CodeGen/alpha-*'
+      - 'clang/test/Preprocessor/alpha-*'
+      - 'clang/test/Driver/alpha-*'
       - 'lld/COFF/**'
       - 'lld/MinGW/**'
       - 'lld/Common/DriverDispatcher.cpp'
@@ -74,14 +86,14 @@ jobs:
             -DLLVM_ENABLE_ASSERTIONS=ON \
             -DLLVM_TARGETS_TO_BUILD= \
             -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=Alpha \
-            -DLLVM_ENABLE_PROJECTS=lld \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
             -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
             -DLLVM_USE_LINKER=lld \
             -DLLVM_CCACHE_BUILD=ON \
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc llvm-mc llvm-readobj llvm-objdump obj2yaml yaml2obj llvm-dlltool llvm-lib lld FileCheck not count split-file llvm-config
+        run: ninja -C build llc llvm-mc llvm-readobj llvm-objdump obj2yaml yaml2obj llvm-dlltool llvm-lib lld clang FileCheck not count split-file llvm-config
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/Alpha llvm/test/MC/Alpha \
@@ -89,5 +101,7 @@ jobs:
             llvm/test/tools/llvm-readobj/COFF/alpha-relocs.yaml \
             llvm/test/tools/llvm-dlltool/machine-opt.def
           build/bin/llvm-lit -sv lld/test/COFF/alpha-*.s lld/test/MinGW/driver.test
+          build/bin/llvm-lit -sv clang/test/CodeGen/alpha-*.c \
+            clang/test/Preprocessor/alpha-*.c clang/test/Driver/alpha-*.c
       - run: ccache -s
         if: always()

@@ -125,6 +125,7 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
   case llvm::Triple::mipsel:
   case llvm::Triple::sheb:
   case llvm::Triple::shel:
+  case llvm::Triple::alpha:
     return !clang::driver::tools::areOptimizationsEnabled(Args);
   default:
     break;
@@ -905,6 +906,8 @@ std::string tools::getCPUName(const Driver &D, const ArgList &Args,
     return loongarch::getLoongArchTargetCPU(Args, T);
 
   case llvm::Triple::xtensa:
+  case llvm::Triple::alpha:
+    // DEC Alpha: GCC selects the CPU with -mcpu=, for example -mcpu=ev56.
     if (const Arg *A = Args.getLastArg(options::OPT_mcpu_EQ))
       return A->getValue();
     return "";
