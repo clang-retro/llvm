@@ -20,10 +20,10 @@ define void @cond_br(i64 %a, i64 %b) {
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
 ; CHECK-NEXT:    cmp.ge p6, p0 = r32, r33
-; CHECK-NEXT:    (p6) brl.cond.sptk .LBB0_2
+; CHECK-NEXT:    (p6) br.cond.sptk .LBB0_2
 ; CHECK-NEXT:  // %bb.1: // %then
 ; CHECK-NEXT:    adds out0 = 1, r0
-; CHECK-NEXT:    (p0) brl.cond.sptk .LBB0_3
+; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_3
 ; CHECK-NEXT:  .LBB0_2: // %else
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 2, r0
@@ -69,7 +69,7 @@ define i64 @loop(i64 %n) {
 ; CHECK-NEXT:    adds r3 = 1, r3
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    cmp.lt p6, p0 = r3, r32
-; CHECK-NEXT:    (p6) brl.cond.sptk .LBB1_1
+; CHECK-NEXT:    (p6) br.cond.sptk .LBB1_1
 ; CHECK-NEXT:  // %bb.2: // %exit
 ; CHECK-NEXT:    mov ar.pfs = r33
 ; CHECK-NEXT:    br.ret.sptk.many rp
@@ -102,7 +102,7 @@ define void @indirect_br(ptr %addr) {
 ; CHECK-NEXT:    (p0) br.cond.sptk b6
 ; CHECK-NEXT:  .LBB2_1: // %a
 ; CHECK-NEXT:    adds out0 = 10, r0
-; CHECK-NEXT:    (p0) brl.cond.sptk .LBB2_2
+; CHECK-NEXT:    (p0) br.cond.sptk .LBB2_2
 ; CHECK-NEXT:  .LBB2_3: // %b
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    adds out0 = 20, r0

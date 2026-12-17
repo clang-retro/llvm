@@ -288,6 +288,7 @@ const EncInfo EncTable[] = {
     CALL(BRCALL_IPREL_ES, B3Call, B, Tgt21),
     CALL(BRCOND_CALL, B3Call, B, QP, Tgt21),
     E(BRCOND_NOTCALL, B1Cond, B, QP, Tgt21),
+    E(BR_NOTCALL, B1Cond, B, Tgt21),
     E(BRL_NOTCALL, X3Brl, LX, Tgt60),
     E(BRLCOND_NOTCALL, X3Brl, LX, QP, Tgt60),
     CALL(BRLCOND_CALL, X4BrlCall, LX, QP, Tgt60),

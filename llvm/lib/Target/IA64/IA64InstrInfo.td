@@ -874,14 +874,21 @@ def : Pat<(f32 fpimm:$v), (SETFD (MOVL (fpimm_bits64 $v)))>;
 def : Pat<(i64 (bitconvert (f64 FP:$src))), (GETFD FP:$src)>;
 def : Pat<(f64 (bitconvert (i64 GR:$src))), (SETFD GR:$src)>;
 
+// Direct branches. The selector uses the IP-relative br.cond (B1): it has a
+// 21-bit bundle offset (+/-16 MiB), goes in any B slot, and every Itanium runs
+// it in hardware. brl.cond (X3) reaches any address, but it needs an MLX
+// bundle, and Itanium 1 emulates it in software; it stays for far targets.
 let isTerminator = 1, isBranch = 1 in {
+  let isBarrier = 1 in
+  def BR_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
+    "(p0) br.cond.sptk $dst">, isB;
+  def BRCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, i64imm:$dst),
+    "($qp) br.cond.sptk $dst">, isB;
   let isBarrier = 1 in
   def BRL_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins i64imm:$dst),
     "(p0) brl.cond.sptk $dst">, isB;
   def BRLCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, i64imm:$dst),
     "($qp) brl.cond.sptk $dst">, isB;
-  def BRCOND_NOTCALL : RawForm<0x03, 0xb0, (outs), (ins PR:$qp, GR:$dst),
-    "($qp) br.cond.sptk $dst">, isB;
   // Indirect branch (computed goto): the target address is moved into a branch
   // register (b6) and branched to. Unconditional, so a barrier.
   let isBarrier = 1, isIndirectBranch = 1 in

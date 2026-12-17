@@ -177,25 +177,25 @@ void IA64DAGToDAGISel::Select(SDNode *N) {
   }
 
   case ISD::BR: {
-    // br bb  ->  (p0) brl.cond bb.  The branch instructions carry an i64imm
+    // br bb  ->  (p0) br.cond bb.  The branch instructions carry an i64imm
     // target operand (not a tablegen 'bb' operand), so they are hand-selected
     // rather than pattern-matched. The MachineBasicBlock operand is lowered to
     // the block's symbol by IA64MCInstLower. Operands: (chain, BasicBlock).
     SDValue Chain = N->getOperand(0);
     SDValue Target = N->getOperand(1);
-    CurDAG->SelectNodeTo(N, IA64::BRL_NOTCALL, MVT::Other, Target, Chain);
+    CurDAG->SelectNodeTo(N, IA64::BR_NOTCALL, MVT::Other, Target, Chain);
     return;
   }
 
   case ISD::BRCOND: {
-    // brcond p, bb  ->  (p) brl.cond bb.  The conditional branch keeps only the
+    // brcond p, bb  ->  (p) br.cond bb.  The conditional branch keeps only the
     // taken edge; the fall-through to the other successor is a separate ISD::BR
     // (BR_CC/SELECT_CC stay Expand, so the legalizer hands us setcc + brcond).
     // Operands: (chain, predicate, BasicBlock).
     SDValue Chain = N->getOperand(0);
     SDValue Pred = N->getOperand(1);
     SDValue Target = N->getOperand(2);
-    CurDAG->SelectNodeTo(N, IA64::BRLCOND_NOTCALL, MVT::Other, Pred, Target,
+    CurDAG->SelectNodeTo(N, IA64::BRCOND_NOTCALL, MVT::Other, Pred, Target,
                          Chain);
     return;
   }
