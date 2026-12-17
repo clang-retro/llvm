@@ -1,7 +1,8 @@
 ; Conditions joined by && or || use parallel compares. The first compare
 ; writes the predicate, and the other compares join it in the next
 ; instruction group.
-; RUN: llc -mtriple=ia64-unknown-linux-gnu -O2 < %s | FileCheck %s
+; RUN: llc -mtriple=ia64-unknown-linux-gnu -O2 -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s
 ; RUN: llc -mtriple=ia64-unknown-linux-gnu -O2 \
 ; RUN:   -filetype=obj < %s -o /dev/null
 

@@ -1,4 +1,4 @@
-; RUN: llc -mtriple=ia64 < %s | FileCheck %s
+; RUN: llc -mtriple=ia64 -verify-machineinstrs < %s | FileCheck %s
 
 ; Regression 48f447fc ("Save rp/gp/sp outside RSE for double return functions").
 ;

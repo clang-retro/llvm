@@ -135,14 +135,17 @@ public:
   std::unique_ptr<PipelinerLoopInfo>
   analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const override;
 
-  /// Get the address operand of the load or store \p MI. The offset is
-  /// always 0: IA-64 has no address offset. \p Width is the access size.
+  /// Get the base and offset of the address of the load or store \p MI.
+  /// IA-64 has no address offset. In SSA form, an "adds" of the address
+  /// register in the same block gives the base and the offset. \p Width is
+  /// the access size.
   bool getMemOperandsWithOffsetWidth(
       const MachineInstr &MI, SmallVectorImpl<const MachineOperand *> &BaseOps,
       int64_t &Offset, bool &OffsetIsScalable,
       LocationSize &Width) const override;
 
-  /// Get the increment \p Value of a post-increment load or store.
+  /// Get the increment \p Value of a post-increment load or store, or of
+  /// an "adds" with an immediate.
   bool getIncrementValue(const MachineInstr &MI, int &Value) const override;
 
   /// Return true if \p MI is a post-increment load or store.
