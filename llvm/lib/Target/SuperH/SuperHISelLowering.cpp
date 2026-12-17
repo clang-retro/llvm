@@ -1,0 +1,1413 @@
+//===-- SuperHISelLowering.cpp - SuperH DAG lowering ----------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+//
+// This file lowers LLVM code to the SuperH SelectionDAG. It uses the GCC
+// calling convention:
+//
+//  - Integer arguments in r4-r7, single-precision arguments in fr4-fr11,
+//    double-precision arguments in dr4-dr10.
+//  - On the SH-4 in little-endian mode, a single-precision argument with
+//    index I goes in fr(4 + (I ^ 1)).
+//  - An argument of more than one word goes in registers as a whole or on
+//    the stack as a whole when the CPU has an FPU. Without an FPU, the
+//    first words can go in registers and the remaining words on the stack.
+//  - The address of a returned structure is in r2.
+//  - Results in r0 and r1, fr0, or dr0.
+//
+//===----------------------------------------------------------------------===//
+
+#include "SuperHISelLowering.h"
+#include "SuperHConstantPoolValue.h"
+#include "SuperHMachineFunctionInfo.h"
+#include "SuperHSubtarget.h"
+#include "SuperHTargetMachine.h"
+#include "llvm/ADT/StringSwitch.h"
+#include "llvm/CodeGen/CallingConvLower.h"
+#include "llvm/CodeGen/MachineFrameInfo.h"
+#include "llvm/CodeGen/MachineFunction.h"
+#include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/CodeGen/MachineJumpTableInfo.h"
+#include "llvm/CodeGen/MachineRegisterInfo.h"
+#include "llvm/IR/Constants.h"
+#include "llvm/IR/DiagnosticInfo.h"
+#include "llvm/IR/Function.h"
+#include "llvm/Support/ErrorHandling.h"
+
+using namespace llvm;
+
+#define DEBUG_TYPE "superh-lower"
+
+#define GET_CALLING_CONV_IMPL
+#include "SuperHGenCallingConv.inc"
+
+/// Set the legal types and the actions of the operations.
+SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
+                                           const SuperHSubtarget &STI)
+    : TargetLowering(TM, STI), Subtarget(STI) {
+  addRegisterClass(MVT::i32, &SH::GPRRegClass);
+  if (STI.hasFPRegs())
+    addRegisterClass(MVT::f32, &SH::FR32RegClass);
+  if (STI.hasDoubleRegs())
+    addRegisterClass(MVT::f64, &SH::DR64RegClass);
+  computeRegisterProperties(STI.getRegisterInfo());
+
+  setStackPointerRegisterToSaveRestore(SH::R15);
+  setBooleanContents(ZeroOrOneBooleanContent);
+  setSchedulingPreference(Sched::RegPressure);
+
+  // Loads of i1 are loads of i8.
+  for (MVT VT : MVT::integer_valuetypes())
+    for (auto Ext : {ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD})
+      setLoadExtAction(Ext, VT, MVT::i1, Promote);
+
+  // Addresses.
+  setOperationAction(ISD::GlobalAddress, MVT::i32, Custom);
+  setOperationAction(ISD::ExternalSymbol, MVT::i32, Custom);
+  setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
+  setOperationAction(ISD::JumpTable, MVT::i32, Custom);
+  setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
+  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Expand);
+
+  // Branches and compares. A compare sets T; branches and selects read T.
+  setOperationAction(ISD::BR_CC, MVT::i32, Expand);
+  setOperationAction(ISD::BR_CC, MVT::f32, Expand);
+  setOperationAction(ISD::BR_CC, MVT::f64, Expand);
+  setOperationAction(ISD::BRCOND, MVT::Other, Custom);
+  setOperationAction(ISD::BR_JT, MVT::Other, Custom);
+  setOperationAction(ISD::SETCC, MVT::i32, Custom);
+  setOperationAction(ISD::SETCC, MVT::f32, Custom);
+  setOperationAction(ISD::SETCC, MVT::f64, Custom);
+  for (MVT VT : {MVT::i32, MVT::f32, MVT::f64}) {
+    setOperationAction(ISD::SELECT, VT, Custom);
+    setOperationAction(ISD::SELECT_CC, VT, Expand);
+  }
+
+  // The floating-point compares: fcmp/eq and fcmp/gt are false when an
+  // operand is a NaN. The other conditions are a swap, an inversion, or
+  // two compares.
+  for (MVT VT : {MVT::f32, MVT::f64}) {
+    for (auto CC : {ISD::SETOGE, ISD::SETOLE, ISD::SETONE, ISD::SETUEQ,
+                    ISD::SETUGT, ISD::SETULT, ISD::SETO, ISD::SETUO})
+      setCondCodeAction(CC, VT, Expand);
+  }
+
+  // 64-bit add and subtract use addc and subc with T.
+  for (auto Op : {ISD::ADDC, ISD::ADDE, ISD::SUBC, ISD::SUBE})
+    setOperationAction(Op, MVT::i32, Legal);
+
+  // Multiply and divide. The divisions call __sdivsi3 and __udivsi3; a
+  // remainder is a division, a multiply and a subtract, as GCC does.
+  if (STI.hasSH2()) {
+    setOperationAction(ISD::MUL, MVT::i32, Legal);
+    setOperationAction(ISD::MULHS, MVT::i32, Legal);
+    setOperationAction(ISD::MULHU, MVT::i32, Legal);
+    setOperationAction(ISD::SMUL_LOHI, MVT::i32, Legal);
+    setOperationAction(ISD::UMUL_LOHI, MVT::i32, Legal);
+  } else {
+    setOperationAction(ISD::MUL, MVT::i32, Custom);
+    setOperationAction(ISD::MULHS, MVT::i32, Expand);
+    setOperationAction(ISD::MULHU, MVT::i32, Expand);
+    setOperationAction(ISD::SMUL_LOHI, MVT::i32, Expand);
+    setOperationAction(ISD::UMUL_LOHI, MVT::i32, Expand);
+  }
+  setOperationAction(ISD::SDIV, MVT::i32, Expand);
+  setOperationAction(ISD::UDIV, MVT::i32, Expand);
+  setOperationAction(ISD::SREM, MVT::i32, Custom);
+  setOperationAction(ISD::UREM, MVT::i32, Custom);
+  setOperationAction(ISD::SDIVREM, MVT::i32, Expand);
+  setOperationAction(ISD::UDIVREM, MVT::i32, Expand);
+
+  // Shifts. The SH-3 has dynamic shifts. The SH-1 and SH-2 shift by
+  // constants only; a variable shift calls a library routine.
+  for (auto Op : {ISD::SHL, ISD::SRL, ISD::SRA})
+    setOperationAction(Op, MVT::i32, Custom);
+  setOperationAction(ISD::ROTL, MVT::i32, Custom);
+  setOperationAction(ISD::ROTR, MVT::i32, Custom);
+  setOperationAction(ISD::SHL_PARTS, MVT::i32, Expand);
+  setOperationAction(ISD::SRL_PARTS, MVT::i32, Expand);
+  setOperationAction(ISD::SRA_PARTS, MVT::i32, Expand);
+
+  setOperationAction(ISD::BSWAP, MVT::i32, Legal);
+  setOperationAction(ISD::CTPOP, MVT::i32, Expand);
+  setOperationAction(ISD::CTLZ, MVT::i32, Expand);
+  setOperationAction(ISD::CTTZ, MVT::i32, Expand);
+  setOperationAction(ISD::SIGN_EXTEND_INREG, MVT::i1, Expand);
+
+  // Floating point.
+  for (MVT VT : {MVT::f32, MVT::f64}) {
+    if (!isTypeLegal(VT))
+      continue;
+    for (auto Op :
+         {ISD::FREM,       ISD::FSIN,       ISD::FCOS,      ISD::FSINCOS,
+          ISD::FPOW,       ISD::FEXP,       ISD::FEXP2,     ISD::FLOG,
+          ISD::FLOG2,      ISD::FLOG10,     ISD::FCOPYSIGN, ISD::FMINNUM,
+          ISD::FMAXNUM,    ISD::FCEIL,      ISD::FFLOOR,    ISD::FTRUNC,
+          ISD::FRINT,      ISD::FNEARBYINT, ISD::FROUND,    ISD::FROUNDEVEN,
+          ISD::FP16_TO_FP, ISD::FP_TO_FP16, ISD::FMINIMUM,  ISD::FMAXIMUM})
+      setOperationAction(Op, VT, Expand);
+    setOperationAction(ISD::FMA, VT, VT == MVT::f32 ? Legal : Expand);
+    setOperationAction(ISD::ConstantFP, VT, Expand);
+    setOperationAction(ISD::FP_TO_UINT, MVT::i32, Expand);
+    setOperationAction(ISD::UINT_TO_FP, MVT::i32, Expand);
+  }
+  if (isTypeLegal(MVT::f32) && !Subtarget.hasSH3())
+    setOperationAction(ISD::FSQRT, MVT::f32, Expand);
+  if (isTypeLegal(MVT::f64)) {
+    setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
+    setTruncStoreAction(MVT::f64, MVT::f32, Expand);
+    setOperationAction(ISD::BITCAST, MVT::i64, Expand);
+    setOperationAction(ISD::BITCAST, MVT::f64, Expand);
+  }
+
+  // The stack and variable arguments.
+  setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Expand);
+  setOperationAction(ISD::STACKSAVE, MVT::Other, Expand);
+  setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
+  setOperationAction(ISD::VASTART, MVT::Other, Custom);
+  setOperationAction(ISD::VAARG, MVT::Other, Expand);
+  setOperationAction(ISD::VACOPY, MVT::Other,
+                     STI.hasFPRegs() ? Custom : Expand);
+  setOperationAction(ISD::VAEND, MVT::Other, Expand);
+  setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
+  setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
+
+  // The atomic operations call the library (the SH-4 has no atomic
+  // read-modify-write instruction).
+  setMaxAtomicSizeInBitsSupported(0);
+
+  setMinFunctionAlignment(Align(2));
+  setPrefFunctionAlignment(Align(4));
+  setPrefLoopAlignment(Align(4));
+  setMinimumJumpTableEntries(5);
+
+  MaxStoresPerMemset = 16;
+  MaxStoresPerMemsetOptSize = 4;
+  MaxStoresPerMemcpy = 8;
+  MaxStoresPerMemcpyOptSize = 4;
+  MaxStoresPerMemmove = 8;
+  MaxStoresPerMemmoveOptSize = 4;
+}
+
+//===----------------------------------------------------------------------===//
+// Operation lowering
+//===----------------------------------------------------------------------===//
+
+/// Lower the operations that have the Custom action.
+SDValue SuperHTargetLowering::LowerOperation(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  switch (Op.getOpcode()) {
+  case ISD::GlobalAddress:
+    return lowerGlobalAddress(Op, DAG);
+  case ISD::ExternalSymbol:
+    return lowerExternalSymbol(Op, DAG);
+  case ISD::BlockAddress:
+    return lowerBlockAddress(Op, DAG);
+  case ISD::JumpTable:
+    return lowerJumpTable(Op, DAG);
+  case ISD::ConstantPool:
+    return lowerConstantPool(Op, DAG);
+  case ISD::SETCC:
+    return lowerSETCC(Op, DAG);
+  case ISD::SELECT:
+    return lowerSELECT(Op, DAG);
+  case ISD::BRCOND:
+    return lowerBRCOND(Op, DAG);
+  case ISD::BR_JT:
+    return lowerBR_JT(Op, DAG);
+  case ISD::SREM:
+  case ISD::UREM:
+    return lowerREM(Op, DAG);
+  case ISD::MUL:
+    return lowerMUL(Op, DAG);
+  case ISD::SHL:
+  case ISD::SRL:
+  case ISD::SRA:
+    return lowerShift(Op, DAG);
+  case ISD::ROTL:
+  case ISD::ROTR:
+    return lowerRotate(Op, DAG);
+  case ISD::VASTART:
+    return lowerVASTART(Op, DAG);
+  case ISD::VACOPY:
+    return lowerVACOPY(Op, DAG);
+  case ISD::FRAMEADDR:
+    return lowerFRAMEADDR(Op, DAG);
+  case ISD::RETURNADDR:
+    return lowerRETURNADDR(Op, DAG);
+  default:
+    llvm_unreachable("unexpected operation to lower");
+  }
+}
+
+/// No target combines yet.
+SDValue SuperHTargetLowering::PerformDAGCombine(SDNode *N,
+                                                DAGCombinerInfo &DCI) const {
+  return SDValue();
+}
+
+/// Load an address from the constant pool. Sym is a target constant pool
+/// node.
+SDValue SuperHTargetLowering::loadAddress(SDValue Sym, const SDLoc &DL,
+                                          SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  SDValue Addr = DAG.getNode(SHISD::PCREL, DL, MVT::i32, Sym);
+  return DAG.getLoad(MVT::i32, DL, DAG.getEntryNode(), Addr,
+                     MachinePointerInfo::getConstantPool(MF), Align(4),
+                     MachineMemOperand::MOInvariant |
+                         MachineMemOperand::MODereferenceable);
+}
+
+/// Report an error for position-independent code, which the code generator
+/// does not make yet.
+static void checkStatic(const TargetMachine &TM, SelectionDAG &DAG,
+                        const SDLoc &DL) {
+  if (TM.isPositionIndependent())
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        DAG.getMachineFunction().getFunction(),
+        "SuperH position-independent code is not supported yet",
+        DL.getDebugLoc()));
+}
+
+/// The address of a global is a constant pool entry. The entry holds the
+/// global plus the offset, so one load gives the address.
+SDValue SuperHTargetLowering::lowerGlobalAddress(SDValue Op,
+                                                 SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  checkStatic(getTargetMachine(), DAG, DL);
+  auto *N = cast<GlobalAddressSDNode>(Op);
+  const GlobalValue *GV = N->getGlobal();
+  int64_t Offset = N->getOffset();
+  Constant *C = const_cast<GlobalValue *>(GV);
+  if (Offset != 0) {
+    LLVMContext &Ctx = *DAG.getContext();
+    // The offset can be negative.
+    C = ConstantExpr::getPtrAdd(
+        C, ConstantInt::getSigned(Type::getInt32Ty(Ctx), Offset));
+  }
+  SDValue CP = DAG.getTargetConstantPool(C, MVT::i32, Align(4));
+  return loadAddress(CP, DL, DAG);
+}
+
+/// The address of an external symbol is a constant pool entry.
+SDValue SuperHTargetLowering::lowerExternalSymbol(SDValue Op,
+                                                  SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  checkStatic(getTargetMachine(), DAG, DL);
+  const char *Sym = cast<ExternalSymbolSDNode>(Op)->getSymbol();
+  auto *CPV = SuperHConstantPoolValue::createSymbol(*DAG.getContext(), Sym);
+  SDValue CP = DAG.getTargetConstantPool(CPV, MVT::i32, Align(4));
+  return loadAddress(CP, DL, DAG);
+}
+
+/// The address of a basic block is a constant pool entry.
+SDValue SuperHTargetLowering::lowerBlockAddress(SDValue Op,
+                                                SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  checkStatic(getTargetMachine(), DAG, DL);
+  const BlockAddress *BA = cast<BlockAddressSDNode>(Op)->getBlockAddress();
+  SDValue CP = DAG.getTargetConstantPool(const_cast<BlockAddress *>(BA),
+                                         MVT::i32, Align(4));
+  return loadAddress(CP, DL, DAG);
+}
+
+/// The address of a jump table is a constant pool entry.
+SDValue SuperHTargetLowering::lowerJumpTable(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  checkStatic(getTargetMachine(), DAG, DL);
+  int JTI = cast<JumpTableSDNode>(Op)->getIndex();
+  auto *CPV = SuperHConstantPoolValue::createJumpTable(*DAG.getContext(), JTI);
+  SDValue CP = DAG.getTargetConstantPool(CPV, MVT::i32, Align(4));
+  return loadAddress(CP, DL, DAG);
+}
+
+/// A constant pool entry is PC-relative. mova gives its address.
+SDValue SuperHTargetLowering::lowerConstantPool(SDValue Op,
+                                                SelectionDAG &DAG) const {
+  auto *N = cast<ConstantPoolSDNode>(Op);
+  SDValue CP;
+  if (N->isMachineConstantPoolEntry())
+    CP = DAG.getTargetConstantPool(N->getMachineCPVal(), MVT::i32,
+                                   N->getAlign(), N->getOffset());
+  else
+    CP = DAG.getTargetConstantPool(N->getConstVal(), MVT::i32, N->getAlign(),
+                                   N->getOffset());
+  return DAG.getNode(SHISD::PCREL, SDLoc(Op), MVT::i32, CP);
+}
+
+/// Jump through a table: load the entry, then jmp.
+SDValue SuperHTargetLowering::lowerBR_JT(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Chain = Op.getOperand(0);
+  SDValue Table = Op.getOperand(1);
+  SDValue Index = Op.getOperand(2);
+  SDValue Offset = DAG.getNode(ISD::SHL, DL, MVT::i32, Index,
+                               DAG.getConstant(2, DL, MVT::i32));
+  SDValue Addr = DAG.getNode(ISD::ADD, DL, MVT::i32, Table, Offset);
+  SDValue Target =
+      DAG.getLoad(MVT::i32, DL, Chain, Addr,
+                  MachinePointerInfo::getJumpTable(DAG.getMachineFunction()));
+  // The jump table operand of JMP_JT keeps the table alive.
+  int JTI = cast<JumpTableSDNode>(Table)->getIndex();
+  return DAG.getNode(SHISD::BR_JT, DL, MVT::Other, Target.getValue(1), Target,
+                     DAG.getTargetJumpTable(JTI, MVT::i32));
+}
+
+/// Make the compare instruction for (LHS CC RHS) and return its glue.
+/// Invert is true when the condition holds for T = 0.
+SDValue SuperHTargetLowering::emitCompare(SDValue LHS, SDValue RHS,
+                                          ISD::CondCode CC, const SDLoc &DL,
+                                          SelectionDAG &DAG,
+                                          bool &Invert) const {
+  Invert = false;
+  unsigned Opc = 0;
+  bool Swap = false;
+  bool IsFP = LHS.getValueType().isFloatingPoint();
+
+  if (IsFP) {
+    switch (CC) {
+    case ISD::SETOEQ:
+    case ISD::SETEQ:
+      Opc = SHISD::FCMPEQ;
+      break;
+    case ISD::SETUNE:
+    case ISD::SETNE:
+      Opc = SHISD::FCMPEQ;
+      Invert = true;
+      break;
+    case ISD::SETOGT:
+    case ISD::SETGT:
+      Opc = SHISD::FCMPGT;
+      break;
+    case ISD::SETULE:
+    case ISD::SETLE:
+      Opc = SHISD::FCMPGT;
+      Invert = true;
+      break;
+    case ISD::SETOLT:
+    case ISD::SETLT:
+      Opc = SHISD::FCMPGT;
+      Swap = true;
+      break;
+    case ISD::SETUGE:
+    case ISD::SETGE:
+      Opc = SHISD::FCMPGT;
+      Swap = true;
+      Invert = true;
+      break;
+    default:
+      llvm_unreachable("unexpected floating-point condition");
+    }
+    // fcmp/gt frm,frn: T = frn > frm. The node operands are (frn, frm).
+    if (Swap)
+      std::swap(LHS, RHS);
+    return DAG.getNode(Opc, DL, MVT::Glue, LHS, RHS);
+  }
+
+  // Compares with zero: cmp/pz, cmp/pl and tst.
+  if (isNullConstant(RHS)) {
+    switch (CC) {
+    case ISD::SETGE:
+      return DAG.getNode(SHISD::CMPPZ, DL, MVT::Glue, LHS);
+    case ISD::SETLT:
+      Invert = true;
+      return DAG.getNode(SHISD::CMPPZ, DL, MVT::Glue, LHS);
+    case ISD::SETGT:
+      return DAG.getNode(SHISD::CMPPL, DL, MVT::Glue, LHS);
+    case ISD::SETLE:
+      Invert = true;
+      return DAG.getNode(SHISD::CMPPL, DL, MVT::Glue, LHS);
+    case ISD::SETEQ:
+    case ISD::SETNE:
+      Invert = CC == ISD::SETNE;
+      // (a & b) == 0 is tst.
+      if (LHS.getOpcode() == ISD::AND && LHS.hasOneUse())
+        return DAG.getNode(SHISD::TST, DL, MVT::Glue, LHS.getOperand(0),
+                           LHS.getOperand(1));
+      return DAG.getNode(SHISD::TST, DL, MVT::Glue, LHS, LHS);
+    default:
+      break;
+    }
+  }
+
+  switch (CC) {
+  case ISD::SETEQ:
+    Opc = SHISD::CMPEQ;
+    break;
+  case ISD::SETNE:
+    Opc = SHISD::CMPEQ;
+    Invert = true;
+    break;
+  case ISD::SETGT:
+    Opc = SHISD::CMPGT;
+    break;
+  case ISD::SETLE:
+    Opc = SHISD::CMPGT;
+    Invert = true;
+    break;
+  case ISD::SETLT:
+    Opc = SHISD::CMPGT;
+    Swap = true;
+    break;
+  case ISD::SETGE:
+    Opc = SHISD::CMPGE;
+    break;
+  case ISD::SETUGT:
+    Opc = SHISD::CMPHI;
+    break;
+  case ISD::SETULE:
+    Opc = SHISD::CMPHI;
+    Invert = true;
+    break;
+  case ISD::SETULT:
+    Opc = SHISD::CMPHI;
+    Swap = true;
+    break;
+  case ISD::SETUGE:
+    Opc = SHISD::CMPHS;
+    break;
+  default:
+    llvm_unreachable("unexpected integer condition");
+  }
+  if (Swap)
+    std::swap(LHS, RHS);
+  // cmp/eq #imm,r0 takes the immediate as the second operand.
+  if (Opc == SHISD::CMPEQ && isa<ConstantSDNode>(LHS))
+    std::swap(LHS, RHS);
+  return DAG.getNode(Opc, DL, MVT::Glue, LHS, RHS);
+}
+
+/// A compare that gives an integer: the compare, then movt (T) or the
+/// inverse of T.
+SDValue SuperHTargetLowering::lowerSETCC(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  bool Invert;
+  SDValue Glue = emitCompare(Op.getOperand(0), Op.getOperand(1),
+                             cast<CondCodeSDNode>(Op.getOperand(2))->get(), DL,
+                             DAG, Invert);
+  return DAG.getNode(Invert ? SHISD::MOVNT : SHISD::MOVT, DL, MVT::i32, Glue);
+}
+
+/// Return the glue of a compare that is true when Cond is true. Cond is a
+/// SETCC, or an integer that is tested against zero.
+/// Returns true if emitCompare makes a floating-point condition with one
+/// fcmp/eq or fcmp/gt. The others need the legalizer to expand them.
+static bool isNativeFPCond(ISD::CondCode CC) {
+  switch (CC) {
+  case ISD::SETOEQ:
+  case ISD::SETEQ:
+  case ISD::SETUNE:
+  case ISD::SETNE:
+  case ISD::SETOGT:
+  case ISD::SETGT:
+  case ISD::SETULE:
+  case ISD::SETLE:
+  case ISD::SETOLT:
+  case ISD::SETLT:
+  case ISD::SETUGE:
+  case ISD::SETGE:
+    return true;
+  default:
+    return false;
+  }
+}
+
+static SDValue getConditionGlue(const SuperHTargetLowering &TLI, SDValue Cond,
+                                const SDLoc &DL, SelectionDAG &DAG,
+                                bool &Invert) {
+  if (Cond.getOpcode() == ISD::SETCC && Cond.hasOneUse() &&
+      (!Cond.getOperand(0).getValueType().isFloatingPoint() ||
+       isNativeFPCond(cast<CondCodeSDNode>(Cond.getOperand(2))->get())))
+    return TLI.emitCompare(Cond.getOperand(0), Cond.getOperand(1),
+                           cast<CondCodeSDNode>(Cond.getOperand(2))->get(), DL,
+                           DAG, Invert);
+  // tst c,c gives T = (c == 0): the condition is true when T is 0.
+  Invert = true;
+  return DAG.getNode(SHISD::TST, DL, MVT::Glue, Cond, Cond);
+}
+
+/// select c, t, f: a compare and a SELECT on T.
+SDValue SuperHTargetLowering::lowerSELECT(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  bool Invert;
+  SDValue Glue = getConditionGlue(*this, Op.getOperand(0), DL, DAG, Invert);
+  SDValue T = Op.getOperand(1), F = Op.getOperand(2);
+  if (Invert)
+    std::swap(T, F);
+  return DAG.getNode(SHISD::SELECT, DL, Op.getValueType(), T, F, Glue);
+}
+
+/// brcond c, dest: a compare and bt or bf.
+SDValue SuperHTargetLowering::lowerBRCOND(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  bool Invert;
+  SDValue Glue = getConditionGlue(*this, Op.getOperand(1), DL, DAG, Invert);
+  return DAG.getNode(Invert ? SHISD::BF : SHISD::BT, DL, MVT::Other,
+                     Op.getOperand(0), Op.getOperand(2), Glue);
+}
+
+/// A remainder: a - (a / b) * b.
+SDValue SuperHTargetLowering::lowerREM(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue A = Op.getOperand(0), B = Op.getOperand(1);
+  unsigned DivOpc = Op.getOpcode() == ISD::SREM ? ISD::SDIV : ISD::UDIV;
+  SDValue Q = DAG.getNode(DivOpc, DL, MVT::i32, A, B);
+  SDValue P = DAG.getNode(ISD::MUL, DL, MVT::i32, Q, B);
+  return DAG.getNode(ISD::SUB, DL, MVT::i32, A, P);
+}
+
+/// The SH-1 has only 16 x 16 multiplies (mulu.w). A 32-bit multiply is
+///   lo(a) * lo(b) + ((hi(a) * lo(b) + lo(a) * hi(b)) << 16).
+SDValue SuperHTargetLowering::lowerMUL(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue A = Op.getOperand(0), B = Op.getOperand(1);
+  SDValue C16 = DAG.getConstant(16, DL, MVT::i32);
+  SDValue Lo = DAG.getNode(SHISD::MULUW, DL, MVT::i32, A, B);
+  SDValue AH = DAG.getNode(ISD::SRL, DL, MVT::i32, A, C16);
+  SDValue BH = DAG.getNode(ISD::SRL, DL, MVT::i32, B, C16);
+  SDValue M1 = DAG.getNode(SHISD::MULUW, DL, MVT::i32, AH, B);
+  SDValue M2 = DAG.getNode(SHISD::MULUW, DL, MVT::i32, A, BH);
+  SDValue Mid = DAG.getNode(ISD::ADD, DL, MVT::i32, M1, M2);
+  Mid = DAG.getNode(ISD::SHL, DL, MVT::i32, Mid, C16);
+  return DAG.getNode(ISD::ADD, DL, MVT::i32, Lo, Mid);
+}
+
+/// Shifts. A shift by a constant is legal (the instruction selector picks
+/// the instructions). A variable shift is legal on the SH-3 (shad, shld).
+/// On the SH-1 and SH-2 it calls __ashlsi3, __lshrsi3 or __ashrsi3.
+SDValue SuperHTargetLowering::lowerShift(SDValue Op, SelectionDAG &DAG) const {
+  if (isa<ConstantSDNode>(Op.getOperand(1)) || Subtarget.hasSH3())
+    return Op;
+  RTLIB::Libcall LC = Op.getOpcode() == ISD::SHL   ? RTLIB::SHL_I32
+                      : Op.getOpcode() == ISD::SRL ? RTLIB::SRL_I32
+                                                   : RTLIB::SRA_I32;
+  MakeLibCallOptions CallOptions;
+  SDValue Ops[2] = {Op.getOperand(0), Op.getOperand(1)};
+  return makeLibCall(DAG, LC, MVT::i32, Ops, CallOptions, SDLoc(Op)).first;
+}
+
+/// Rotates by 1, 16 and 31 are instructions (rotl, rotr, swap.w). Other
+/// rotates are two shifts and an or.
+SDValue SuperHTargetLowering::lowerRotate(SDValue Op, SelectionDAG &DAG) const {
+  if (auto *C = dyn_cast<ConstantSDNode>(Op.getOperand(1))) {
+    uint64_t N = C->getZExtValue() & 31;
+    if (N == 1 || N == 16 || N == 31)
+      return Op;
+  }
+  SDLoc DL(Op);
+  SDValue X = Op.getOperand(0), N = Op.getOperand(1);
+  SDValue C31 = DAG.getConstant(31, DL, MVT::i32);
+  SDValue Amt = DAG.getNode(ISD::AND, DL, MVT::i32, N, C31);
+  SDValue Rev = DAG.getNode(
+      ISD::AND, DL, MVT::i32,
+      DAG.getNode(ISD::SUB, DL, MVT::i32, DAG.getConstant(0, DL, MVT::i32), N),
+      C31);
+  bool Left = Op.getOpcode() == ISD::ROTL;
+  SDValue A = DAG.getNode(Left ? ISD::SHL : ISD::SRL, DL, MVT::i32, X, Amt);
+  SDValue B = DAG.getNode(Left ? ISD::SRL : ISD::SHL, DL, MVT::i32, X, Rev);
+  return DAG.getNode(ISD::OR, DL, MVT::i32, A, B);
+}
+
+/// The frame address: r14, or r15 if the function has no frame pointer.
+SDValue SuperHTargetLowering::lowerFRAMEADDR(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  MachineFrameInfo &MFI = DAG.getMachineFunction().getFrameInfo();
+  MFI.setFrameAddressIsTaken(true);
+  SDLoc DL(Op);
+  unsigned Depth = Op.getConstantOperandVal(0);
+  SDValue FrameAddr =
+      DAG.getCopyFromReg(DAG.getEntryNode(), DL, SH::R14, MVT::i32);
+  if (Depth != 0)
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        DAG.getMachineFunction().getFunction(),
+        "__builtin_frame_address with a nonzero depth is not supported",
+        DL.getDebugLoc()));
+  return FrameAddr;
+}
+
+/// The return address: the value of PR at the function entry.
+SDValue SuperHTargetLowering::lowerRETURNADDR(SDValue Op,
+                                              SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setReturnAddressIsTaken(true);
+  SDLoc DL(Op);
+  if (Op.getConstantOperandVal(0) != 0) {
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(),
+        "__builtin_return_address with a nonzero depth is not supported",
+        DL.getDebugLoc()));
+    return DAG.getConstant(0, DL, MVT::i32);
+  }
+  Register Reg = MF.addLiveIn(SH::PR, &SH::GPRRegClass);
+  return DAG.getCopyFromReg(DAG.getEntryNode(), DL, Reg, MVT::i32);
+}
+
+//===----------------------------------------------------------------------===//
+// Calling convention
+//===----------------------------------------------------------------------===//
+
+static const MCPhysReg IntArgRegs[] = {SH::R4, SH::R5, SH::R6, SH::R7};
+static const MCPhysReg FPArgRegs[] = {SH::FR4, SH::FR5, SH::FR6,  SH::FR7,
+                                      SH::FR8, SH::FR9, SH::FR10, SH::FR11};
+static const MCPhysReg DPArgRegs[] = {SH::DR4, SH::DR6, SH::DR8, SH::DR10};
+
+/// Assign the argument parts with the GCC rules. A group is the parts of one
+/// original argument. NumIntRegs and NumFPRegs return the counts of r4-r7
+/// and fr4-fr11 that the arguments use, for va_start.
+void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
+                                            ArrayRef<ISD::ArgFlagsTy> Flags,
+                                            ArrayRef<unsigned> OrigIdx,
+                                            unsigned &NumIntRegs,
+                                            unsigned &NumFPRegs) const {
+  const bool HasFPU = Subtarget.hasFPRegs();
+  const bool IsSH4 = Subtarget.hasSH4();
+  const bool SwapSingles = IsSH4 && Subtarget.isLittleEndian();
+  unsigned IntCount = 0, FPCount = 0;
+
+  for (unsigned I = 0, E = VTs.size(); I != E;) {
+    // Find the parts of this argument.
+    unsigned End = I + 1;
+    while (End != E && OrigIdx[End] == OrigIdx[I] && VTs[End] == VTs[I])
+      ++End;
+    unsigned NumParts = End - I;
+    MVT VT = VTs[I];
+    ISD::ArgFlagsTy F = Flags[I];
+
+    if (F.isSRet() && NumParts == 1) {
+      State.addLoc(CCValAssign::getReg(I, VT, SH::R2, VT, CCValAssign::Full));
+      I = End;
+      continue;
+    }
+    if (F.isNest()) {
+      State.addLoc(CCValAssign::getReg(I, VT, SH::R3, VT, CCValAssign::Full));
+      I = End;
+      continue;
+    }
+    if (F.isByVal()) {
+      unsigned Size = alignTo(F.getByValSize(), 4);
+      int64_t Off = State.AllocateStack(Size, Align(4));
+      State.addLoc(CCValAssign::getMem(I, VT, Off, VT, CCValAssign::Full));
+      if (!IsSH4)
+        IntCount += Size / 4;
+      I = End;
+      continue;
+    }
+
+    // Floating point in the FPU registers.
+    if (VT == MVT::f32 && HasFPU) {
+      bool InReg = FPCount < 8;
+      if (InReg) {
+        unsigned Idx = SwapSingles ? FPCount ^ 1 : FPCount;
+        State.addLoc(
+            CCValAssign::getReg(I, VT, FPArgRegs[Idx], VT, CCValAssign::Full));
+      } else {
+        int64_t Off = State.AllocateStack(4, Align(4));
+        State.addLoc(CCValAssign::getMem(I, VT, Off, VT, CCValAssign::Full));
+      }
+      if (InReg || !IsSH4)
+        ++FPCount;
+      I = End;
+      continue;
+    }
+    if (VT == MVT::f64) {
+      assert(Subtarget.hasDoubleRegs() && "f64 is not a legal type");
+      unsigned Start = FPCount < 8 ? alignTo(FPCount, 2) : FPCount;
+      bool InReg = Start + 2 <= 8;
+      if (InReg) {
+        State.addLoc(CCValAssign::getReg(I, VT, DPArgRegs[Start / 2], VT,
+                                         CCValAssign::Full));
+        FPCount = Start + 2;
+      } else {
+        int64_t Off = State.AllocateStack(8, Align(4));
+        State.addLoc(CCValAssign::getMem(I, VT, Off, VT, CCValAssign::Full));
+      }
+      I = End;
+      continue;
+    }
+
+    // Integers: NumParts words. With an FPU, the argument goes in registers
+    // only as a whole. Without an FPU, the first words can go in registers.
+    unsigned Start = IntCount;
+    bool InReg = HasFPU ? Start + NumParts <= 4 : Start < 4;
+    for (unsigned P = 0; P != NumParts; ++P) {
+      MVT PVT = VTs[I + P];
+      MVT LocVT = MVT::i32;
+      CCValAssign::LocInfo Info = CCValAssign::Full;
+      if (PVT != MVT::i32) {
+        // Small integers are promoted to i32, as GCC does.
+        Info = Flags[I + P].isSExt()   ? CCValAssign::SExt
+               : Flags[I + P].isZExt() ? CCValAssign::ZExt
+                                       : CCValAssign::AExt;
+        if (PVT == MVT::f32)
+          Info = CCValAssign::BCvt;
+      }
+      if (InReg && Start + P < 4)
+        State.addLoc(CCValAssign::getReg(I + P, PVT, IntArgRegs[Start + P],
+                                         LocVT, Info));
+      else
+        State.addLoc(CCValAssign::getMem(
+            I + P, PVT, State.AllocateStack(4, Align(4)), LocVT, Info));
+    }
+    if (InReg || !IsSH4)
+      IntCount = Start + NumParts;
+    I = End;
+  }
+  NumIntRegs = std::min(IntCount, 4u);
+  NumFPRegs = std::min(FPCount, 8u);
+}
+
+/// Return true if the result fits the return registers.
+bool SuperHTargetLowering::CanLowerReturn(
+    CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
+    const SmallVectorImpl<ISD::OutputArg> &Outs, LLVMContext &Context,
+    const Type *RetTy) const {
+  SmallVector<CCValAssign, 4> RVLocs;
+  CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, Context);
+  return CCInfo.CheckReturn(Outs, RetCC_SuperH);
+}
+
+/// Copy a value from a location to its type.
+static SDValue convertFromLoc(SDValue V, const CCValAssign &VA, const SDLoc &DL,
+                              SelectionDAG &DAG) {
+  switch (VA.getLocInfo()) {
+  case CCValAssign::Full:
+    return V;
+  case CCValAssign::BCvt:
+    return DAG.getNode(ISD::BITCAST, DL, VA.getValVT(), V);
+  case CCValAssign::SExt:
+    V = DAG.getNode(ISD::AssertSext, DL, VA.getLocVT(), V,
+                    DAG.getValueType(VA.getValVT()));
+    return DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), V);
+  case CCValAssign::ZExt:
+    V = DAG.getNode(ISD::AssertZext, DL, VA.getLocVT(), V,
+                    DAG.getValueType(VA.getValVT()));
+    return DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), V);
+  case CCValAssign::AExt:
+    return DAG.getNode(ISD::TRUNCATE, DL, VA.getValVT(), V);
+  default:
+    llvm_unreachable("unexpected location");
+  }
+}
+
+/// Copy a value from its type to a location.
+static SDValue convertToLoc(SDValue V, const CCValAssign &VA, const SDLoc &DL,
+                            SelectionDAG &DAG) {
+  switch (VA.getLocInfo()) {
+  case CCValAssign::Full:
+    return V;
+  case CCValAssign::BCvt:
+    return DAG.getNode(ISD::BITCAST, DL, VA.getLocVT(), V);
+  case CCValAssign::SExt:
+    return DAG.getNode(ISD::SIGN_EXTEND, DL, VA.getLocVT(), V);
+  case CCValAssign::ZExt:
+    return DAG.getNode(ISD::ZERO_EXTEND, DL, VA.getLocVT(), V);
+  case CCValAssign::AExt:
+    return DAG.getNode(ISD::ANY_EXTEND, DL, VA.getLocVT(), V);
+  default:
+    llvm_unreachable("unexpected location");
+  }
+}
+
+/// Return the register class of a location type.
+static const TargetRegisterClass *getRegClassFor(MVT VT) {
+  switch (VT.SimpleTy) {
+  case MVT::f32:
+    return &SH::FR32RegClass;
+  case MVT::f64:
+    return &SH::DR64RegClass;
+  default:
+    return &SH::GPRRegClass;
+  }
+}
+
+/// Copy the arguments out of the registers and the stack.
+SDValue SuperHTargetLowering::LowerFormalArguments(
+    SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
+    const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
+    SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineRegisterInfo &RegInfo = MF.getRegInfo();
+  auto *FuncInfo = MF.getInfo<SuperHFunctionInfo>();
+
+  SmallVector<MVT, 16> VTs;
+  SmallVector<ISD::ArgFlagsTy, 16> Flags;
+  SmallVector<unsigned, 16> OrigIdx;
+  for (const ISD::InputArg &In : Ins) {
+    VTs.push_back(In.VT);
+    Flags.push_back(In.Flags);
+    OrigIdx.push_back(In.OrigArgIndex);
+  }
+  SmallVector<CCValAssign, 16> ArgLocs;
+  CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
+  unsigned NumIntRegs, NumFPRegs;
+  analyzeArguments(CCInfo, VTs, Flags, OrigIdx, NumIntRegs, NumFPRegs);
+
+  for (const CCValAssign &VA : ArgLocs) {
+    SDValue V;
+    if (VA.isRegLoc()) {
+      Register VReg =
+          RegInfo.createVirtualRegister(getRegClassFor(VA.getLocVT()));
+      RegInfo.addLiveIn(VA.getLocReg(), VReg);
+      V = DAG.getCopyFromReg(Chain, DL, VReg, VA.getLocVT());
+    } else {
+      ISD::ArgFlagsTy F = Ins[VA.getValNo()].Flags;
+      if (F.isByVal()) {
+        int FI =
+            MFI.CreateFixedObject(F.getByValSize(), VA.getLocMemOffset(), true);
+        InVals.push_back(DAG.getFrameIndex(FI, MVT::i32));
+        continue;
+      }
+      unsigned Size = VA.getLocVT().getStoreSize();
+      int FI = MFI.CreateFixedObject(Size, VA.getLocMemOffset(), true);
+      SDValue FIN = DAG.getFrameIndex(FI, MVT::i32);
+      V = DAG.getLoad(VA.getLocVT(), DL, Chain, FIN,
+                      MachinePointerInfo::getFixedStack(MF, FI));
+    }
+    InVals.push_back(convertFromLoc(V, VA, DL, DAG));
+  }
+
+  if (IsVarArg) {
+    FuncInfo->setNumNamedIntRegs(NumIntRegs);
+    FuncInfo->setNumNamedFPRegs(NumFPRegs);
+    saveVarArgRegisters(Chain, DL, DAG, NumIntRegs, NumFPRegs,
+                        CCInfo.getStackSize());
+  }
+  return Chain;
+}
+
+/// Return true when the FPU save area of the unnamed registers must be
+/// aligned at run time. This is true when the FPU has double registers and
+/// at least one fp register is unnamed.
+bool SuperHTargetLowering::needsVarArgsSaveAlign(unsigned NumFP) const {
+  return Subtarget.hasDoubleRegs() && NumFP != 0;
+}
+
+/// Return the start address of the FPU save area of the unnamed registers.
+///
+/// The va_arg code aligns a double by its absolute address (fp + (fp & 4)),
+/// as GCC does. Thus the save area must have the same alignment as the GCC
+/// buffer: when the count of unnamed fp registers is odd, the start is
+/// (addr | 4). Otherwise the start is ((addr + 4) & -8). Then each pair of
+/// unnamed fp registers that holds a double is 8-byte aligned.
+SDValue SuperHTargetLowering::getVarArgsSaveBase(SelectionDAG &DAG,
+                                                 const SDLoc &DL, int FI,
+                                                 unsigned NumFP) const {
+  SDValue Addr = DAG.getFrameIndex(FI, MVT::i32);
+  if (!needsVarArgsSaveAlign(NumFP))
+    return Addr;
+  if (NumFP & 1)
+    return DAG.getNode(ISD::OR, DL, MVT::i32, Addr,
+                       DAG.getConstant(4, DL, MVT::i32));
+  SDValue Plus4 = DAG.getNode(ISD::ADD, DL, MVT::i32, Addr,
+                              DAG.getConstant(4, DL, MVT::i32));
+  return DAG.getNode(ISD::AND, DL, MVT::i32, Plus4,
+                     DAG.getSignedConstant(-8, DL, MVT::i32));
+}
+
+/// Save the unnamed argument registers of a variable-argument function.
+///
+/// With an FPU, va_list is the GCC structure of five pointers. The save area
+/// holds the unnamed fr4-fr11 (as the memory image of dr4-dr10 on the
+/// SH-4), then the unnamed r4-r7.
+///
+/// Without an FPU, va_list is a pointer. The unnamed r4-r7 are saved just
+/// below the stack arguments, so that the pointer walks through all the
+/// arguments.
+void SuperHTargetLowering::saveVarArgRegisters(SDValue &Chain, const SDLoc &DL,
+                                               SelectionDAG &DAG,
+                                               unsigned NumIntRegs,
+                                               unsigned NumFPRegs,
+                                               unsigned StackArgSize) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineRegisterInfo &RegInfo = MF.getRegInfo();
+  auto *FuncInfo = MF.getInfo<SuperHFunctionInfo>();
+  SmallVector<SDValue, 12> Stores;
+
+  // The first unnamed stack argument.
+  FuncInfo->setVarArgsStackIndex(MFI.CreateFixedObject(4, StackArgSize, true));
+
+  unsigned NumInt = 4 - NumIntRegs;
+  if (!Subtarget.hasFPRegs()) {
+    if (NumInt == 0) {
+      FuncInfo->setVarArgsSaveIndex(FuncInfo->getVarArgsStackIndex());
+      return;
+    }
+    // The registers go just below the incoming stack pointer, so the save
+    // area and the stack arguments are one array. The stack arguments must
+    // start at offset 0 for this, which is true when a register is free.
+    int FI = MFI.CreateFixedObject(NumInt * 4, -(int64_t)NumInt * 4, true);
+    FuncInfo->setVarArgsSaveIndex(FI);
+    FuncInfo->setVarArgsAreaSize(NumInt * 4);
+    SDValue Base = DAG.getFrameIndex(FI, MVT::i32);
+    for (unsigned I = 0; I != NumInt; ++I) {
+      Register VReg = RegInfo.createVirtualRegister(&SH::GPRRegClass);
+      RegInfo.addLiveIn(IntArgRegs[NumIntRegs + I], VReg);
+      SDValue V = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
+      SDValue Addr =
+          DAG.getMemBasePlusOffset(Base, TypeSize::getFixed(I * 4), DL);
+      Stores.push_back(
+          DAG.getStore(Chain, DL, V, Addr,
+                       MachinePointerInfo::getFixedStack(MF, FI, I * 4)));
+    }
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+    return;
+  }
+
+  // The FPU form: [unnamed fp registers][unnamed integer registers].
+  unsigned NumFP = 8 - NumFPRegs;
+  unsigned Size = (NumFP + NumInt) * 4;
+  // The va_arg code aligns doubles by absolute address, so the buffer gets
+  // 4 extra bytes and a dynamic alignment (see getVarArgsSaveBase).
+  if (needsVarArgsSaveAlign(NumFP))
+    Size += 4;
+  int FI = MFI.CreateStackObject(std::max(Size, 4u), Align(4), false);
+  FuncInfo->setVarArgsSaveIndex(FI);
+  SDValue Base = getVarArgsSaveBase(DAG, DL, FI, NumFP);
+  // The start of the save area can move by 4 bytes at run time, so give
+  // the stores no fixed offset.
+  auto SlotInfo = [&](unsigned Off) {
+    return needsVarArgsSaveAlign(NumFP)
+               ? MachinePointerInfo::getUnknownStack(MF)
+               : MachinePointerInfo::getFixedStack(MF, FI, Off);
+  };
+  const bool Swap = Subtarget.hasSH4() && Subtarget.isLittleEndian();
+  for (unsigned I = 0; I != NumFP; ++I) {
+    // The word at offset 4 * I is fr(4 + NumFPRegs + I), with the words
+    // of each pair swapped in little-endian mode: the memory image of drN
+    // is the low word (frN+1) first.
+    unsigned Reg = NumFPRegs + I;
+    if (Swap)
+      Reg ^= 1;
+    Register VReg = RegInfo.createVirtualRegister(&SH::FR32RegClass);
+    RegInfo.addLiveIn(FPArgRegs[Reg], VReg);
+    SDValue V = DAG.getCopyFromReg(Chain, DL, VReg, MVT::f32);
+    SDValue Addr =
+        DAG.getMemBasePlusOffset(Base, TypeSize::getFixed(I * 4), DL);
+    Stores.push_back(DAG.getStore(Chain, DL, V, Addr, SlotInfo(I * 4)));
+  }
+  for (unsigned I = 0; I != NumInt; ++I) {
+    Register VReg = RegInfo.createVirtualRegister(&SH::GPRRegClass);
+    RegInfo.addLiveIn(IntArgRegs[NumIntRegs + I], VReg);
+    SDValue V = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
+    unsigned Off = (NumFP + I) * 4;
+    SDValue Addr = DAG.getMemBasePlusOffset(Base, TypeSize::getFixed(Off), DL);
+    Stores.push_back(DAG.getStore(Chain, DL, V, Addr, SlotInfo(Off)));
+  }
+  if (!Stores.empty())
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+}
+
+/// va_start. Without an FPU, va_list is a pointer to the first unnamed
+/// argument. With an FPU, va_list is the GCC structure:
+///   __va_next_o, __va_next_o_limit, __va_next_fp, __va_next_fp_limit,
+///   __va_next_stack.
+SDValue SuperHTargetLowering::lowerVASTART(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  auto *FuncInfo = MF.getInfo<SuperHFunctionInfo>();
+  SDLoc DL(Op);
+  SDValue Chain = Op.getOperand(0);
+  SDValue VAList = Op.getOperand(1);
+  const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
+
+  if (!Subtarget.hasFPRegs()) {
+    SDValue Save = DAG.getFrameIndex(FuncInfo->getVarArgsSaveIndex(), MVT::i32);
+    return DAG.getStore(Chain, DL, Save, VAList, MachinePointerInfo(SV));
+  }
+
+  unsigned NumFP = 8 - FuncInfo->getNumNamedFPRegs();
+  SDValue Save =
+      getVarArgsSaveBase(DAG, DL, FuncInfo->getVarArgsSaveIndex(), NumFP);
+  unsigned NumInt = 4 - FuncInfo->getNumNamedIntRegs();
+  SDValue FPLimit =
+      DAG.getMemBasePlusOffset(Save, TypeSize::getFixed(NumFP * 4), DL);
+  SDValue OLimit = DAG.getMemBasePlusOffset(
+      Save, TypeSize::getFixed((NumFP + NumInt) * 4), DL);
+  SDValue Stack = DAG.getFrameIndex(FuncInfo->getVarArgsStackIndex(), MVT::i32);
+  SDValue Fields[5] = {FPLimit, OLimit, Save, FPLimit, Stack};
+  SmallVector<SDValue, 5> Stores;
+  for (unsigned I = 0; I != 5; ++I) {
+    SDValue Addr =
+        DAG.getMemBasePlusOffset(VAList, TypeSize::getFixed(I * 4), DL);
+    Stores.push_back(DAG.getStore(Chain, DL, Fields[I], Addr,
+                                  MachinePointerInfo(SV, I * 4)));
+  }
+  return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+}
+
+/// va_copy of the GCC structure: copy its 20 bytes.
+SDValue SuperHTargetLowering::lowerVACOPY(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  const Value *DstSV = cast<SrcValueSDNode>(Op.getOperand(3))->getValue();
+  const Value *SrcSV = cast<SrcValueSDNode>(Op.getOperand(4))->getValue();
+  return DAG.getMemcpy(Op.getOperand(0), DL, Op.getOperand(1), Op.getOperand(2),
+                       DAG.getConstant(20, DL, MVT::i32), Align(4), Align(4),
+                       /*isVolatile=*/false,
+                       /*AlwaysInline=*/true, /*CI=*/nullptr, std::nullopt,
+                       MachinePointerInfo(DstSV), MachinePointerInfo(SrcSV));
+}
+
+/// Make a call: assign the arguments, store the stack arguments, copy the
+/// register arguments, load the address of the callee and jsr.
+SDValue
+SuperHTargetLowering::LowerCall(CallLoweringInfo &CLI,
+                                SmallVectorImpl<SDValue> &InVals) const {
+  SelectionDAG &DAG = CLI.DAG;
+  SDLoc &DL = CLI.DL;
+  SmallVectorImpl<ISD::OutputArg> &Outs = CLI.Outs;
+  SmallVectorImpl<SDValue> &OutVals = CLI.OutVals;
+  SmallVectorImpl<ISD::InputArg> &Ins = CLI.Ins;
+  SDValue Chain = CLI.Chain;
+  SDValue Callee = CLI.Callee;
+  MachineFunction &MF = DAG.getMachineFunction();
+  CLI.IsTailCall = false;
+
+  SmallVector<MVT, 16> VTs;
+  SmallVector<ISD::ArgFlagsTy, 16> Flags;
+  SmallVector<unsigned, 16> OrigIdx;
+  for (const ISD::OutputArg &Out : Outs) {
+    VTs.push_back(Out.VT);
+    Flags.push_back(Out.Flags);
+    OrigIdx.push_back(Out.OrigArgIndex);
+  }
+  SmallVector<CCValAssign, 16> ArgLocs;
+  CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
+  unsigned NumIntRegs, NumFPRegs;
+  analyzeArguments(CCInfo, VTs, Flags, OrigIdx, NumIntRegs, NumFPRegs);
+  unsigned NumBytes = CCInfo.getStackSize();
+
+  Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
+
+  SmallVector<std::pair<Register, SDValue>, 8> RegsToPass;
+  SmallVector<SDValue, 8> MemOps;
+  SDValue SP;
+  for (const CCValAssign &VA : ArgLocs) {
+    SDValue Arg = OutVals[VA.getValNo()];
+    ISD::ArgFlagsTy F = Outs[VA.getValNo()].Flags;
+    if (VA.isRegLoc()) {
+      RegsToPass.push_back({VA.getLocReg(), convertToLoc(Arg, VA, DL, DAG)});
+      continue;
+    }
+    if (!SP)
+      SP = DAG.getCopyFromReg(Chain, DL, SH::R15, MVT::i32);
+    SDValue Addr = DAG.getMemBasePlusOffset(
+        SP, TypeSize::getFixed(VA.getLocMemOffset()), DL);
+    if (F.isByVal()) {
+      SDValue Size = DAG.getConstant(F.getByValSize(), DL, MVT::i32);
+      // The copy is in the call sequence, so it must not be a call to
+      // memcpy: copy inline.
+      MemOps.push_back(DAG.getMemcpy(
+          Chain, DL, Addr, Arg, Size, F.getNonZeroByValAlign(), Align(4),
+          /*isVolatile=*/false, /*AlwaysInline=*/true, /*CI=*/nullptr,
+          std::nullopt, MachinePointerInfo(), MachinePointerInfo()));
+      continue;
+    }
+    MemOps.push_back(DAG.getStore(Chain, DL, convertToLoc(Arg, VA, DL, DAG),
+                                  Addr, MachinePointerInfo()));
+  }
+  if (!MemOps.empty())
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, MemOps);
+
+  // The address of the callee is a constant pool entry.
+  if (auto *G = dyn_cast<GlobalAddressSDNode>(Callee))
+    Callee = lowerGlobalAddress(
+        DAG.getGlobalAddress(G->getGlobal(), DL, MVT::i32, G->getOffset()),
+        DAG);
+  else if (auto *S = dyn_cast<ExternalSymbolSDNode>(Callee))
+    Callee = lowerExternalSymbol(
+        DAG.getExternalSymbol(S->getSymbol(), MVT::i32), DAG);
+
+  SDValue InGlue;
+  for (auto &[Reg, V] : RegsToPass) {
+    Chain = DAG.getCopyToReg(Chain, DL, Reg, V, InGlue);
+    InGlue = Chain.getValue(1);
+  }
+
+  SmallVector<SDValue, 12> Ops = {Chain, Callee};
+  for (auto &[Reg, V] : RegsToPass)
+    Ops.push_back(DAG.getRegister(Reg, V.getValueType()));
+  const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  Ops.push_back(
+      DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CLI.CallConv)));
+  if (InGlue)
+    Ops.push_back(InGlue);
+
+  Chain =
+      DAG.getNode(SHISD::CALL, DL, DAG.getVTList(MVT::Other, MVT::Glue), Ops);
+  InGlue = Chain.getValue(1);
+  Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, InGlue, DL);
+  InGlue = Chain.getValue(1);
+  return lowerCallResult(Chain, InGlue, CLI.CallConv, CLI.IsVarArg, Ins, DL,
+                         DAG, InVals);
+}
+
+/// Copy the results of a call out of the return registers.
+SDValue SuperHTargetLowering::lowerCallResult(
+    SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool IsVarArg,
+    const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
+    SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  SmallVector<CCValAssign, 4> RVLocs;
+  CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
+                 *DAG.getContext());
+  CCInfo.AnalyzeCallResult(Ins, RetCC_SuperH);
+  for (const CCValAssign &VA : RVLocs) {
+    SDValue V =
+        DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(), InGlue);
+    Chain = V.getValue(1);
+    InGlue = V.getValue(2);
+    InVals.push_back(convertFromLoc(V, VA, DL, DAG));
+  }
+  return Chain;
+}
+
+/// Copy the results to the return registers and return with rts.
+SDValue
+SuperHTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
+                                  bool IsVarArg,
+                                  const SmallVectorImpl<ISD::OutputArg> &Outs,
+                                  const SmallVectorImpl<SDValue> &OutVals,
+                                  const SDLoc &DL, SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  if (MF.getFunction().hasFnAttribute("interrupt"))
+    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), "SuperH interrupt handlers are not supported yet",
+        DL.getDebugLoc()));
+
+  SmallVector<CCValAssign, 4> RVLocs;
+  CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
+  CCInfo.AnalyzeReturn(Outs, RetCC_SuperH);
+
+  SDValue Glue;
+  SmallVector<SDValue, 4> Ops = {Chain};
+  for (unsigned I = 0, E = RVLocs.size(); I != E; ++I) {
+    const CCValAssign &VA = RVLocs[I];
+    SDValue V = convertToLoc(OutVals[I], VA, DL, DAG);
+    Chain = DAG.getCopyToReg(Chain, DL, VA.getLocReg(), V, Glue);
+    Glue = Chain.getValue(1);
+    Ops.push_back(DAG.getRegister(VA.getLocReg(), VA.getLocVT()));
+  }
+  Ops[0] = Chain;
+  if (Glue)
+    Ops.push_back(Glue);
+  return DAG.getNode(SHISD::RET, DL, MVT::Other, Ops);
+}
+
+//===----------------------------------------------------------------------===//
+// Custom inserters
+//===----------------------------------------------------------------------===//
+
+/// Expand the pseudo instructions that need new blocks or physical
+/// registers.
+MachineBasicBlock *SuperHTargetLowering::EmitInstrWithCustomInserter(
+    MachineInstr &MI, MachineBasicBlock *MBB) const {
+  const TargetInstrInfo &TII = *Subtarget.getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  switch (MI.getOpcode()) {
+  case SH::SELECT_T:
+  case SH::SELECT_T_F32:
+  case SH::SELECT_T_F64:
+    return emitSelect(MI, MBB);
+  case SH::MULL_P:
+  case SH::MULUW_P:
+  case SH::MULSW_P:
+  case SH::MULHS_P:
+  case SH::MULHU_P: {
+    // The multiply writes MACL (MACH for the high half); sts copies it.
+    unsigned Opc;
+    MCRegister Src = SH::MACL;
+    switch (MI.getOpcode()) {
+    case SH::MULL_P:
+      Opc = SH::MULL;
+      break;
+    case SH::MULUW_P:
+      Opc = SH::MULUW;
+      break;
+    case SH::MULSW_P:
+      Opc = SH::MULSW;
+      break;
+    case SH::MULHS_P:
+      Opc = SH::DMULSL;
+      Src = SH::MACH;
+      break;
+    default:
+      Opc = SH::DMULUL;
+      Src = SH::MACH;
+      break;
+    }
+    BuildMI(*MBB, MI, DL, TII.get(Opc))
+        .add(MI.getOperand(1))
+        .add(MI.getOperand(2));
+    BuildMI(*MBB, MI, DL, TII.get(TargetOpcode::COPY),
+            MI.getOperand(0).getReg())
+        .addReg(Src);
+    MI.eraseFromParent();
+    return MBB;
+  }
+  case SH::SMULLOHI_P:
+  case SH::UMULLOHI_P: {
+    unsigned Opc = MI.getOpcode() == SH::SMULLOHI_P ? SH::DMULSL : SH::DMULUL;
+    BuildMI(*MBB, MI, DL, TII.get(Opc))
+        .add(MI.getOperand(2))
+        .add(MI.getOperand(3));
+    BuildMI(*MBB, MI, DL, TII.get(TargetOpcode::COPY),
+            MI.getOperand(0).getReg())
+        .addReg(SH::MACL);
+    BuildMI(*MBB, MI, DL, TII.get(TargetOpcode::COPY),
+            MI.getOperand(1).getReg())
+        .addReg(SH::MACH);
+    MI.eraseFromParent();
+    return MBB;
+  }
+  default:
+    llvm_unreachable("unexpected instruction with a custom inserter");
+  }
+}
+
+/// Expand a SELECT on T into a branch:
+///
+///   ThisMBB:  bt SinkMBB    (T: the result is the true value)
+///   FalseMBB: (fall through)
+///   SinkMBB:  phi
+MachineBasicBlock *
+SuperHTargetLowering::emitSelect(MachineInstr &MI,
+                                 MachineBasicBlock *ThisMBB) const {
+  const TargetInstrInfo &TII = *Subtarget.getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  MachineFunction *MF = ThisMBB->getParent();
+  const BasicBlock *BB = ThisMBB->getBasicBlock();
+  MachineFunction::iterator It = ++ThisMBB->getIterator();
+
+  MachineBasicBlock *FalseMBB = MF->CreateMachineBasicBlock(BB);
+  MachineBasicBlock *SinkMBB = MF->CreateMachineBasicBlock(BB);
+  MF->insert(It, FalseMBB);
+  MF->insert(It, SinkMBB);
+
+  SinkMBB->splice(SinkMBB->begin(), ThisMBB,
+                  std::next(MachineBasicBlock::iterator(MI)), ThisMBB->end());
+  SinkMBB->transferSuccessorsAndUpdatePHIs(ThisMBB);
+  ThisMBB->addSuccessor(FalseMBB);
+  ThisMBB->addSuccessor(SinkMBB);
+  FalseMBB->addSuccessor(SinkMBB);
+
+  BuildMI(ThisMBB, DL, TII.get(SH::BT)).addMBB(SinkMBB);
+
+  BuildMI(*SinkMBB, SinkMBB->begin(), DL, TII.get(SH::PHI),
+          MI.getOperand(0).getReg())
+      .addReg(MI.getOperand(1).getReg())
+      .addMBB(ThisMBB)
+      .addReg(MI.getOperand(2).getReg())
+      .addMBB(FalseMBB);
+  MI.eraseFromParent();
+  return SinkMBB;
+}
+
+//===----------------------------------------------------------------------===//
+// Other hooks
+//===----------------------------------------------------------------------===//
+
+/// Return true if the addressing mode is legal: @rn, @(disp,rn) with a
+/// displacement that fits the access size, and @(r0,rn).
+bool SuperHTargetLowering::isLegalAddressingMode(const DataLayout &DL,
+                                                 const AddrMode &AM, Type *Ty,
+                                                 unsigned AS,
+                                                 Instruction *I) const {
+  if (AM.BaseGV)
+    return false;
+  unsigned Size = Ty->isSized() ? DL.getTypeStoreSize(Ty) : 4;
+  if (AM.Scale == 0) {
+    if (AM.BaseOffs == 0)
+      return true;
+    // @(disp,rn): 4 bits times the size, for 1, 2 and 4 bytes. The byte
+    // and word forms use r0 for the data, but they are legal.
+    if (Ty->isFloatingPointTy())
+      return false;
+    if (Size != 1 && Size != 2 && Size != 4)
+      return false;
+    return AM.BaseOffs >= 0 && AM.BaseOffs <= 15 * (int64_t)Size &&
+           AM.BaseOffs % Size == 0;
+  }
+  // @(r0,rn): base + index, no offset.
+  return AM.Scale == 1 && AM.HasBaseReg && AM.BaseOffs == 0 && Size <= 4;
+}
+
+/// A truncate of an i32 to a smaller integer is free.
+bool SuperHTargetLowering::isTruncateFree(Type *Ty1, Type *Ty2) const {
+  if (!Ty1->isIntegerTy() || !Ty2->isIntegerTy())
+    return false;
+  return Ty1->getPrimitiveSizeInBits() <= 32 &&
+         Ty2->getPrimitiveSizeInBits() < Ty1->getPrimitiveSizeInBits();
+}
+
+/// A truncate of an i32 to a smaller integer is free.
+bool SuperHTargetLowering::isTruncateFree(EVT VT1, EVT VT2) const {
+  if (!VT1.isInteger() || !VT2.isInteger())
+    return false;
+  return VT1.getSizeInBits() <= 32 && VT2.getSizeInBits() < VT1.getSizeInBits();
+}
+
+/// The inline assembly constraints: r (general register), f (floating-
+/// point register), z (r0), d (double register).
+SuperHTargetLowering::ConstraintType
+SuperHTargetLowering::getConstraintType(StringRef Constraint) const {
+  if (Constraint.size() == 1) {
+    switch (Constraint[0]) {
+    case 'r':
+    case 'f':
+    case 'z':
+    case 'd':
+      return C_RegisterClass;
+    default:
+      break;
+    }
+  }
+  return TargetLowering::getConstraintType(Constraint);
+}
+
+/// Return the register class of an inline assembly constraint.
+std::pair<unsigned, const TargetRegisterClass *>
+SuperHTargetLowering::getRegForInlineAsmConstraint(
+    const TargetRegisterInfo *TRI, StringRef Constraint, MVT VT) const {
+  if (Constraint.size() == 1) {
+    switch (Constraint[0]) {
+    case 'r':
+      return {0U, &SH::GPRRegClass};
+    case 'z':
+      return {SH::R0, &SH::R0CRegClass};
+    case 'f':
+      if (VT == MVT::f64 && Subtarget.hasDoubleRegs())
+        return {0U, &SH::DR64RegClass};
+      if (Subtarget.hasFPRegs())
+        return {0U, &SH::FR32RegClass};
+      break;
+    case 'd':
+      if (Subtarget.hasDoubleRegs())
+        return {0U, &SH::DR64RegClass};
+      break;
+    default:
+      break;
+    }
+  }
+  return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
+}
+
+/// Return the register of a named global register variable.
+Register
+SuperHTargetLowering::getRegisterByName(const char *RegName, LLT VT,
+                                        const MachineFunction &MF) const {
+  Register Reg = StringSwitch<Register>(RegName)
+                     .Cases({"r15", "sp"}, SH::R15)
+                     .Case("r14", SH::R14)
+                     .Case("gbr", SH::GBR)
+                     .Default(Register());
+  if (Reg)
+    return Reg;
+  report_fatal_error(
+      Twine("invalid register name \"" + StringRef(RegName) + "\""));
+}

@@ -5207,23 +5207,26 @@ def : LibraryExclusion<"compiler-rt", isSPARC, SPARC64_MulDivCalls>;
 // SuperH Runtime Libcalls
 //===----------------------------------------------------------------------===//
 
-defset list<RuntimeLibcallImpl> SuperHRuntimeLibcalls = {
-def __sh_divqi3 : RuntimeLibcallImpl<SDIV_I8>;
-def __sh_divhi3 : RuntimeLibcallImpl<SDIV_I16>;
-def __sh_divsi3 : RuntimeLibcallImpl<SDIV_I32>;
-def __sh_udivqi3 : RuntimeLibcallImpl<UDIV_I8>;
-def __sh_udivhi3 : RuntimeLibcallImpl<UDIV_I16>;
-def __sh_udivsi3 : RuntimeLibcallImpl<UDIV_I32>;
-}
+// GCC's libgcc for SuperH names the 32-bit division helpers __sdivsi3 and
+// __udivsi3 (dividend in r4, divisor in r5, quotient in r0). It has no
+// __modsi3 or __umodsi3: a remainder is a division, a multiply and a
+// subtract. compiler-rt gives the same names.
+def __sdivsi3 : RuntimeLibcallImpl<SDIV_I32>;
 
-defvar SuperH_DivCalls = [
-  __divqi3, __divhi3, __divsi3, __udivqi3, __udivhi3, __udivsi3
-];
+defvar SuperH_DivCalls = [__sdivsi3, __udivsi3];
+defvar SuperH_ExcludedCalls = [__divsi3, __modsi3, __umodsi3, __mulsi3];
 
 def isSuperH : RuntimeLibcallAvailability<(all_of IsSuperH)>;
 
 def SuperHCompilerRt : LibcallLibrary<"compiler-rt",
   (add LibcallImpls<(add SuperH_DivCalls), isSuperH>), isSuperH>;
+
+def SuperHSystemLibrary
+    : SystemRuntimeLibrary<isSuperH,
+                           ["compiler-rt", "libatomic", "llvm-client-runtime",
+                            "libm", "libc", "unwind"]>;
+
+def : LibraryExclusion<"compiler-rt", isSuperH, SuperH_ExcludedCalls>;
 
 //===----------------------------------------------------------------------===//
 // SPIRV Runtime Libcalls

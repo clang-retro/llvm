@@ -14,6 +14,7 @@
 #ifndef LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHMCTARGETDESC_H
 #define LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHMCTARGETDESC_H
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/MC/MCObjectWriter.h"
 #include <cstdint>
 #include <memory>
@@ -28,6 +29,14 @@ class MCRegisterInfo;
 class MCSubtargetInfo;
 class MCTargetOptions;
 class Target;
+class Triple;
+
+namespace SuperH_MC {
+/// Returns CPU if it is not empty. Otherwise returns the CPU that the
+/// triple names: "sh4" for sh4-*, "sh3" for sh3eb-*. The names "sh",
+/// "shel" and "sheb" give "generic" (SH-1).
+StringRef selectCPU(const Triple &TT, StringRef CPU);
+} // namespace SuperH_MC
 
 /// Make the code emitter, which writes the 16-bit instruction words.
 MCCodeEmitter *createSuperHMCCodeEmitter(const MCInstrInfo &MCII,

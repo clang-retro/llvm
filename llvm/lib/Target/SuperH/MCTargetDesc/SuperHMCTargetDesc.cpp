@@ -26,6 +26,7 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/TargetParser/Triple.h"
 
 using namespace llvm;
 
@@ -53,11 +54,41 @@ static MCRegisterInfo *createSuperHMCRegisterInfo(const Triple &TT) {
   return X;
 }
 
-/// Make the subtarget information. An empty CPU name is "generic" (SH-1).
+/// Returns CPU if it is not empty. Otherwise returns the CPU of the
+/// sub-architecture in the triple. An architecture name without an ISA
+/// number ("sh", "shel", "sheb") gives "generic".
+StringRef SuperH_MC::selectCPU(const Triple &TT, StringRef CPU) {
+  if (!CPU.empty())
+    return CPU;
+  StringRef Arch = TT.getArchName();
+  if (!Arch.starts_with("sh") || Arch.size() < 3 || !isDigit(Arch[2]))
+    return "generic";
+  switch (TT.getSubArch()) {
+  case Triple::SuperHSubArch_1:
+    return "sh1";
+  case Triple::SuperHSubArch_2:
+  case Triple::SuperHSubArch_2a:
+    return "sh2";
+  case Triple::SuperHSubArch_2e:
+    return "sh2e";
+  case Triple::SuperHSubArch_3:
+    return "sh3";
+  case Triple::SuperHSubArch_3e:
+    return "sh3e";
+  case Triple::SuperHSubArch_4:
+    return "sh4";
+  case Triple::SuperHSubArch_4a:
+    return "sh4a";
+  default:
+    return "generic";
+  }
+}
+
+/// Make the subtarget information. An empty CPU name selects the CPU of
+/// the triple.
 static MCSubtargetInfo *
 createSuperHMCSubtargetInfo(const Triple &TT, StringRef CPU, StringRef FS) {
-  if (CPU.empty())
-    CPU = "generic";
+  CPU = SuperH_MC::selectCPU(TT, CPU);
   return createSuperHMCSubtargetInfoImpl(TT, CPU, /*TuneCPU=*/CPU, FS);
 }
 

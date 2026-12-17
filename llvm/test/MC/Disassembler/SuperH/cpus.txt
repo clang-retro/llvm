@@ -10,7 +10,7 @@
 # The decoder accepts only the instructions of the CPU, as GNU objdump -m
 # does. Warnings go to stderr, so a separate run checks them.
 
-# SH1-ERR: [[@LINE+3]]:1: warning: invalid instruction encoding
+# SH1-ERR: [[@LINE+2]]:1: warning: invalid instruction encoding
 # SH4: mul.l r1,r2
 0x17 0x02
 

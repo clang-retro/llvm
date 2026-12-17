@@ -16,6 +16,21 @@ llvm_tablegen(SuperHGenSubtargetInfo.inc      -gen-subtarget)
 add_public_tablegen_target(SuperHCommonTableGen)
 
 add_llvm_target(SuperHCodeGen
+  SuperHAsmPrinter.cpp
+  SuperHConstantIslandPass.cpp
+  SuperHConstantPoolValue.cpp
+  SuperHDelaySlotFiller.cpp
+  SuperHFixedRegs.cpp
+  SuperHFPSCRMode.cpp
+  SuperHFrameLowering.cpp
+  SuperHISelDAGToDAG.cpp
+  SuperHISelLowering.cpp
+  SuperHInstrInfo.cpp
+  SuperHMachineFunctionInfo.cpp
+  SuperHMCInstLower.cpp
+  SuperHRegisterInfo.cpp
+  SuperHSelectionDAGInfo.cpp
+  SuperHSubtarget.cpp
   SuperHTargetMachine.cpp
 
   LINK_COMPONENTS

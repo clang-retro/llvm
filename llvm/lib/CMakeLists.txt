@@ -131,6 +131,7 @@ if (LLVM_LIB_WERROR_GLOBAL_CTORS)
       LLVMMOSCodeGen
       LLVMMOSDesc
       LLVMMOSDisassembler
+      LLVMSuperHCodeGen
       LLVMZ80AsmParser
       LLVMZ80CodeGen
       LLVMZ80Desc

@@ -477,6 +477,11 @@ let isBranch = 1, isTerminator = 1, isBarrier = 1, hasDelaySlot = 1,
 def BRA : Fd12<0xa000, (outs), (ins brtarget12:$disp), "bra\t$disp">;
 let isIndirectBranch = 1 in {
 def JMP : Fm<0x402b, (outs), (ins GPR:$Rm), "jmp\t@$Rm">;
+// jmp through a jump table. The jump table operand keeps the table alive
+// (the branch folder deletes a jump table that no instruction names). The
+// MC lowering drops it, so this is a jmp.
+let isCodeGenOnly = 1 in
+def JMP_JT : Fm<0x402b, (outs), (ins GPR:$Rm, i32imm:$jt), "jmp\t@$Rm">;
 // braf rm: PC + 4 + rm.
 let Predicates = [HasSH2] in
 def BRAF : Fm<0x0023, (outs), (ins GPR:$Rm), "braf\t$Rm">;
@@ -491,8 +496,12 @@ let Predicates = [HasSH2] in
 def BSRF : Fm<0x0003, (outs), (ins GPR:$Rm), "bsrf\t$Rm">;
 }
 
+// rts reads PR. The use is not in the description: PR is a callee-saved
+// register, so the prologue and the epilogue keep it, and a call before rts
+// would make the use read a dead value. The delay slot filler knows that
+// rts reads PR.
 let isReturn = 1, isTerminator = 1, isBarrier = 1, hasDelaySlot = 1,
-    NoDelaySlot = 1, Uses = [PR], hasSideEffects = 0 in
+    NoDelaySlot = 1, hasSideEffects = 0 in
 def RTS : F0<0x000b, (outs), (ins), "rts">;
 
 //===----------------------------------------------------------------------===//
@@ -640,3 +649,5 @@ def : MnemonicAlias<"bf/s", "bf.s">;
 def : MnemonicAlias<"fmov.s", "fmov">;
 def : MnemonicAlias<"fmov.d", "fmov">;
 def : MnemonicAlias<"tas", "tas.b">;
+
+include "SuperHPatterns.td"
