@@ -31,6 +31,9 @@ COFF::MachineTypes llvm::getMachineType(StringRef S) {
       .Case("arm64x", COFF::IMAGE_FILE_MACHINE_ARM64X)
       .Case("mips", COFF::IMAGE_FILE_MACHINE_R4000)
       .Case("alpha", COFF::IMAGE_FILE_MACHINE_ALPHA)
+      .Case("sh3", COFF::IMAGE_FILE_MACHINE_SH3)
+      .Case("sh3dsp", COFF::IMAGE_FILE_MACHINE_SH3DSP)
+      .Case("sh4", COFF::IMAGE_FILE_MACHINE_SH4)
       .Cases({"ppc", "powerpc"}, COFF::IMAGE_FILE_MACHINE_POWERPC)
       .Default(COFF::IMAGE_FILE_MACHINE_UNKNOWN);
 }
@@ -55,6 +58,12 @@ StringRef llvm::machineToStr(COFF::MachineTypes MT) {
     return "mips";
   case COFF::IMAGE_FILE_MACHINE_ALPHA:
     return "alpha";
+  case COFF::IMAGE_FILE_MACHINE_SH3:
+    return "sh3";
+  case COFF::IMAGE_FILE_MACHINE_SH3DSP:
+    return "sh3dsp";
+  case COFF::IMAGE_FILE_MACHINE_SH4:
+    return "sh4";
   case COFF::IMAGE_FILE_MACHINE_POWERPC:
   case COFF::IMAGE_FILE_MACHINE_POWERPCFP:
     return "ppc";

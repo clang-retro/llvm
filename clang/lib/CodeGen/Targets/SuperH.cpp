@@ -16,6 +16,11 @@
 // registers like a scalar. A structure without one (BLKmode) is returned in
 // memory and is passed in words.
 //
+// Windows CE uses the Microsoft SuperH ABI (WinCESuperHABIInfo). The
+// arguments fill 4-byte slots, aggregates go in words, all aggregates are
+// returned in memory, variable floating-point arguments go in the integer
+// registers and va_list is a pointer to the next slot.
+//
 //===----------------------------------------------------------------------===//
 
 #include "ABIInfoImpl.h"
@@ -37,6 +42,7 @@ enum class SHMode {
 
 /// The SuperH ABI of GCC.
 class SuperHABIInfo : public DefaultABIInfo {
+protected:
   bool HasFPU;    ///< The CPU has an FPU (SH-2E and up).
   bool HasDouble; ///< double goes in the double registers.
   bool IsSH4;     ///< The CPU is an SH-4 (little-endian complex floats).
@@ -58,6 +64,11 @@ public:
   /// Loads the next variable argument.
   RValue EmitVAArg(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
                    AggValueSlot Slot) const override;
+
+protected:
+  /// Returns the classification of a small integer, enumeration or other
+  /// scalar \p Ty: extended to 32 bits if it is smaller.
+  ABIArgInfo classifyScalar(QualType Ty) const;
 
 private:
   /// Returns the GCC mode class of an aggregate type.
@@ -121,6 +132,16 @@ llvm::Type *SuperHABIInfo::getModeType(SHMode Mode, uint64_t Bytes) const {
   return llvm::IntegerType::get(C, Bytes * 8);
 }
 
+/// Extends an integer or enumeration of less than 32 bits. Other scalars
+/// are direct.
+ABIArgInfo SuperHABIInfo::classifyScalar(QualType Ty) const {
+  if (const auto *ED = Ty->getAsEnumDecl())
+    Ty = ED->getIntegerType();
+  if (Ty->isIntegralOrEnumerationType() && getContext().getTypeSize(Ty) < 32)
+    return ABIArgInfo::getExtend(Ty);
+  return ABIArgInfo::getDirect();
+}
+
 /// Classifies a result. A BLKmode aggregate goes in memory (the address is
 /// in r2). Other values go in r0 and r1, fr0 and fr1, or dr0 and dr2.
 ABIArgInfo SuperHABIInfo::classifyReturnType(QualType Ty) const {
@@ -152,11 +173,7 @@ ABIArgInfo SuperHABIInfo::classifyReturnType(QualType Ty) const {
     return ABIArgInfo::getDirect(getModeType(Mode, Bytes));
   }
 
-  if (const auto *ED = Ty->getAsEnumDecl())
-    Ty = ED->getIntegerType();
-  if (Ty->isIntegralOrEnumerationType() && Ctx.getTypeSize(Ty) < 32)
-    return ABIArgInfo::getExtend(Ty);
-  return ABIArgInfo::getDirect();
+  return classifyScalar(Ty);
 }
 
 /// Classifies an argument. A structure with a mode goes like a scalar of
@@ -184,11 +201,7 @@ ABIArgInfo SuperHABIInfo::classifyArgumentType(QualType Ty) const {
                                    /*ByVal=*/true, /*Realign=*/false);
   }
 
-  if (const auto *ED = Ty->getAsEnumDecl())
-    Ty = ED->getIntegerType();
-  if (Ty->isIntegralOrEnumerationType() && Ctx.getTypeSize(Ty) < 32)
-    return ABIArgInfo::getExtend(Ty);
-  return ABIArgInfo::getDirect();
+  return classifyScalar(Ty);
 }
 
 /// Classifies the result and each argument.
@@ -340,17 +353,121 @@ RValue SuperHABIInfo::EmitVAArg(CodeGenFunction &CGF, Address VAListAddr,
 }
 
 namespace {
-/// The SuperH code generation information.
-class SuperHTargetCodeGenInfo : public TargetCodeGenInfo {
+/// The Microsoft SuperH ABI of Windows CE. The back end puts the 4-byte
+/// argument slots in r4-r7, fr4-fr7, dr4 and dr6, the home area and the
+/// stack (see SuperHTargetLowering::analyzeWinCEArguments).
+class WinCESuperHABIInfo : public SuperHABIInfo {
 public:
-  /// Makes the information with the GCC ABI.
-  SuperHTargetCodeGenInfo(CodeGenTypes &CGT)
-      : TargetCodeGenInfo(std::make_unique<SuperHABIInfo>(CGT)) {}
+  /// Reads the FPU and the ISA from the target.
+  explicit WinCESuperHABIInfo(CodeGenTypes &CGT) : SuperHABIInfo(CGT) {}
+
+  /// Classifies the result and the arguments. The variable arguments are
+  /// the arguments after the required ones.
+  void computeInfo(CGFunctionInfo &FI) const override;
+
+  /// Loads the next variable argument: va_list points to the next slot.
+  RValue EmitVAArg(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
+                   AggValueSlot Slot) const override;
+
+private:
+  /// Classifies a result. Integers and pointers of up to 32 bits go in r0,
+  /// float in fr0 and double in dr0 when the FPU has the type. All other
+  /// values, and all aggregates, go in memory. The caller gives the address
+  /// in the first argument.
+  ABIArgInfo classifyWinCEReturnType(QualType Ty) const;
+
+  /// Classifies an argument. An aggregate goes in words. A variable
+  /// floating-point argument goes in integer words.
+  ABIArgInfo classifyWinCEArgumentType(QualType Ty, bool IsVariadic) const;
 };
 } // namespace
 
-/// Makes the SuperH code generation information.
+/// Classifies a Windows CE result (see the declaration).
+ABIArgInfo WinCESuperHABIInfo::classifyWinCEReturnType(QualType Ty) const {
+  if (Ty->isVoidType())
+    return ABIArgInfo::getIgnore();
+  ASTContext &Ctx = getContext();
+  uint64_t Bits = Ctx.getTypeSize(Ty);
+  auto Memory = [&] {
+    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace());
+  };
+  if (isAggregateTypeForABI(Ty) || Ty->isAnyComplexType())
+    return Memory();
+  if (Ty->isRealFloatingType()) {
+    if (Bits == 32)
+      return HasFPU ? ABIArgInfo::getDirect()
+                    : ABIArgInfo::getDirect(
+                          llvm::Type::getInt32Ty(getVMContext()));
+    return HasDouble && Bits == 64 ? ABIArgInfo::getDirect() : Memory();
+  }
+  if (Bits > 32)
+    return Memory();
+  return classifyScalar(Ty);
+}
+
+/// Classifies a Windows CE argument (see the declaration).
+ABIArgInfo
+WinCESuperHABIInfo::classifyWinCEArgumentType(QualType Ty,
+                                              bool IsVariadic) const {
+  ASTContext &Ctx = getContext();
+  if (CGCXXABI::RecordArgABI RAA = getRecordArgABI(Ty, getCXXABI()))
+    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace(),
+                                   RAA == CGCXXABI::RAA_DirectInMemory);
+  uint64_t Bytes = Ctx.getTypeSize(Ty) / 8;
+  if (isAggregateTypeForABI(Ty) || Ty->isAnyComplexType()) {
+    if (Bytes == 0)
+      return ABIArgInfo::getIgnore();
+    uint64_t Words = llvm::alignTo(Bytes, 4) / 4;
+    return ABIArgInfo::getDirect(
+        llvm::ArrayType::get(llvm::Type::getInt32Ty(getVMContext()), Words));
+  }
+  if (Ty->isRealFloatingType() &&
+      (IsVariadic || (Bytes == 4 ? !HasFPU : !HasDouble)))
+    return ABIArgInfo::getDirect(
+        llvm::IntegerType::get(getVMContext(), Bytes * 8));
+  return classifyScalar(Ty);
+}
+
+/// Classifies the result and each argument with the Windows CE rules.
+void WinCESuperHABIInfo::computeInfo(CGFunctionInfo &FI) const {
+  if (!getCXXABI().classifyReturnType(FI))
+    FI.getReturnInfo() = classifyWinCEReturnType(FI.getReturnType());
+  unsigned Required = FI.isVariadic() ? FI.getNumRequiredArgs() : ~0u;
+  unsigned Idx = 0;
+  for (CGFunctionInfoArgInfo &I : FI.arguments())
+    I.info = classifyWinCEArgumentType(I.type, Idx++ >= Required);
+}
+
+/// Loads the next variable argument from the 4-byte slots. A C++ type
+/// that must be passed in memory comes as a pointer.
+RValue WinCESuperHABIInfo::EmitVAArg(CodeGenFunction &CGF, Address VAListAddr,
+                                     QualType Ty, AggValueSlot Slot) const {
+  bool Indirect = isAggregateTypeForABI(Ty) &&
+                  getRecordArgABI(Ty, getCXXABI()) != CGCXXABI::RAA_Default;
+  return emitVoidPtrVAArg(CGF, VAListAddr, Ty, Indirect,
+                          getContext().getTypeInfoInChars(Ty),
+                          CharUnits::fromQuantity(4),
+                          /*AllowHigherAlign=*/false, Slot);
+}
+
+namespace {
+/// The SuperH code generation information.
+class SuperHTargetCodeGenInfo : public TargetCodeGenInfo {
+public:
+  /// Makes the information with the ABI \p Info.
+  explicit SuperHTargetCodeGenInfo(std::unique_ptr<ABIInfo> Info)
+      : TargetCodeGenInfo(std::move(Info)) {}
+};
+} // namespace
+
+/// Makes the SuperH code generation information: the Microsoft ABI for
+/// Windows CE, else the GCC ABI.
 std::unique_ptr<TargetCodeGenInfo>
 CodeGen::createSuperHTargetCodeGenInfo(CodeGenModule &CGM) {
-  return std::make_unique<SuperHTargetCodeGenInfo>(CGM.getTypes());
+  CodeGenTypes &CGT = CGM.getTypes();
+  if (CGM.getTriple().isOSWinCE())
+    return std::make_unique<SuperHTargetCodeGenInfo>(
+        std::make_unique<WinCESuperHABIInfo>(CGT));
+  return std::make_unique<SuperHTargetCodeGenInfo>(
+      std::make_unique<SuperHABIInfo>(CGT));
 }

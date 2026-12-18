@@ -1,9 +1,10 @@
 # Build llc, clang and lld with only the SuperH back end and run the SuperH
 # tests: llvm/test/CodeGen/SuperH, llvm/test/MC/SuperH,
 # llvm/test/MC/Disassembler/SuperH, clang/test/CodeGen/superh-*.c,
-# clang/test/Driver/superh-*.c and clang/test/Preprocessor/superh-*.c.
-# Then compare the assembler and the disassembler with GNU binutils for each
-# CPU (llvm/utils/clang-retro/superh-isa), and run the programs of
+# clang/test/Driver/superh-*.c, clang/test/Preprocessor/superh-*.c and
+# lld/test/COFF/superh-* (Windows CE). Then compare the assembler and the
+# disassembler with GNU binutils for each CPU
+# (llvm/utils/clang-retro/superh-isa), and run the programs of
 # llvm/utils/clang-retro/superh-qemu in qemu-sh4 (SH-4, SH-4A) and in the GNU
 # SuperH simulator (SH-2A and the sh-elf ABI), and compare their output with GCC.
 #
@@ -44,6 +45,19 @@ on:
       - 'clang/test/Preprocessor/superh-*'
       - 'lld/ELF/Arch/SuperH.cpp'
       - 'lld/test/ELF/superh-*'
+      - 'lld/COFF/Chunks.*'
+      - 'lld/COFF/InputFiles.cpp'
+      - 'lld/MinGW/Driver.cpp'
+      - 'lld/Common/DriverDispatcher.cpp'
+      - 'llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp'
+      - 'lld/test/COFF/superh-*'
+      - 'llvm/include/llvm/BinaryFormat/COFF.h'
+      - 'llvm/include/llvm/Object/WindowsMachineFlag.h'
+      - 'llvm/lib/Object/COFFObjectFile.cpp'
+      - 'llvm/lib/Object/WindowsMachineFlag.cpp'
+      - 'llvm/lib/MC/WinCOFFObjectWriter.cpp'
+      - 'llvm/lib/ToolDrivers/llvm-dlltool/**'
+      - 'clang/lib/Driver/ToolChains/MinGW.cpp'
       - '.github/workflows/clang-retro-superh.yml'
   push:
     branches: [main]
@@ -118,13 +132,14 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc llvm-mc clang lld FileCheck not count split-file llvm-objcopy llvm-readobj llvm-readelf llvm-objdump llvm-config
+        run: ninja -C build llc llvm-mc clang lld FileCheck not count split-file llvm-objcopy llvm-readobj llvm-readelf llvm-objdump llvm-config llvm-dlltool
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/SuperH llvm/test/MC/SuperH \
             llvm/test/MC/Disassembler/SuperH
           build/bin/llvm-lit -sv clang/test/CodeGen/superh-*.c \
             clang/test/Driver/superh-*.c clang/test/Preprocessor/superh-*.c
+          build/bin/llvm-lit -sv lld/test/COFF/superh-*
       - name: Compare the assembler and the disassembler with GNU binutils
         run: |
           set -e

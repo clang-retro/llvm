@@ -120,6 +120,11 @@ Triple ObjectFile::makeTriple() const {
     // the instructions of the earlier versions too.
     else if (COFFObj->getArch() == Triple::arm)
       TheTriple.setTriple("armv7-pc-wince");
+    // Windows CE on SuperH: the machine type gives the CPU.
+    else if (COFFObj->getArch() == Triple::shel)
+      TheTriple.setTriple(COFFObj->getMachine() == COFF::IMAGE_FILE_MACHINE_SH4
+                              ? "sh4-pc-wince"
+                              : "sh3-pc-wince");
   } else if (isXCOFF()) {
     // XCOFF implies AIX.
     TheTriple.setOS(Triple::AIX);

@@ -5227,8 +5227,11 @@ defvar SuperH_ExcludedCalls = [__divsi3, __modsi3, __umodsi3, __mulsi3];
 
 def isSuperH : RuntimeLibcallAvailability<(all_of IsSuperH)>;
 
+// Windows CE on SuperH calls the __sync_* routines of 1, 2 and 4 bytes for
+// the read-modify-write atomic operations. The CE runtime supplies them.
 def SuperHCompilerRt : LibcallLibrary<"compiler-rt",
-  (add LibcallImpls<(add SuperH_DivCalls), isSuperH>), isSuperH>;
+  (add LibcallImpls<(add SuperH_DivCalls), isSuperH>,
+       __sync_synchronize, SyncImpls<SyncOps, [1, 2, 4]>.Impls), isSuperH>;
 
 def SuperHSystemLibrary
     : SystemRuntimeLibrary<isSuperH,

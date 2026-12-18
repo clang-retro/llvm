@@ -162,6 +162,15 @@ ASM_FUNCTION_SPARC_RE = re.compile(
     flags=(re.M | re.S),
 )
 
+# SuperH: as SPARC. COFF output (Windows CE) has no .Lfunc_end label, so the
+# end of the function comment also ends the body.
+ASM_FUNCTION_SUPERH_RE = re.compile(
+    r'^_?(?P<func>[^:]+):[ \t]*!+[ \t]*@"?(?P=func)"?\n'
+    r"(?P<body>.*?)\s*"
+    r"(?:\.Lfunc_end[0-9]+:\n|![ \t]+-- End function)",
+    flags=(re.M | re.S),
+)
+
 ASM_FUNCTION_IA64_RE = re.compile(
     # IA-64 symbols carry a '#' suffix, so the label is "name#:". Capture the
     # '#' in func_name_separator so the function name still matches the IR (and
@@ -663,7 +672,7 @@ def get_run_handler(triple):
         "sparc": (scrub_asm_sparc, ASM_FUNCTION_SPARC_RE),
         "ia64": (scrub_asm_ia64, ASM_FUNCTION_IA64_RE),
         # SuperH comments start with '!', as on SPARC.
-        "sh": (scrub_asm_sparc, ASM_FUNCTION_SPARC_RE),
+        "sh": (scrub_asm_sparc, ASM_FUNCTION_SUPERH_RE),
         "spirv": (scrub_asm_spirv, ASM_FUNCTION_SPIRV_RE),
         "spirv32": (scrub_asm_spirv, ASM_FUNCTION_SPIRV_RE),
         "spirv64": (scrub_asm_spirv, ASM_FUNCTION_SPIRV_RE),

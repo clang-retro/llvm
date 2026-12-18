@@ -5,6 +5,8 @@ add_llvm_component_library(LLVMSuperHDesc
   SuperHMCAsmInfo.cpp
   SuperHMCCodeEmitter.cpp
   SuperHMCTargetDesc.cpp
+  SuperHWinCOFFObjectWriter.cpp
+  SuperHWinCOFFStreamer.cpp
 
   LINK_COMPONENTS
   MC

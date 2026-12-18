@@ -8,7 +8,6 @@
 
 #include "SuperHMCAsmInfo.h"
 #include "llvm/ADT/Enum.h"
-#include "llvm/TargetParser/Triple.h"
 
 using namespace llvm;
 
@@ -23,21 +22,14 @@ constexpr auto AtSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 
 SuperHMCAsmInfo::SuperHMCAsmInfo(const Triple &TT,
                                  const MCTargetOptions &Options)
-    : MCAsmInfoELF(TT, Options) {
-  IsLittleEndian = TT.isLittleEndian();
-  CodePointerSize = 4;
-  CalleeSaveStackSlotSize = 4;
-  // GNU as uses "!" for comments on SuperH. "#" starts an immediate.
-  CommentString = "!";
-  // ".align N" aligns to 2**N bytes, as in GNU as.
-  AlignmentIsInBytes = false;
-  // ".word" is 16 bits on SuperH.
-  Data16bitsDirective = "\t.word\t";
-  Data32bitsDirective = "\t.long\t";
-  Data64bitsDirective = nullptr;
-  MinInstAlignment = 2;
-  MaxInstLength = 2;
-  SupportsDebugInformation = true;
+    : SuperHMCAsmInfoBase(TT, TT, Options) {
   UseAtForSpecifier = true;
   initializeAtSpecifiers(AtSpecifiers);
+}
+
+SuperHCOFFMCAsmInfo::SuperHCOFFMCAsmInfo(const Triple &TT,
+                                         const MCTargetOptions &Options)
+    : SuperHMCAsmInfoBase(TT, Options) {
+  // Local labels start with ".L", as on the other GNU COFF targets.
+  InternalSymbolPrefix = ".L";
 }

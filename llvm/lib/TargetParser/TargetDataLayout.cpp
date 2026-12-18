@@ -549,14 +549,17 @@ static std::string computeVEDataLayout(const Triple &T) {
 /// integers and doubles are aligned to 4 bytes, the stack is aligned to 4
 /// bytes and the native integer is 32 bits. On the bare-metal ELF targets
 /// (no OS, for example sh-elf and the Dreamcast), GCC puts "_" before the
-/// C names; on Linux and the BSDs it does not.
+/// C names; on Linux and the BSDs it does not. Windows CE uses the Microsoft
+/// structure layout, which aligns 64-bit integers and doubles to 8 bytes.
 static std::string computeSuperHDataLayout(const Triple &T) {
   std::string Ret = T.isLittleEndian() ? "e" : "E";
   if (T.isOSBinFormatELF() && T.getOS() == Triple::UnknownOS)
     Ret += "-m:_";
   else
     Ret += getManglingComponent(T);
-  Ret += "-p:32:32-i64:32-f64:32-a:0:32-n32-S32";
+  Ret += "-p:32:32";
+  Ret += T.isOSWinCE() ? "-i64:64-f64:64" : "-i64:32-f64:32";
+  Ret += "-a:0:32-n32-S32";
   return Ret;
 }
 

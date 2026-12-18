@@ -7,6 +7,7 @@ The fork has a back end for the Hitachi and Renesas SuperH architecture
 The SH-4 is the CPU of the Sega Dreamcast and of many Windows CE devices.
 The SH-3 is the CPU of earlier Windows CE devices. The SH-2A is a
 microcontroller CPU with 32-bit instructions and a double-precision FPU.
+For Windows CE on SuperH, see [Windows CE on SuperH](superh-wince.md).
 
 The first version came from the
 [KitsunebiGames/llvm-project](https://github.com/KitsunebiGames/llvm-project)

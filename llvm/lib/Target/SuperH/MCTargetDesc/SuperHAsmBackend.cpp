@@ -28,13 +28,12 @@
 using namespace llvm;
 
 namespace {
+/// The part of the backend that is the same for all object formats. The
+/// subclasses select the object writer.
 class SuperHAsmBackend : public MCAsmBackend {
-  uint8_t OSABI;
-
 public:
   /// Make the backend for the byte order \p Endian.
-  SuperHAsmBackend(llvm::endianness Endian, uint8_t OSABI)
-      : MCAsmBackend(Endian), OSABI(OSABI) {}
+  explicit SuperHAsmBackend(llvm::endianness Endian) : MCAsmBackend(Endian) {}
 
   /// Return the name and the PC-relative flag of a fixup kind.
   MCFixupKindInfo getFixupKindInfo(MCFixupKind Kind) const override;
@@ -53,11 +52,37 @@ public:
   /// first.
   bool writeNopData(raw_ostream &OS, uint64_t Count,
                     const MCSubtargetInfo *STI) const override;
+};
+
+/// The backend of ELF objects (GNU tools).
+class SuperHELFAsmBackend : public SuperHAsmBackend {
+  uint8_t OSABI;
+
+public:
+  /// Make the backend for the byte order \p Endian and OS/ABI \p OSABI.
+  SuperHELFAsmBackend(llvm::endianness Endian, uint8_t OSABI)
+      : SuperHAsmBackend(Endian), OSABI(OSABI) {}
 
   /// Make the ELF object writer.
   std::unique_ptr<MCObjectTargetWriter>
   createObjectTargetWriter() const override {
     return createSuperHELFObjectWriter(OSABI);
+  }
+};
+
+/// The backend of COFF objects (Windows CE).
+class SuperHCOFFAsmBackend : public SuperHAsmBackend {
+  uint16_t Machine;
+
+public:
+  /// Make the little-endian backend for the COFF machine type \p Machine.
+  explicit SuperHCOFFAsmBackend(uint16_t Machine)
+      : SuperHAsmBackend(llvm::endianness::little), Machine(Machine) {}
+
+  /// Make the COFF object writer.
+  std::unique_ptr<MCObjectTargetWriter>
+  createObjectTargetWriter() const override {
+    return createSuperHWinCOFFObjectWriter(Machine);
   }
 };
 } // end anonymous namespace
@@ -155,10 +180,11 @@ MCAsmBackend *llvm::createSuperHAsmBackend(const Target &T,
                                            const MCSubtargetInfo &STI,
                                            const MCRegisterInfo &MRI,
                                            const MCTargetOptions &Options) {
-  uint8_t OSABI =
-      MCELFObjectTargetWriter::getOSABI(STI.getTargetTriple().getOS());
-  return new SuperHAsmBackend(STI.getTargetTriple().isLittleEndian()
-                                  ? llvm::endianness::little
-                                  : llvm::endianness::big,
-                              OSABI);
+  const Triple &TT = STI.getTargetTriple();
+  if (TT.isOSBinFormatCOFF())
+    return new SuperHCOFFAsmBackend(SuperH_MC::getCOFFMachine(STI));
+  uint8_t OSABI = MCELFObjectTargetWriter::getOSABI(TT.getOS());
+  return new SuperHELFAsmBackend(TT.isLittleEndian() ? llvm::endianness::little
+                                                     : llvm::endianness::big,
+                                 OSABI);
 }
