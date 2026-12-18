@@ -621,6 +621,10 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
   case llvm::Triple::sheb:
   case llvm::Triple::shel:
     switch (os) {
+    case llvm::Triple::WinCE:
+      if (Triple.getArch() == llvm::Triple::shel)
+        return std::make_unique<WinCESuperHTargetInfo>(Triple, Opts);
+      return nullptr;
     default:
       return std::make_unique<SuperHTargetInfo>(Triple, Opts);
     }

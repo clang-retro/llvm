@@ -15,6 +15,7 @@
 #ifndef LLVM_CLANG_LIB_BASIC_TARGETS_SUPERH_H
 #define LLVM_CLANG_LIB_BASIC_TARGETS_SUPERH_H
 
+#include "OSTargets.h"
 #include "clang/Basic/TargetInfo.h"
 #include "clang/Basic/TargetOptions.h"
 #include "llvm/Support/Compiler.h"
@@ -94,6 +95,13 @@ public:
   /// Returns true if double is 32 bits (SH-2E, SH-3E, -m4-single-only).
   bool isSingleOnly() const { return SingleOnly; }
 
+protected:
+  /// Returns the ISA level: 1, 2, 3 or 4.
+  unsigned getISA() const { return ISA; }
+
+  /// Returns the FPU of the CPU.
+  FPUKind getFPU() const { return FPU; }
+
 private:
   std::string CPU;
   unsigned ISA = 1; ///< 1, 2, 3 or 4.
@@ -104,6 +112,34 @@ private:
   FPUKind FPU = FPUKind::None;
   bool SingleDefault = false; ///< -m4-single: FPSCR.PR is 0 at calls.
   bool SingleOnly = false;    ///< double is float.
+};
+
+/// Windows CE on SuperH (SH-3 and SH-4), with the MinGW environment. The
+/// types and the structure layout are those of the Microsoft compilers:
+/// 64-bit integers and double are aligned to 8 bytes, and va_list is a
+/// pointer to the next 4-byte argument slot.
+class LLVM_LIBRARY_VISIBILITY WinCESuperHTargetInfo
+    : public WindowsTargetInfo<SuperHTargetInfo> {
+public:
+  /// Makes the target with the Microsoft types.
+  WinCESuperHTargetInfo(const llvm::Triple &Triple, const TargetOptions &Opts);
+
+  /// Defines the GCC macros, the MinGW macros and the macros of the
+  /// Windows CE compilers for SuperH.
+  void getTargetDefines(const LangOptions &Opts,
+                        MacroBuilder &Builder) const override;
+
+  /// Returns the va_list kind: char *.
+  BuiltinVaListKind getBuiltinVaListKind() const override {
+    return TargetInfo::CharPtrBuiltinVaList;
+  }
+
+  /// Ignores the x86 calling conventions, as the other Windows RISC targets
+  /// do.
+  CallingConvCheckResult checkCallingConvention(CallingConv CC) const override;
+
+  /// Returns the ABI name.
+  StringRef getABI() const override { return "wince"; }
 };
 
 } // namespace targets

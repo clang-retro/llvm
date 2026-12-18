@@ -93,7 +93,11 @@ std::string superh::getSuperHTargetCPU(const ArgList &Args,
   }
   if (const Arg *A = Args.getLastArg(options::OPT_mcpu_EQ))
     return A->getValue();
-  return getTripleCPU(Triple);
+  std::string CPU = getTripleCPU(Triple);
+  // Windows CE runs on SH-3 and SH-4 only.
+  if (Triple.isOSWinCE() && CPU != "sh4" && CPU != "sh4a")
+    return "sh3";
+  return CPU;
 }
 
 /// Adds the features of the FPU mode, fsca and fsrra.
@@ -116,6 +120,9 @@ void superh::getSuperHTargetFeatures(const Driver &D,
     default:
       break;
     }
+  } else if (Triple.isOSWinCE()) {
+    // Windows CE keeps FPSCR.PR at 0 (single precision) at calls.
+    Features.push_back("+fpu-single");
   }
   if (const Arg *A = Args.getLastArg(options::OPT_mfsca, options::OPT_mno_fsca))
     Features.push_back(A->getOption().matches(options::OPT_mfsca) ? "+fsca"

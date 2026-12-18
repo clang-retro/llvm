@@ -137,6 +137,7 @@ public:
 
 private:
   SDValue lowerGlobalAddress(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerExternalSymbol(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerBlockAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerJumpTable(SDValue Op, SelectionDAG &DAG) const;
@@ -161,6 +162,15 @@ private:
 
   /// Load the address of a symbol from a constant pool entry.
   SDValue loadAddress(SDValue Sym, const SDLoc &DL, SelectionDAG &DAG) const;
+
+  /// Return the return value convention of the subtarget.
+  CCAssignFn *getRetCC() const;
+
+  /// Assign the argument parts with the Windows CE rules (argument slots
+  /// and a 16-byte home area).
+  void analyzeWinCEArguments(CCState &State, ArrayRef<MVT> VTs,
+                             ArrayRef<ISD::ArgFlagsTy> Flags,
+                             unsigned &NumIntRegs) const;
 
   /// Assign the arguments to registers and stack slots with the GCC rules.
   void analyzeArguments(CCState &State, ArrayRef<MVT> VTs,

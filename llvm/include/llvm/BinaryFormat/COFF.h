@@ -506,6 +506,37 @@ enum RelocationTypesPPC : unsigned {
   IMAGE_REL_PPC_TOCDEFN = 0x0800,
 };
 
+/// The relocation types of SuperH (SH-3, SH-3 DSP and SH-4) objects.
+enum RelocationTypesSH : unsigned {
+  IMAGE_REL_SH3_ABSOLUTE = 0x0000,
+  IMAGE_REL_SH3_DIRECT16 = 0x0001,
+  IMAGE_REL_SH3_DIRECT32 = 0x0002,
+  IMAGE_REL_SH3_DIRECT8 = 0x0003,
+  IMAGE_REL_SH3_DIRECT8_WORD = 0x0004,
+  IMAGE_REL_SH3_DIRECT8_LONG = 0x0005,
+  IMAGE_REL_SH3_DIRECT4 = 0x0006,
+  IMAGE_REL_SH3_DIRECT4_WORD = 0x0007,
+  IMAGE_REL_SH3_DIRECT4_LONG = 0x0008,
+  IMAGE_REL_SH3_PCREL8_WORD = 0x0009,
+  IMAGE_REL_SH3_PCREL8_LONG = 0x000A,
+  IMAGE_REL_SH3_PCREL12_WORD = 0x000B,
+  IMAGE_REL_SH3_STARTOF_SECTION = 0x000C,
+  IMAGE_REL_SH3_SIZEOF_SECTION = 0x000D,
+  IMAGE_REL_SH3_SECTION = 0x000E,
+  IMAGE_REL_SH3_SECREL = 0x000F,
+  IMAGE_REL_SH3_DIRECT32_NB = 0x0010,
+  IMAGE_REL_SH3_GPREL4_LONG = 0x0011,
+  IMAGE_REL_SH3_TOKEN = 0x0012,
+  IMAGE_REL_SHM_PCRELPT = 0x0013,
+  IMAGE_REL_SHM_REFLO = 0x0014,
+  IMAGE_REL_SHM_REFHALF = 0x0015,
+  IMAGE_REL_SHM_RELLO = 0x0016,
+  IMAGE_REL_SHM_RELHALF = 0x0017,
+  IMAGE_REL_SHM_PAIR = 0x0018,
+  /// Flag: the linker does not check the mode of the target.
+  IMAGE_REL_SHM_NOMODE = 0x8000,
+};
+
 /// Returns true if the SymbolTableIndex field of a relocation of type \p Type
 /// holds a value and not a symbol index. This is so for the PAIR relocations
 /// of MIPS, PowerPC and Alpha (the low 16 bits of the address) and for the

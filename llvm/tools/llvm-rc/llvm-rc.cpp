@@ -18,6 +18,7 @@
 #include "ResourceScriptToken.h"
 
 #include "llvm/Config/llvm-config.h"
+#include "llvm/Object/WindowsMachineFlag.h"
 #include "llvm/Object/WindowsResource.h"
 #include "llvm/Option/Arg.h"
 #include "llvm/Option/ArgList.h"
@@ -729,6 +730,9 @@ void doCvtres(std::string Src, std::string Dest, std::string TargetTriple) {
     break;
   case Triple::mipsel:
     MachineType = COFF::IMAGE_FILE_MACHINE_R4000;
+    break;
+  case Triple::shel:
+    MachineType = getSuperHMachineType(T);
     break;
   default:
     fatalError("Unsupported architecture in target '" + Twine(TargetTriple) +

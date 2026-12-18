@@ -32,6 +32,18 @@ LLVM_ABI StringRef machineToStr(COFF::MachineTypes MT);
 // Returns IMAGE_FILE_MACHINE_UNKNOWN for unrecognized arguments.
 LLVM_ABI COFF::MachineTypes getMachineType(StringRef S);
 
+/// Returns the COFF machine type of the SuperH triple \p T: SH4 for an SH-4
+/// sub-architecture, else SH3.
+inline COFF::MachineTypes getSuperHMachineType(const Triple &T) {
+  switch (T.getSubArch()) {
+  case Triple::SuperHSubArch_4:
+  case Triple::SuperHSubArch_4a:
+    return COFF::IMAGE_FILE_MACHINE_SH4;
+  default:
+    return COFF::IMAGE_FILE_MACHINE_SH3;
+  }
+}
+
 template <typename T> Triple::ArchType getMachineArchType(T machine) {
   switch (machine) {
   case COFF::IMAGE_FILE_MACHINE_I386:
@@ -50,6 +62,10 @@ template <typename T> Triple::ArchType getMachineArchType(T machine) {
     return llvm::Triple::ArchType::aarch64;
   case COFF::IMAGE_FILE_MACHINE_R4000:
     return llvm::Triple::ArchType::mipsel;
+  case COFF::IMAGE_FILE_MACHINE_SH3:
+  case COFF::IMAGE_FILE_MACHINE_SH3DSP:
+  case COFF::IMAGE_FILE_MACHINE_SH4:
+    return llvm::Triple::ArchType::shel;
   case COFF::IMAGE_FILE_MACHINE_ALPHA:
     return llvm::Triple::ArchType::alpha;
   case COFF::IMAGE_FILE_MACHINE_POWERPC:

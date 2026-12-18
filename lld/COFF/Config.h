@@ -47,6 +47,10 @@ static const auto ARMNT = llvm::COFF::IMAGE_FILE_MACHINE_ARMNT;
 static const auto ARMCE = llvm::COFF::IMAGE_FILE_MACHINE_ARM;
 static const auto I386 = llvm::COFF::IMAGE_FILE_MACHINE_I386;
 static const auto R4000 = llvm::COFF::IMAGE_FILE_MACHINE_R4000;
+// Windows CE on SuperH.
+static const auto SH3 = llvm::COFF::IMAGE_FILE_MACHINE_SH3;
+static const auto SH3DSP = llvm::COFF::IMAGE_FILE_MACHINE_SH3DSP;
+static const auto SH4 = llvm::COFF::IMAGE_FILE_MACHINE_SH4;
 
 enum class ExportSource {
   Unset,

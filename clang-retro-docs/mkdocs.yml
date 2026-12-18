@@ -37,6 +37,7 @@ nav:
   - IA-64 in lld: ia64-lld.md
   - SuperH (SH-1 to SH-4A): superh.md
   - SuperH code generation: superh-codegen.md
+  - Windows CE on SuperH: superh-wince.md
   - SuperH assembler: superh-assembler.md
   - Z80 and 8080: z80.md
   - Tools: tools.md

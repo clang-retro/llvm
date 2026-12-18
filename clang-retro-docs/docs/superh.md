@@ -9,6 +9,7 @@ The SH-3 is the CPU of earlier Windows CE devices. The SH-2A is a
 microcontroller CPU with 32-bit instructions and a double-precision FPU.
 The SH-DSP CPUs (SH-DSP, SH3-DSP and SH4AL-DSP) have a DSP unit in place
 of the FPU.
+For Windows CE on SuperH, see [Windows CE on SuperH](superh-wince.md).
 
 The first version came from the
 [KitsunebiGames/llvm-project](https://github.com/KitsunebiGames/llvm-project)
