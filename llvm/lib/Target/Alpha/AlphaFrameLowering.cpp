@@ -44,9 +44,60 @@ void AlphaFrameLowering::determineCalleeSaves(MachineFunction &MF,
     SavedRegs.set(Alpha::R15);
 }
 
-/// Allocate the frame, then set fp after the saves of the callee-saved
-/// registers. The register save code is one store for each register, and
-/// it follows the prologue.
+uint64_t AlphaFrameLowering::getCalleeSavedAreaSize(const MachineFunction &MF) {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  int64_t Size = 0;
+  for (const CalleeSavedInfo &CSI : MFI.getCalleeSavedInfo())
+    Size = std::max(Size, -MFI.getObjectOffset(CSI.getFrameIdx()));
+  return alignTo(uint64_t(Size), Align(16));
+}
+
+bool AlphaFrameLowering::isSplitFrame(const MachineFunction &MF) {
+  const MachineFrameInfo &MFI = MF.getFrameInfo();
+  return !MFI.getCalleeSavedInfo().empty() &&
+         !isInt<16>(int64_t(MFI.getStackSize()));
+}
+
+/// Set Flag on the Count instructions that start at I, and return the
+/// iterator after them. These are the saves or the restores of the
+/// callee-saved registers: one instruction for each register.
+static MachineBasicBlock::iterator markInstructions(
+    MachineBasicBlock::iterator I, size_t Count, MachineInstr::MIFlag Flag) {
+  for (size_t N = 0; N != Count; ++N, ++I)
+    I->setFlag(Flag);
+  return I;
+}
+
+/// The page size of Windows NT on the Alpha.
+static constexpr uint64_t PageSize = 8192;
+
+/// Touch each page of a frame of StackSize bytes below sp, from the top
+/// page down, before the prologue moves sp. Windows NT commits the stack
+/// one guard page at a time, so a frame that is larger than a page must
+/// not skip the guard page. The probes use at as the address, so the
+/// unwinder does not see them as saves.
+static void emitStackProbes(MachineBasicBlock &MBB,
+                            MachineBasicBlock::iterator MBBI,
+                            const DebugLoc &DL, const AlphaInstrInfo &TII,
+                            uint64_t StackSize) {
+  Register Base = Alpha::R30;
+  for (uint64_t Page = 1; Page * PageSize < StackSize; ++Page) {
+    BuildMI(MBB, MBBI, DL, TII.get(Alpha::LDA), Alpha::R28)
+        .addImm(-int64_t(PageSize))
+        .addReg(Base)
+        .setMIFlag(MachineInstr::FrameSetup);
+    BuildMI(MBB, MBBI, DL, TII.get(Alpha::STQ))
+        .addReg(Alpha::R31)
+        .addImm(0)
+        .addReg(Alpha::R28)
+        .setMIFlag(MachineInstr::FrameSetup);
+    Base = Alpha::R28;
+  }
+}
+
+/// Probe the pages of a large frame, allocate the frame (in two steps for
+/// a split frame), mark the saves of the callee-saved registers as part of
+/// the prologue, then set fp.
 void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
                                       MachineBasicBlock &MBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -59,21 +110,27 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   if (StackSize == 0 && !hasFP(MF))
     return;
 
-  if (StackSize != 0)
-    TII.addImmediate(MBB, MBBI, DL, Alpha::R30, Alpha::R30, -int64_t(StackSize),
+  emitStackProbes(MBB, MBBI, DL, TII, StackSize);
+  bool Split = isSplitFrame(MF);
+  uint64_t First = Split ? getCalleeSavedAreaSize(MF) : StackSize;
+  if (First != 0)
+    TII.addImmediate(MBB, MBBI, DL, Alpha::R30, Alpha::R30, -int64_t(First),
                      MachineInstr::FrameSetup);
+  MBBI = markInstructions(MBBI, MFI.getCalleeSavedInfo().size(),
+                          MachineInstr::FrameSetup);
+  if (Split)
+    TII.addImmediate(MBB, MBBI, DL, Alpha::R30, Alpha::R30,
+                     -int64_t(StackSize - First), MachineInstr::FrameSetup);
 
-  if (hasFP(MF)) {
-    std::advance(MBBI, MFI.getCalleeSavedInfo().size());
+  if (hasFP(MF))
     BuildMI(MBB, MBBI, DL, TII.get(Alpha::BISr), Alpha::R15)
         .addReg(Alpha::R30)
         .addReg(Alpha::R30)
         .setMIFlag(MachineInstr::FrameSetup);
-  }
 }
 
-/// Set sp from fp before the restores of the callee-saved registers, then
-/// release the frame before the return.
+/// Set sp from fp, release the part of a split frame below the save area,
+/// restore the callee-saved registers, then release the rest of the frame.
 void AlphaFrameLowering::emitEpilogue(MachineFunction &MF,
                                       MachineBasicBlock &MBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -81,17 +138,23 @@ void AlphaFrameLowering::emitEpilogue(MachineFunction &MF,
   MachineBasicBlock::iterator MBBI = MBB.getFirstTerminator();
   DebugLoc DL = MBBI != MBB.end() ? MBBI->getDebugLoc() : DebugLoc();
   uint64_t StackSize = MFI.getStackSize();
+  bool Split = isSplitFrame(MF);
+  uint64_t Last = Split ? getCalleeSavedAreaSize(MF) : StackSize;
 
-  if (hasFP(MF)) {
-    MachineBasicBlock::iterator I = MBBI;
-    std::advance(I, -int(MFI.getCalleeSavedInfo().size()));
-    BuildMI(MBB, I, DL, TII.get(Alpha::BISr), Alpha::R30)
+  MachineBasicBlock::iterator Restores = MBBI;
+  std::advance(Restores, -int(MFI.getCalleeSavedInfo().size()));
+  markInstructions(Restores, MFI.getCalleeSavedInfo().size(),
+                   MachineInstr::FrameDestroy);
+  if (hasFP(MF))
+    BuildMI(MBB, Restores, DL, TII.get(Alpha::BISr), Alpha::R30)
         .addReg(Alpha::R15)
         .addReg(Alpha::R15)
         .setMIFlag(MachineInstr::FrameDestroy);
-  }
-  if (StackSize != 0)
-    TII.addImmediate(MBB, MBBI, DL, Alpha::R30, Alpha::R30, StackSize,
+  if (Split)
+    TII.addImmediate(MBB, Restores, DL, Alpha::R30, Alpha::R30,
+                     int64_t(StackSize - Last), MachineInstr::FrameDestroy);
+  if (Last != 0)
+    TII.addImmediate(MBB, MBBI, DL, Alpha::R30, Alpha::R30, int64_t(Last),
                      MachineInstr::FrameDestroy);
 }
 

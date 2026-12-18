@@ -284,10 +284,10 @@ public:
   void getBaserels(std::vector<Baserel> *res);
   bool isCOMDAT() const;
   void applyRelocation(uint8_t *off, const coff_relocation &rel) const;
-  void readMipsPairs();
-  int16_t getMipsPairDisplacement(const coff_relocation &rel) const;
-  uint32_t getMipsRefHiValue(const coff_relocation &rel, const uint8_t *loc,
-                             uint64_t target) const;
+  void readRefHiPairs();
+  int16_t getPairDisplacement(const coff_relocation &rel) const;
+  uint32_t getRefHiValue(const coff_relocation &rel, const uint8_t *loc,
+                         uint64_t target) const;
   void applyRelX64(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                    uint64_t p, uint64_t imageBase) const;
   void applyRelX86(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
@@ -302,6 +302,8 @@ public:
                    uint64_t p, uint64_t imageBase) const;
   void applyRelMIPS(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                     uint64_t p, uint64_t imageBase) const;
+  void applyRelAlpha(uint8_t *off, uint16_t type, OutputSection *os,
+                     uint64_t s, uint64_t p, uint64_t imageBase) const;
   void applyRelSH(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
                   uint64_t p, uint64_t imageBase) const;
 
@@ -601,6 +603,12 @@ static const uint8_t importThunkMIPS[] = {
     0x00, 0x00, 0x00, 0x00, // nop (branch delay slot)
 };
 
+static const uint8_t importThunkAlpha[] = {
+    0x00, 0x00, 0x7f, 0x27, // ldah t12, %hi(__imp_X)(zero)
+    0x00, 0x00, 0x7b, 0xa3, // ldl  t12, %lo(__imp_X)(t12)
+    0x00, 0x00, 0xfb, 0x6b, // jmp  zero, (t12)
+};
+
 static const uint8_t importThunkARM64EC[] = {
     0x0b, 0x00, 0x00, 0x90, // adrp x11, 0x0
     0x6b, 0x01, 0x40, 0xf9, // ldr  x11, [x11]
@@ -685,18 +693,27 @@ private:
 };
 
 // Windows-specific.
-// The import thunk for MIPS (Windows NT 3.1 to 4.0 on MIPS R4000).
-// It loads the address from the IAT entry and jumps to it.
-class ImportThunkChunkMIPS : public ImportThunkChunk {
+// The import thunk for MIPS (Windows NT 3.1 to 4.0 on MIPS R4000) and for
+// DEC Alpha (Windows NT 3.1 to 4.0). It loads the address from the IAT
+// entry with a high and a low 16-bit half and jumps to it.
+class ImportThunkChunkHiLo : public ImportThunkChunk {
 public:
-  explicit ImportThunkChunkMIPS(COFFLinkerContext &ctx, Defined *s)
-      : ImportThunkChunk(ctx, s) {
+  ImportThunkChunkHiLo(COFFLinkerContext &ctx, Defined *s,
+                       MachineTypes machine)
+      : ImportThunkChunk(ctx, s), machine(machine),
+        code(machine == llvm::COFF::IMAGE_FILE_MACHINE_ALPHA
+                 ? ArrayRef<uint8_t>(importThunkAlpha)
+                 : ArrayRef<uint8_t>(importThunkMIPS)) {
     setAlignment(4);
   }
-  size_t getSize() const override { return sizeof(importThunkMIPS); }
+  size_t getSize() const override { return code.size(); }
   void getBaserels(std::vector<Baserel> *res) override;
   void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return R4000; }
+  MachineTypes getMachine() const override { return machine; }
+
+private:
+  MachineTypes machine;
+  ArrayRef<uint8_t> code;
 };
 
 class ImportThunkChunkARM64 : public ImportThunkChunk {

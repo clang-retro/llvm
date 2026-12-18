@@ -14,6 +14,7 @@
 
 #include "AlphaISelLowering.h"
 #include "Alpha.h"
+#include "AlphaMachineFunctionInfo.h"
 #include "AlphaSubtarget.h"
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -21,6 +22,8 @@
 #include "llvm/CodeGen/MachineRegisterInfo.h"
 #include "llvm/IR/DiagnosticInfo.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/Intrinsics.h"
 #include "llvm/Support/ErrorHandling.h"
 #include "llvm/Target/TargetMachine.h"
 
@@ -45,15 +48,27 @@ AlphaTargetLowering::AlphaTargetLowering(const TargetMachine &TM,
   setBooleanContents(ZeroOrOneBooleanContent);
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(16));
+  // LDx_L and STx_C work on longwords and quadwords. AtomicExpand turns
+  // byte and word operations into longword compare-and-swap loops.
+  setMaxAtomicSizeInBitsSupported(64);
+  setMinCmpXchgSizeInBits(32);
+  for (MVT VT : {MVT::i32, MVT::i64})
+    setOperationAction(ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS, VT, Expand);
+  // With BWX, LDBU and LDWU load an atomic byte or word.
+  if (STI.hasBWX())
+    setAtomicLoadExtAction({ISD::EXTLOAD, ISD::ZEXTLOAD, ISD::SEXTLOAD},
+                           MVT::i32, {MVT::i8, MVT::i16}, Legal);
 
   MVT PtrVT = MVT::getIntegerVT(TM.getPointerSizeInBits(0));
   setOperationAction({ISD::GlobalAddress, ISD::ExternalSymbol,
                       ISD::ConstantPool, ISD::JumpTable, ISD::BlockAddress},
                      PtrVT, Custom);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
-  setOperationAction(
-      {ISD::DYNAMIC_STACKALLOC, ISD::STACKSAVE, ISD::STACKRESTORE},
-      {MVT::i32, MVT::i64}, Expand);
+  // Variable-size objects. The legalizer looks up STACKSAVE and
+  // STACKRESTORE with MVT::Other, and DYNAMIC_STACKALLOC with the pointer
+  // type.
+  setOperationAction(ISD::DYNAMIC_STACKALLOC, {MVT::i32, MVT::i64}, Expand);
+  setOperationAction({ISD::STACKSAVE, ISD::STACKRESTORE}, MVT::Other, Expand);
   setOperationAction({ISD::VAARG, ISD::VACOPY, ISD::VAEND}, MVT::Other, Expand);
 
   for (MVT VT : {MVT::i32, MVT::i64}) {
@@ -85,8 +100,26 @@ AlphaTargetLowering::AlphaTargetLowering(const TargetMachine &TM,
 
   setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
   setTruncStoreAction(MVT::f64, MVT::f32, Expand);
-  setOperationAction({ISD::FREM, ISD::FMA, ISD::FSQRT}, {MVT::f32, MVT::f64},
-                     Expand);
+  setOperationAction({ISD::FREM, ISD::FMA}, {MVT::f32, MVT::f64}, Expand);
+  if (!STI.hasFIX())
+    setOperationAction(ISD::FSQRT, {MVT::f32, MVT::f64}, Expand);
+
+  // The floating-point compares write 2.0 or 0.0 to a floating-point
+  // register. The branches and the conditional moves test that register.
+  for (MVT VT : {MVT::f32, MVT::f64}) {
+    setOperationAction({ISD::SETCC, ISD::BR_CC, ISD::SELECT_CC, ISD::SELECT},
+                       VT, Custom);
+    setCondCodeAction({ISD::SETONE, ISD::SETUEQ}, VT, Expand);
+  }
+  setOperationAction(ISD::BITCAST, {MVT::i32, MVT::i64, MVT::f32, MVT::f64},
+                     Custom);
+  setOperationAction({ISD::SINT_TO_FP, ISD::FP_TO_SINT}, {MVT::i32, MVT::i64},
+                     Custom);
+  setOperationAction({ISD::UINT_TO_FP, ISD::FP_TO_UINT}, MVT::i32, Promote);
+  setOperationAction({ISD::UINT_TO_FP, ISD::FP_TO_UINT}, MVT::i64, Expand);
+  setOperationAction({ISD::VASTART, ISD::VACOPY}, MVT::Other, Custom);
+  // Thread-local variables: emulated TLS (__emutls_get_address).
+  setOperationAction(ISD::GlobalTLSAddress, PtrVT, Custom);
 }
 
 /// Lower the operations with the Custom action.
@@ -103,9 +136,39 @@ SDValue AlphaTargetLowering::LowerOperation(SDValue Op,
     return lowerLoad(Op, DAG);
   case ISD::STORE:
     return lowerStore(Op, DAG);
+  case ISD::BITCAST:
+    return lowerBITCAST(Op, DAG);
+  case ISD::SETCC:
+    return lowerSETCC(Op, DAG);
+  case ISD::BR_CC:
+    return lowerBR_CC(Op, DAG);
+  case ISD::SELECT_CC:
+    return lowerSELECT_CC(Op, DAG);
+  case ISD::SELECT:
+    return lowerSELECT(Op, DAG);
+  case ISD::SINT_TO_FP:
+    return lowerSINT_TO_FP(Op, DAG);
+  case ISD::FP_TO_SINT:
+    return lowerFP_TO_SINT(Op, DAG);
+  case ISD::VASTART:
+    return lowerVASTART(Op, DAG);
+  case ISD::VACOPY:
+    return lowerVACOPY(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    return lowerGlobalTLSAddress(Op, DAG);
   default:
     llvm_unreachable("unexpected operation");
   }
+}
+
+/// Lower the address of a thread-local variable to a call of
+/// __emutls_get_address. The Alpha has no native TLS model yet: the
+/// Windows NT 4.0 and earlier targets use emulated TLS by default.
+SDValue AlphaTargetLowering::lowerGlobalTLSAddress(SDValue Op,
+                                                   SelectionDAG &DAG) const {
+  if (!DAG.getTarget().useEmulatedTLS())
+    report_fatal_error("Alpha: thread-local variables need -femulated-tls");
+  return LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(Op), DAG);
 }
 
 /// Return the i64 target node of the symbol of Op, with the target flag
@@ -230,6 +293,291 @@ bool AlphaTargetLowering::isLegalAddressingMode(const DataLayout &DL,
 }
 
 //===----------------------------------------------------------------------===//
+// Floating point
+//===----------------------------------------------------------------------===//
+
+/// Store V to a new stack slot, then load the slot as type VT. This moves
+/// the bits of a value between the register files without FIX. STS and LDS
+/// convert between the S format in memory and the T format in a register.
+static SDValue moveThroughStack(SDValue V, MVT VT, const SDLoc &DL,
+                                SelectionDAG &DAG) {
+  SDValue Slot = DAG.CreateStackTemporary(TypeSize::getFixed(8), Align(8));
+  int FI = cast<FrameIndexSDNode>(Slot)->getIndex();
+  MachinePointerInfo PtrInfo =
+      MachinePointerInfo::getFixedStack(DAG.getMachineFunction(), FI);
+  SDValue Chain = DAG.getStore(DAG.getEntryNode(), DL, V, Slot, PtrInfo);
+  return DAG.getLoad(VT, DL, Chain, Slot, PtrInfo);
+}
+
+/// Move the bits of an i64 value to a floating-point register: ITOFT with
+/// FIX, else a stack slot.
+SDValue AlphaTargetLowering::moveToFP(SDValue V, const SDLoc &DL,
+                                      SelectionDAG &DAG) const {
+  V = DAG.getSExtOrTrunc(V, DL, MVT::i64);
+  if (Subtarget.hasFIX())
+    return DAG.getNode(AlphaISD::ITOF, DL, MVT::f64, V);
+  return moveThroughStack(V, MVT::f64, DL, DAG);
+}
+
+/// Move the bits of an f64 value to an integer register: FTOIT with FIX,
+/// else a stack slot.
+SDValue AlphaTargetLowering::moveToInt(SDValue V, const SDLoc &DL,
+                                       SelectionDAG &DAG) const {
+  if (Subtarget.hasFIX())
+    return DAG.getNode(AlphaISD::FTOI, DL, MVT::i64, V);
+  return moveThroughStack(V, MVT::i64, DL, DAG);
+}
+
+/// Lower a bitcast between an integer and a floating-point type.
+SDValue AlphaTargetLowering::lowerBITCAST(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue V = Op.getOperand(0);
+  MVT VT = Op.getSimpleValueType();
+  if (VT == MVT::f64 && V.getValueType() == MVT::i64)
+    return moveToFP(V, DL, DAG);
+  if (VT == MVT::i64 && V.getValueType() == MVT::f64)
+    return moveToInt(V, DL, DAG);
+  return moveThroughStack(V, VT, DL, DAG);
+}
+
+/// Make the floating-point compare for condition CC. The result is 2.0 if
+/// the compare is true and 0.0 if it is false. Set Invert if the condition
+/// is true when the result is 0.0.
+static SDValue getFPCompare(SDValue LHS, SDValue RHS, ISD::CondCode CC,
+                            const SDLoc &DL, SelectionDAG &DAG, bool &Invert) {
+  unsigned Opc;
+  bool Swap = false;
+  Invert = false;
+  switch (CC) {
+  case ISD::SETOEQ:
+  case ISD::SETEQ:
+    Opc = AlphaISD::FCMPEQ;
+    break;
+  case ISD::SETUNE:
+  case ISD::SETNE:
+    Opc = AlphaISD::FCMPEQ;
+    Invert = true;
+    break;
+  case ISD::SETOLT:
+  case ISD::SETLT:
+    Opc = AlphaISD::FCMPLT;
+    break;
+  case ISD::SETUGE:
+  case ISD::SETGE:
+    Opc = AlphaISD::FCMPLT;
+    Invert = true;
+    break;
+  case ISD::SETOLE:
+  case ISD::SETLE:
+    Opc = AlphaISD::FCMPLE;
+    break;
+  case ISD::SETUGT:
+  case ISD::SETGT:
+    Opc = AlphaISD::FCMPLE;
+    Invert = true;
+    break;
+  case ISD::SETOGT:
+    Opc = AlphaISD::FCMPLT;
+    Swap = true;
+    break;
+  case ISD::SETULE:
+    Opc = AlphaISD::FCMPLT;
+    Swap = Invert = true;
+    break;
+  case ISD::SETOGE:
+    Opc = AlphaISD::FCMPLE;
+    Swap = true;
+    break;
+  case ISD::SETULT:
+    Opc = AlphaISD::FCMPLE;
+    Swap = Invert = true;
+    break;
+  case ISD::SETUO:
+    Opc = AlphaISD::FCMPUN;
+    break;
+  case ISD::SETO:
+    Opc = AlphaISD::FCMPUN;
+    Invert = true;
+    break;
+  default:
+    llvm_unreachable("unexpected floating-point condition");
+  }
+  if (Swap)
+    std::swap(LHS, RHS);
+  return DAG.getNode(Opc, DL, MVT::f64, LHS, RHS);
+}
+
+/// Lower a floating-point compare to an integer 0 or 1: move the compare
+/// result to an integer register, then compare it with zero.
+SDValue AlphaTargetLowering::lowerSETCC(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  bool Invert;
+  SDValue Cmp = getFPCompare(Op.getOperand(0), Op.getOperand(1),
+                             cast<CondCodeSDNode>(Op.getOperand(2))->get(), DL,
+                             DAG, Invert);
+  return DAG.getSetCC(DL, Op.getValueType(), moveToInt(Cmp, DL, DAG),
+                      DAG.getConstant(0, DL, MVT::i64),
+                      Invert ? ISD::SETEQ : ISD::SETNE);
+}
+
+/// Lower a branch on a floating-point compare to FBNE or FBEQ.
+SDValue AlphaTargetLowering::lowerBR_CC(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  bool Invert;
+  SDValue Cmp = getFPCompare(Op.getOperand(2), Op.getOperand(3),
+                             cast<CondCodeSDNode>(Op.getOperand(1))->get(), DL,
+                             DAG, Invert);
+  return DAG.getNode(Invert ? AlphaISD::FBREQ : AlphaISD::FBRNE, DL, MVT::Other,
+                     Op.getOperand(0), Cmp, Op.getOperand(4));
+}
+
+/// Lower a select on a compare. With a floating-point compare, a
+/// floating-point result
+/// uses FCMOVNE or FCMOVEQ. An integer result moves the compare result to
+/// an integer register and uses CMOVNE.
+SDValue AlphaTargetLowering::lowerSELECT_CC(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue LHS = Op.getOperand(0), RHS = Op.getOperand(1);
+  SDValue T = Op.getOperand(2), F = Op.getOperand(3);
+  ISD::CondCode CC = cast<CondCodeSDNode>(Op.getOperand(4))->get();
+  // An integer compare selects floating-point values (the action of
+  // SELECT_CC follows the type of the values): compare in an integer
+  // register, then select with FCMOVNE.
+  if (!LHS.getValueType().isFloatingPoint())
+    return DAG.getNode(
+        AlphaISD::FSELNE, DL, Op.getValueType(),
+        moveToFP(DAG.getSetCC(DL, MVT::i64, LHS, RHS, CC), DL, DAG), T, F);
+  bool Invert;
+  SDValue Cmp = getFPCompare(LHS, RHS, CC, DL, DAG, Invert);
+  EVT VT = Op.getValueType();
+  if (VT.isFloatingPoint())
+    return DAG.getNode(Invert ? AlphaISD::FSELEQ : AlphaISD::FSELNE, DL, VT,
+                       Cmp, T, F);
+  SDValue Cond = DAG.getSetCC(DL, MVT::i64, moveToInt(Cmp, DL, DAG),
+                              DAG.getConstant(0, DL, MVT::i64),
+                              Invert ? ISD::SETEQ : ISD::SETNE);
+  return DAG.getSelect(DL, VT, Cond, T, F);
+}
+
+/// Lower a select of floating-point values on an integer condition: move
+/// the condition to a floating-point register, then use FCMOVNE. FCMOVNE
+/// tests all the bits of the register, so the integer 1 is true.
+SDValue AlphaTargetLowering::lowerSELECT(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  return DAG.getNode(AlphaISD::FSELNE, DL, Op.getValueType(),
+                     moveToFP(Op.getOperand(0), DL, DAG), Op.getOperand(1),
+                     Op.getOperand(2));
+}
+
+/// Convert a signed integer to a floating-point value: move the integer to
+/// a floating-point register, then use CVTQT or CVTQS. An i32 value is
+/// already sign-extended to 64 bits.
+SDValue AlphaTargetLowering::lowerSINT_TO_FP(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  return DAG.getNode(AlphaISD::CVTQ, DL, Op.getValueType(),
+                     moveToFP(Op.getOperand(0), DL, DAG));
+}
+
+/// Convert a floating-point value to a signed integer, rounded toward zero:
+/// CVTTQ/C, then move the result to an integer register.
+SDValue AlphaTargetLowering::lowerFP_TO_SINT(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  SDValue Q = DAG.getNode(AlphaISD::CVTTQ, DL, MVT::f64, Op.getOperand(0));
+  return DAG.getSExtOrTrunc(moveToInt(Q, DL, DAG), DL, Op.getValueType());
+}
+
+//===----------------------------------------------------------------------===//
+// Variable arguments
+//===----------------------------------------------------------------------===//
+
+/// The integer and the floating-point argument registers.
+static const MCPhysReg IntArgRegs[] = {Alpha::R16, Alpha::R17, Alpha::R18,
+                                       Alpha::R19, Alpha::R20, Alpha::R21};
+static const MCPhysReg FPArgRegs[] = {Alpha::F16, Alpha::F17, Alpha::F18,
+                                      Alpha::F19, Alpha::F20, Alpha::F21};
+
+/// Write the va_list structure { char *base; int offset; }. The base is the
+/// save area of the integer argument registers. The save area of the
+/// floating-point argument registers is 48 bytes below it, and the stack
+/// arguments are 48 bytes above it. The offset is the size of the named
+/// arguments.
+SDValue AlphaTargetLowering::lowerVASTART(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  auto *FuncInfo = MF.getInfo<AlphaFunctionInfo>();
+  EVT PtrVT = getPointerTy(DAG.getDataLayout());
+  unsigned PtrSize = PtrVT.getSizeInBits() / 8;
+  SDValue Chain = Op.getOperand(0), Ptr = Op.getOperand(1);
+  const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
+
+  SDValue Base = DAG.getFrameIndex(FuncInfo->getVarArgsFrameIndex(), PtrVT);
+  SDValue Stores[] = {
+      DAG.getStore(Chain, DL, Base, Ptr, MachinePointerInfo(SV)),
+      DAG.getStore(
+          Chain, DL,
+          DAG.getConstant(FuncInfo->getVarArgsOffset(), DL, MVT::i32),
+          DAG.getMemBasePlusOffset(Ptr, TypeSize::getFixed(PtrSize), DL),
+          MachinePointerInfo(SV, PtrSize))};
+  return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+}
+
+/// Copy the va_list structure: two pointer-sized fields.
+SDValue AlphaTargetLowering::lowerVACOPY(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  EVT PtrVT = getPointerTy(DAG.getDataLayout());
+  unsigned Size = PtrVT.getSizeInBits() / 4;
+  const Value *DstSV = cast<SrcValueSDNode>(Op.getOperand(3))->getValue();
+  const Value *SrcSV = cast<SrcValueSDNode>(Op.getOperand(4))->getValue();
+  return DAG.getMemcpy(Op.getOperand(0), DL, Op.getOperand(1), Op.getOperand(2),
+                       DAG.getConstant(Size, DL, PtrVT), Align(4), Align(4),
+                       /*isVolatile=*/false,
+                       /*AlwaysInline=*/true,
+                       /*CI=*/nullptr, std::nullopt, MachinePointerInfo(DstSV),
+                       MachinePointerInfo(SrcSV));
+}
+
+/// Save the argument registers of the unnamed arguments of a function with
+/// variable arguments. The integer registers go in the 48 bytes below the
+/// stack arguments, and the floating-point registers in the 48 bytes below
+/// these.
+static SDValue saveVarArgRegisters(SDValue Chain, const SDLoc &DL,
+                                   SelectionDAG &DAG, CCState &CCInfo,
+                                   EVT PtrVT) {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineRegisterInfo &RegInfo = MF.getRegInfo();
+  auto *FuncInfo = MF.getInfo<AlphaFunctionInfo>();
+
+  unsigned NumNamed = CCInfo.getFirstUnallocated(IntArgRegs);
+  int IntFI = MFI.CreateFixedObject(48, -48, /*IsImmutable=*/false);
+  int FPFI = MFI.CreateFixedObject(48, -96, /*IsImmutable=*/false);
+  FuncInfo->setVarArgsFrameIndex(IntFI);
+  FuncInfo->setVarArgsOffset(NumNamed * 8 + CCInfo.getStackSize());
+
+  SmallVector<SDValue, 12> Stores;
+  for (unsigned I = NumNamed; I < 6; ++I) {
+    for (auto [Reg, FI, VT, RC] :
+         {std::tuple(IntArgRegs[I], IntFI, MVT::i64, &Alpha::GPRCRegClass),
+          std::tuple(FPArgRegs[I], FPFI, MVT::f64, &Alpha::F8RCRegClass)}) {
+      Register VReg = RegInfo.createVirtualRegister(RC);
+      RegInfo.addLiveIn(Reg, VReg);
+      SDValue V = DAG.getCopyFromReg(Chain, DL, VReg, VT);
+      SDValue Addr = DAG.getMemBasePlusOffset(DAG.getFrameIndex(FI, PtrVT),
+                                              TypeSize::getFixed(I * 8), DL);
+      Stores.push_back(
+          DAG.getStore(V.getValue(1), DL, V, Addr,
+                       MachinePointerInfo::getFixedStack(MF, FI, I * 8)));
+    }
+  }
+  if (Stores.empty())
+    return Chain;
+  return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+}
+
+//===----------------------------------------------------------------------===//
 // Calling convention
 //===----------------------------------------------------------------------===//
 
@@ -263,13 +611,6 @@ SDValue AlphaTargetLowering::LowerFormalArguments(
   MachineRegisterInfo &RegInfo = MF.getRegInfo();
   EVT PtrVT = getPointerTy(DAG.getDataLayout());
 
-  if (IsVarArg)
-    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
-        MF.getFunction(),
-        "Alpha functions with variable arguments are not "
-        "supported yet",
-        DL.getDebugLoc()));
-
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, ArgLocs, *DAG.getContext());
   CCInfo.AnalyzeFormalArguments(Ins, CC_Alpha);
@@ -295,6 +636,8 @@ SDValue AlphaTargetLowering::LowerFormalArguments(
     }
     InVals.push_back(convertFromLoc(V, VA, DL, DAG));
   }
+  if (IsVarArg)
+    Chain = saveVarArgRegisters(Chain, DL, DAG, CCInfo, PtrVT);
   return Chain;
 }
 
@@ -438,4 +781,81 @@ AlphaTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   if (Glue)
     Ops.push_back(Glue);
   return DAG.getNode(AlphaISD::RET, DL, MVT::Other, Ops);
+}
+
+/// Returns true if the atomic access \p I of \p Ty needs the longword
+/// form: the type is smaller than 32 bits and the CPU has no BWX.
+static bool needsLongwordAtomic(const AlphaSubtarget &STI,
+                                const Instruction *I, Type *Ty) {
+  return !STI.hasBWX() &&
+         I->getDataLayout().getTypeStoreSizeInBits(Ty) < 32;
+}
+
+TargetLowering::AtomicExpansionKind
+AlphaTargetLowering::shouldExpandAtomicLoadInIR(const LoadInst *LI) const {
+  return needsLongwordAtomic(Subtarget, LI, LI->getType())
+             ? AtomicExpansionKind::CustomExpand
+             : AtomicExpansionKind::None;
+}
+
+void AlphaTargetLowering::emitExpandAtomicLoad(LoadInst *LI) const {
+  IRBuilder<> B(LI);
+  const DataLayout &DL = LI->getDataLayout();
+  Type *IntPtrTy = DL.getIntPtrType(LI->getPointerOperandType());
+  Value *Ptr = LI->getPointerOperand();
+  Value *Aligned = B.CreateIntrinsic(
+      Intrinsic::ptrmask, {Ptr->getType(), IntPtrTy},
+      {Ptr, ConstantInt::getSigned(IntPtrTy, -4)}, nullptr, "aligned");
+  Value *Shift = B.CreateShl(
+      B.CreateAnd(B.CreatePtrToInt(Ptr, IntPtrTy), 3), 3, "shift");
+  LoadInst *Word = B.CreateAlignedLoad(B.getInt32Ty(), Aligned, Align(4),
+                                       LI->isVolatile(), "word");
+  Word->setAtomic(LI->getOrdering(), LI->getSyncScopeID());
+  Value *Part = B.CreateLShr(Word, B.CreateZExtOrTrunc(Shift, B.getInt32Ty()));
+  Value *Result = B.CreateTrunc(Part, B.getIntNTy(DL.getTypeStoreSizeInBits(
+                                          LI->getType())));
+  Result = B.CreateBitOrPointerCast(Result, LI->getType());
+  LI->replaceAllUsesWith(Result);
+  LI->eraseFromParent();
+}
+
+TargetLowering::AtomicExpansionKind
+AlphaTargetLowering::shouldExpandAtomicStoreInIR(const StoreInst *SI) const {
+  return needsLongwordAtomic(Subtarget, SI,
+                             SI->getValueOperand()->getType())
+             ? AtomicExpansionKind::Expand
+             : AtomicExpansionKind::None;
+}
+
+TargetLowering::ConstraintType
+AlphaTargetLowering::getConstraintType(StringRef Constraint) const {
+  if (Constraint.size() == 1 && (Constraint[0] == 'r' || Constraint[0] == 'f'))
+    return C_RegisterClass;
+  return TargetLowering::getConstraintType(Constraint);
+}
+
+std::pair<unsigned, const TargetRegisterClass *>
+AlphaTargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                                                  StringRef Constraint,
+                                                  MVT VT) const {
+  if (Constraint.size() == 1) {
+    if (Constraint[0] == 'r')
+      return {0U, &Alpha::GPRCRegClass};
+    if (Constraint[0] == 'f')
+      return {0U, &Alpha::F8RCRegClass};
+  }
+  // The GCC register names: {$N} for an integer register and {$fN} for a
+  // floating-point register. Clang gives the software names (v0, sp) as
+  // these names.
+  if (Constraint.consume_front("{$") && Constraint.consume_back("}")) {
+    bool IsFP = Constraint.consume_front("f");
+    unsigned N;
+    const TargetRegisterClass *RC =
+        IsFP ? &Alpha::F8RCRegClass : &Alpha::GPRCRegClass;
+    if (!Constraint.getAsInteger(10, N))
+      for (MCPhysReg Reg : *RC)
+        if (TRI->getEncodingValue(Reg) == N)
+          return {Reg, RC};
+  }
+  return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
 }

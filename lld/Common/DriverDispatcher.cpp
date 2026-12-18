@@ -46,8 +46,9 @@ static cl::TokenizerCallback getDefaultQuotingStyle() {
 
 static bool isPETargetName(StringRef s) {
   return s == "i386pe" || s == "i386pep" || s == "thumb2pe" || s == "arm64pe" ||
-         s == "arm64ecpe" || s == "arm64xpe" || s == "mipspe" || s == "ppcpe" ||
-         s == "arm_wince_pe" || s == "shpe" || s == "sh4pe";
+         s == "arm64ecpe" || s == "arm64xpe" || s == "mipspe" ||
+         s == "alphape" || s == "ppcpe" || s == "arm_wince_pe" || s == "shpe" ||
+         s == "sh4pe";
 }
 
 static std::optional<bool> isPETarget(llvm::ArrayRef<const char *> args) {

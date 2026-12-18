@@ -81,10 +81,16 @@ bool AlphaRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   const MachineFrameInfo &MFI = MF.getFrameInfo();
   int FI = MI.getOperand(FIOperandNum).getIndex();
 
-  Register Base =
-      isCalleeSavedSlot(MFI, FI) ? Register(Alpha::R30) : getFrameRegister(MF);
+  bool CSRSlot = isCalleeSavedSlot(MFI, FI);
+  Register Base = CSRSlot ? Register(Alpha::R30) : getFrameRegister(MF);
   int64_t Offset = MFI.getObjectOffset(FI) + MFI.getStackSize() + SPAdj +
                    MI.getOperand(FIOperandNum - 1).getImm();
+  // In a split frame, the prologue saves and the epilogue restores the
+  // callee-saved registers while sp is at the bottom of the save area.
+  if (CSRSlot && AlphaFrameLowering::isSplitFrame(MF) &&
+      (MI.getFlag(MachineInstr::FrameSetup) ||
+       MI.getFlag(MachineInstr::FrameDestroy)))
+    Offset -= MFI.getStackSize() - AlphaFrameLowering::getCalleeSavedAreaSize(MF);
 
   if (!isInt<16>(Offset)) {
     assert(isInt<32>(Offset) && "frame is too large");

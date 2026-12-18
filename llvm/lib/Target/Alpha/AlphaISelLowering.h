@@ -90,6 +90,42 @@ public:
     return SrcVT == MVT::i32 && DstVT == MVT::i64;
   }
 
+  /// Return the kind of an inline asm constraint: r and f are register
+  /// classes.
+  ConstraintType getConstraintType(StringRef Constraint) const override;
+
+  /// Return the register or the register class of an inline asm
+  /// constraint: r (integer register), f (floating-point register), or a
+  /// GCC register name in braces ({$N} or {$fN}).
+  std::pair<unsigned, const TargetRegisterClass *>
+  getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
+                               StringRef Constraint, MVT VT) const override;
+
+  /// Put fences (MB) around the atomic operations that need them.
+  bool shouldInsertFencesForAtomic(const Instruction *I) const override {
+    return true;
+  }
+
+  /// Turn each read-modify-write operation into a compare-and-swap loop.
+  AtomicExpansionKind
+  shouldExpandAtomicRMWInIR(const AtomicRMWInst *RMW) const override {
+    return AtomicExpansionKind::CmpXChg;
+  }
+
+  /// Without BWX, a byte or word atomic load is a load of its longword
+  /// (see emitExpandAtomicLoad).
+  AtomicExpansionKind
+  shouldExpandAtomicLoadInIR(const LoadInst *LI) const override;
+
+  /// Replace a byte or word atomic load with an atomic load of the aligned
+  /// longword that holds it, then a shift and a truncation.
+  void emitExpandAtomicLoad(LoadInst *LI) const override;
+
+  /// Without BWX, a byte or word atomic store is an exchange of its
+  /// longword.
+  AtomicExpansionKind
+  shouldExpandAtomicStoreInIR(const StoreInst *SI) const override;
+
   /// The memory instructions need natural alignment.
   bool allowsMisalignedMemoryAccesses(EVT VT, unsigned AddrSpace,
                                       Align Alignment,
@@ -98,8 +134,27 @@ public:
     return false;
   }
 
+  /// Only +0.0 is a legal floating-point immediate: it is f31. The other
+  /// immediates come from the constant pool.
+  FPImmAction getFPImmAction(const APFloat &Imm, EVT VT,
+                             bool ForCodeSize) const override {
+    return Imm.isPosZero() ? FPImmAction::Legal : FPImmAction::ConstantPool;
+  }
+
 private:
   SDValue lowerSymbol(SDValue Op, SelectionDAG &DAG) const;
+  SDValue moveToFP(SDValue V, const SDLoc &DL, SelectionDAG &DAG) const;
+  SDValue moveToInt(SDValue V, const SDLoc &DL, SelectionDAG &DAG) const;
+  SDValue lowerBITCAST(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSETCC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerBR_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSELECT_CC(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSELECT(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSINT_TO_FP(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerFP_TO_SINT(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerVASTART(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerVACOPY(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerGlobalTLSAddress(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerLoad(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerStore(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerCallResult(SDValue Chain, SDValue InGlue,

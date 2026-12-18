@@ -26,10 +26,25 @@ class AlphaSubtarget;
 ///   the local variables and the spill slots;
 ///   the outgoing stack arguments (at sp).
 /// A function with a frame pointer sets fp to sp after the prologue.
+///
+/// The prologue has the form that the Windows NT unwinder reads: it moves
+/// sp, then stores each callee-saved register relative to sp, then sets fp.
+/// When the frame is larger than 32 KiB, the prologue moves sp in two
+/// steps: first by the size of the save area, then by the remainder. Thus
+/// each store has a 16-bit displacement from sp.
 class AlphaFrameLowering : public TargetFrameLowering {
 public:
   /// Make the frame lowering.
   explicit AlphaFrameLowering(const AlphaSubtarget &STI);
+
+  /// Return the size of the area from the top of the frame to the lowest
+  /// save slot of a callee-saved register, aligned to 16 bytes.
+  static uint64_t getCalleeSavedAreaSize(const MachineFunction &MF);
+
+  /// Return true if the prologue moves sp in two steps. Then the saves
+  /// and restores of the callee-saved registers use the sp of the first
+  /// step.
+  static bool isSplitFrame(const MachineFunction &MF);
 
   /// Allocate the frame, save the callee-saved registers and set fp.
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;

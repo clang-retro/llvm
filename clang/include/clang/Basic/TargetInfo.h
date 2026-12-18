@@ -395,7 +395,14 @@ public:
     //    void *__va_next_fp_limit;
     //    void *__va_next_stack;
     //} va_list;
-    SuperHBuiltinVaList
+    SuperHBuiltinVaList,
+
+    // The DEC Alpha va_list. It is a structure, not an array:
+    // typedef struct __va_list_tag {
+    //    char *__base;
+    //    int __offset;
+    //} va_list;
+    AlphaBuiltinVaList
   };
 
 protected:

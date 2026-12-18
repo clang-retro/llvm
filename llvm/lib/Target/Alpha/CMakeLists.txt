@@ -20,10 +20,12 @@ add_public_tablegen_target(AlphaCommonTableGen)
 
 add_llvm_target(AlphaCodeGen
   AlphaAsmPrinter.cpp
+  AlphaExpandAtomicPseudo.cpp
   AlphaFrameLowering.cpp
   AlphaISelDAGToDAG.cpp
   AlphaISelLowering.cpp
   AlphaInstrInfo.cpp
+  AlphaMachineFunctionInfo.cpp
   AlphaRegisterInfo.cpp
   AlphaSelectionDAGInfo.cpp
   AlphaSubtarget.cpp

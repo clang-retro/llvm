@@ -6,8 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file writes the .pdata function table of Windows NT on MIPS and
-// PowerPC. Windows NT 3.1 to 4.0 on MIPS, Alpha and PowerPC use the same
+// This file writes the .pdata function table of Windows NT on MIPS, Alpha
+// and PowerPC. Windows NT 3.1 to 4.0 on MIPS, Alpha and PowerPC use the same
 // entry: five 32-bit words (IMAGE_ALPHA_RUNTIME_FUNCTION_ENTRY, also
 // RUNTIME_FUNCTION in the MIPS and PowerPC parts of winnt.h):
 //

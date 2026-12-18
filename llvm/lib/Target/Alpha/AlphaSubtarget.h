@@ -63,6 +63,9 @@ public:
   bool GETTER() const { return ATTRIBUTE; }
 #include "AlphaGenSubtargetInfo.inc"
 
+  /// Use the machine scheduler with the model of the processor.
+  bool enableMachineScheduler() const override { return true; }
+
   const AlphaInstrInfo *getInstrInfo() const override { return &InstrInfo; }
   const AlphaFrameLowering *getFrameLowering() const override {
     return &FrameLowering;

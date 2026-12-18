@@ -7,8 +7,10 @@
 define i64 @slt64(i64 %a, i64 %b) {
 ; CHECK-LABEL: slt64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    cmplt a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end0:
   %c = icmp slt i64 %a, %b
   %r = zext i1 %c to i64
   ret i64 %r
@@ -17,8 +19,10 @@ define i64 @slt64(i64 %a, i64 %b) {
 define i64 @ugt64(i64 %a, i64 %b) {
 ; CHECK-LABEL: ugt64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end1:
 ; CHECK-NEXT:    cmpult a1, a0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end1:
   %c = icmp ugt i64 %a, %b
   %r = zext i1 %c to i64
   ret i64 %r
@@ -27,9 +31,11 @@ define i64 @ugt64(i64 %a, i64 %b) {
 define i64 @ne_lit(i64 %a) {
 ; CHECK-LABEL: ne_lit:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end2:
 ; CHECK-NEXT:    xor a0, 10, v0
 ; CHECK-NEXT:    cmpult zero, v0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end2:
   %c = icmp ne i64 %a, 10
   %r = zext i1 %c to i64
   ret i64 %r
@@ -38,8 +44,10 @@ define i64 @ne_lit(i64 %a) {
 define i32 @ult32(i32 %a, i32 %b) {
 ; CHECK-LABEL: ult32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end3:
 ; CHECK-NEXT:    cmpult a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end3:
   %c = icmp ult i32 %a, %b
   %r = zext i1 %c to i32
   ret i32 %r
@@ -48,10 +56,12 @@ define i32 @ult32(i32 %a, i32 %b) {
 define i64 @select64(i64 %a, i64 %b) {
 ; CHECK-LABEL: select64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end4:
 ; CHECK-NEXT:    bis a1, a1, v0
 ; CHECK-NEXT:    cmpult a1, a0, t0
 ; CHECK-NEXT:    cmovne t0, a0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end4:
   %c = icmp ugt i64 %a, %b
   %r = select i1 %c, i64 %a, i64 %b
   ret i64 %r
@@ -60,10 +70,12 @@ define i64 @select64(i64 %a, i64 %b) {
 define i32 @select32(i32 %a, i32 %b) {
 ; CHECK-LABEL: select32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end5:
 ; CHECK-NEXT:    bis a1, a1, v0
 ; CHECK-NEXT:    cmplt a0, a1, t0
 ; CHECK-NEXT:    cmovne t0, a0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end5:
   %c = icmp slt i32 %a, %b
   %r = select i1 %c, i32 %a, i32 %b
   ret i32 %r
@@ -72,6 +84,7 @@ define i32 @select32(i32 %a, i32 %b) {
 define i32 @br_zero(i64 %a) {
 ; CHECK-LABEL: br_zero:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end6:
 ; CHECK-NEXT:    beq a0, .LBB6_1
 ; CHECK-NEXT:  # %bb.2: # %f
 ; CHECK-NEXT:    lda v0, 2(zero)
@@ -79,6 +92,7 @@ define i32 @br_zero(i64 %a) {
 ; CHECK-NEXT:  .LBB6_1: # %t
 ; CHECK-NEXT:    lda v0, 1(zero)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end6:
   %c = icmp eq i64 %a, 0
   br i1 %c, label %t, label %f
 t:
@@ -90,6 +104,7 @@ f:
 define i32 @br_sge(i32 %a, i32 %b) {
 ; CHECK-LABEL: br_sge:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end7:
 ; CHECK-NEXT:    cmplt a0, a1, v0
 ; CHECK-NEXT:    bne v0, .LBB7_2
 ; CHECK-NEXT:  # %bb.1: # %t
@@ -98,6 +113,7 @@ define i32 @br_sge(i32 %a, i32 %b) {
 ; CHECK-NEXT:  .LBB7_2: # %f
 ; CHECK-NEXT:    lda v0, 2(zero)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end7:
   %c = icmp sge i32 %a, %b
   br i1 %c, label %t, label %f
 t:
@@ -109,6 +125,7 @@ f:
 define i32 @loop(i32 %n) {
 ; CHECK-LABEL: loop:
 ; CHECK:       # %bb.0: # %entry
+; CHECK-NEXT:  .Lprolog_end8:
 ; CHECK-NEXT:    mov zero, t0
 ; CHECK-NEXT:    mov zero, v0
 ; CHECK-NEXT:  .LBB8_1: # %l
@@ -119,6 +136,7 @@ define i32 @loop(i32 %n) {
 ; CHECK-NEXT:    bne t1, .LBB8_1
 ; CHECK-NEXT:  # %bb.2: # %e
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end8:
 entry:
   br label %l
 l:
@@ -135,6 +153,7 @@ e:
 define i32 @switch(i32 %x) {
 ; CHECK-LABEL: switch:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end9:
 ; CHECK-NEXT:    lda v0, 4(zero)
 ; CHECK-NEXT:    cmpult v0, a0, v0
 ; CHECK-NEXT:    bne v0, .LBB9_5
@@ -156,6 +175,7 @@ define i32 @switch(i32 %x) {
 ; CHECK-NEXT:  .LBB9_5: # %d
 ; CHECK-NEXT:    mov zero, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end9:
   switch i32 %x, label %d [ i32 0, label %a
                             i32 1, label %b
                             i32 2, label %c

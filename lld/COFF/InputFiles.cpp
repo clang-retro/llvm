@@ -1274,7 +1274,9 @@ ImportThunkChunk *ImportFile::makeImportThunk() {
     return make<ImportThunkChunkLiteral>(symtab.ctx, impSym, importThunkSH,
                                          MachineTypes(uint16_t(hdr->Machine)));
   case R4000:
-    return make<ImportThunkChunkMIPS>(symtab.ctx, impSym);
+  case ALPHA:
+    return make<ImportThunkChunkHiLo>(symtab.ctx, impSym,
+                                      MachineTypes(uint16_t(hdr->Machine)));
   }
   llvm_unreachable("unknown machine type");
 }
@@ -1516,6 +1518,8 @@ MachineTypes BitcodeFile::getMachineType(const llvm::lto::InputFile *obj) {
     return t.isWindowsArm64EC() ? ARM64EC : ARM64;
   case Triple::ppcle:
     return IMAGE_FILE_MACHINE_POWERPC;
+  case Triple::alpha:
+    return ALPHA;
   case Triple::shel:
     return getSuperHMachineType(t);
   default:

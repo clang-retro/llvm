@@ -2495,6 +2495,11 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
   config->wordsize = config->is64() ? 8 : 4;
 
+  // The default section alignment is the page size of the processor. The
+  // pages of the Alpha are 8 KB.
+  if (config->machine == ALPHA && !args.hasArg(OPT_align))
+    config->align = 8192;
+
   if (config->printSearchPaths) {
     SmallString<256> buffer;
     raw_svector_ostream stream(buffer);

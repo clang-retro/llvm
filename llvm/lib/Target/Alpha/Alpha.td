@@ -43,6 +43,7 @@ include "AlphaRegisterInfo.td"
 include "AlphaInstrInfo.td"
 include "AlphaPatterns.td"
 include "AlphaCallingConv.td"
+include "AlphaSchedule.td"
 
 def AlphaInstrInfo : InstrInfo;
 
@@ -53,15 +54,15 @@ defm : RemapAllTargetPseudoPointerOperands<GPRC>;
 //===----------------------------------------------------------------------===//
 
 // The 21064 (EV4) is the CPU of the first Windows NT systems. It is the
-// default.
-def : ProcessorModel<"generic", NoSchedModel, []>;
-def : ProcessorModel<"ev4", NoSchedModel, []>;
-def : ProcessorModel<"ev45", NoSchedModel, []>;
-def : ProcessorModel<"ev5", NoSchedModel, []>;
-def : ProcessorModel<"ev56", NoSchedModel, [FeatureBWX]>;
-def : ProcessorModel<"pca56", NoSchedModel, [FeatureBWX, FeatureMAX]>;
-def : ProcessorModel<"ev6", NoSchedModel, [FeatureBWX, FeatureFIX, FeatureMAX]>;
-def : ProcessorModel<"ev67", NoSchedModel,
+// default. Each family has its scheduling model (AlphaSchedule.td).
+def : ProcessorModel<"generic", EV4Model, []>;
+def : ProcessorModel<"ev4", EV4Model, []>;
+def : ProcessorModel<"ev45", EV4Model, []>;
+def : ProcessorModel<"ev5", EV5Model, []>;
+def : ProcessorModel<"ev56", EV5Model, [FeatureBWX]>;
+def : ProcessorModel<"pca56", EV5Model, [FeatureBWX, FeatureMAX]>;
+def : ProcessorModel<"ev6", EV6Model, [FeatureBWX, FeatureFIX, FeatureMAX]>;
+def : ProcessorModel<"ev67", EV6Model,
                      [FeatureBWX, FeatureCIX, FeatureFIX, FeatureMAX]>;
 
 //===----------------------------------------------------------------------===//

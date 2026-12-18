@@ -431,6 +431,8 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       add("-machine:arm64x");
     else if (s == "mipspe")
       add("-machine:mips");
+    else if (s == "alphape")
+      add("-machine:alpha");
     else if (s == "ppcpe")
       add("-machine:ppc");
     // Windows CE on SuperH. GNU ld names the SH-3 emulation "shpe".

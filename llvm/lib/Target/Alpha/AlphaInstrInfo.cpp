@@ -27,21 +27,28 @@ AlphaInstrInfo::AlphaInstrInfo(const AlphaSubtarget &STI)
                         Alpha::ADJCALLSTACKUP),
       RI() {}
 
-/// Copy SrcReg to DestReg: "bis src, src, dst" for integer registers and
-/// "cpys src, src, dst" for floating-point registers.
+/// Copy SrcReg to DestReg: "bis src, src, dst" for integer registers,
+/// "cpys src, src, dst" for floating-point registers, and ITOFT or FTOIT
+/// between the register files.
 void AlphaInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                  MachineBasicBlock::iterator MI,
                                  const DebugLoc &DL, Register DestReg,
                                  Register SrcReg, bool KillSrc,
                                  bool RenamableDest, bool RenamableSrc) const {
-  unsigned Opc;
-  if (Alpha::GPRCRegClass.contains(DestReg, SrcReg))
-    Opc = Alpha::BISr;
-  else if (Alpha::F8RCRegClass.contains(DestReg, SrcReg))
-    Opc = Alpha::CPYS;
-  else
-    report_fatal_error("Alpha: no copy between integer and floating-point "
-                       "registers");
+  bool DestFP = Alpha::F8RCRegClass.contains(DestReg);
+  bool SrcFP = Alpha::F8RCRegClass.contains(SrcReg);
+  if (DestFP != SrcFP) {
+    // A move between the register files needs FIX. The lowering moves
+    // values through a stack slot on the other CPUs, so this copy occurs
+    // only with FIX.
+    if (!MBB.getParent()->getSubtarget<AlphaSubtarget>().hasFIX())
+      report_fatal_error("Alpha: a copy between the integer and the "
+                         "floating-point registers needs FIX");
+    BuildMI(MBB, MI, DL, get(DestFP ? Alpha::ITOFT : Alpha::FTOIT), DestReg)
+        .addReg(SrcReg, getKillRegState(KillSrc));
+    return;
+  }
+  unsigned Opc = DestFP ? Alpha::CPYS : Alpha::BISr;
   BuildMI(MBB, MI, DL, get(Opc), DestReg)
       .addReg(SrcReg)
       .addReg(SrcReg, getKillRegState(KillSrc));
@@ -345,4 +352,13 @@ void AlphaInstrInfo::addImmediate(MachineBasicBlock &MBB,
         .addImm(Lo)
         .addReg(SrcReg)
         .setMIFlag(Flag);
+}
+
+bool AlphaInstrInfo::isSchedulingBoundary(const MachineInstr &MI,
+                                          const MachineBasicBlock *MBB,
+                                          const MachineFunction &MF) const {
+  if (MI.getFlag(MachineInstr::FrameSetup) ||
+      MI.getFlag(MachineInstr::FrameDestroy))
+    return true;
+  return TargetInstrInfo::isSchedulingBoundary(MI, MBB, MF);
 }

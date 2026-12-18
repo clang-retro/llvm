@@ -16,6 +16,7 @@
 
 #include "Targets/AArch64.h"
 #include "Targets/AMDGPU.h"
+#include "Targets/Alpha.h"
 #include "Targets/ARC.h"
 #include "Targets/ARM.h"
 #include "Targets/AVR.h"
@@ -435,6 +436,22 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
       return std::make_unique<MacOSClassicPPC32TargetInfo>(Triple, Opts);
     default:
       return std::make_unique<PPC32TargetInfo>(Triple, Opts);
+    }
+
+  case llvm::Triple::alpha:
+    switch (os) {
+    case llvm::Triple::Win32:
+      switch (Triple.getEnvironment()) {
+      case llvm::Triple::GNU:
+        return std::make_unique<MinGWAlphaTargetInfo>(Triple, Opts);
+      case llvm::Triple::MSVC:
+      default: // Assume MSVC for unknown environments
+        return std::make_unique<MicrosoftAlphaTargetInfo>(Triple, Opts);
+      }
+    case llvm::Triple::Linux:
+      return std::make_unique<LinuxTargetInfo<AlphaTargetInfo>>(Triple, Opts);
+    default:
+      return std::make_unique<AlphaTargetInfo>(Triple, Opts);
     }
 
   case llvm::Triple::ppcle:

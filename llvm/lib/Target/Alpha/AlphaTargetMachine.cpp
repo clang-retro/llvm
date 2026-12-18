@@ -13,6 +13,7 @@
 
 #include "AlphaTargetMachine.h"
 #include "Alpha.h"
+#include "AlphaMachineFunctionInfo.h"
 #include "TargetInfo/AlphaTargetInfo.h"
 #include "llvm/CodeGen/Passes.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
@@ -30,6 +31,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeAlphaTarget() {
 
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeAlphaDAGToDAGISelLegacyPass(PR);
+  initializeAlphaExpandAtomicPseudoPass(PR);
   initializeAlphaAsmPrinterPass(PR);
 }
 
@@ -79,6 +81,13 @@ AlphaTargetMachine::getSubtargetImpl(const Function &F) const {
   return I.get();
 }
 
+/// Make the Alpha function information.
+MachineFunctionInfo *AlphaTargetMachine::createMachineFunctionInfo(
+    BumpPtrAllocator &Allocator, const Function &F,
+    const TargetSubtargetInfo *STI) const {
+  return AlphaFunctionInfo::create<AlphaFunctionInfo>(Allocator, F, STI);
+}
+
 namespace {
 
 /// The pass pipeline of the Alpha code generator.
@@ -98,6 +107,11 @@ public:
   bool addInstSelector() override {
     addPass(createAlphaISelDag(getTM<AlphaTargetMachine>(), getOptLevel()));
     return false;
+  }
+
+  /// Expand the compare-and-swap pseudos after register allocation.
+  void addPreEmitPass() override {
+    addPass(createAlphaExpandAtomicPseudoPass());
   }
 };
 

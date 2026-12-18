@@ -134,12 +134,19 @@ void getDarwinDefines(MacroBuilder &Builder, const LangOptions &Opts,
   PlatformMinVersion = OsVersion;
 }
 
+/// Returns true if the target is 64-bit Windows (_WIN64). Windows NT on
+/// the Alpha has 64-bit registers, but 32-bit pointers: it is 32-bit
+/// Windows.
+static bool isWin64(const llvm::Triple &Triple) {
+  return Triple.isArch64Bit() && Triple.getArch() != llvm::Triple::alpha;
+}
+
 static void addMinGWDefines(const llvm::Triple &Triple, const LangOptions &Opts,
                             MacroBuilder &Builder) {
   DefineStd(Builder, "WIN32", Opts);
   if (!Triple.isOSWinCE())
     DefineStd(Builder, "WINNT", Opts);
-  if (Triple.isArch64Bit()) {
+  if (isWin64(Triple)) {
     DefineStd(Builder, "WIN64", Opts);
     Builder.defineMacro("__MINGW64__");
   }
@@ -308,7 +315,7 @@ void addWindowsDefines(const llvm::Triple &Triple, const LangOptions &Opts,
   Builder.defineMacro("_WIN32");
   if (Triple.isOSWinCE())
     addWinCEDefines(Triple, Builder);
-  if (Triple.isArch64Bit())
+  if (isWin64(Triple))
     Builder.defineMacro("_WIN64");
   if (Triple.isWindowsGNUEnvironment())
     addMinGWDefines(Triple, Opts, Builder);

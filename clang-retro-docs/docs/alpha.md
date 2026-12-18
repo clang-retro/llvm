@@ -17,11 +17,17 @@ The work is in steps. Each step is a separate pull request.
 | A1 | Target registration, triple, data layout, COFF tools | Done |
 | A2 | MC layer: registers, instructions, assembler, disassembler, COFF writer | Done |
 | A3 | Code generation: integer code and the Windows NT calling convention | Done |
-| A3b | Code generation: floating-point compares and conversions, variable arguments | Not started |
-| A4 | Clang driver (`alpha-pc-windows`) and lld | Not started |
-| A5 | `.pdata` function tables, sysroot and packaging | Not started |
+| A3b | Code generation: floating-point compares and conversions, variable arguments | Done |
+| A4a | lld: relocations, import thunks and `.pdata` sort | Done |
+| A4b | Clang target, `va_arg` and driver (`alpha-pc-windows`) | Done |
+| A5a | `.pdata` function tables and an unwinder-compatible prologue | Done |
+| A5b | Redistributable sysroot (win32-sdk `win-alpha`) and packaging | In progress |
+| A6 | Local test on the es40 emulator (win32-sdk `tools/es40-test.py`) | In progress |
+| A7 | Scheduling models (EV4, EV5, EV6) | Done |
 
 The code generator has its own page: [DEC Alpha code generator](alpha-codegen.md).
+The linker has its own page: [DEC Alpha in lld](alpha-lld.md).
+Clang has its own page: [DEC Alpha in clang](alpha-clang.md).
 
 ## Triple
 

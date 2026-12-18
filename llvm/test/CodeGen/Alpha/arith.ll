@@ -7,8 +7,10 @@
 define i32 @add32(i32 %a, i32 %b) {
 ; CHECK-LABEL: add32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end0:
 ; CHECK-NEXT:    addl a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end0:
   %r = add i32 %a, %b
   ret i32 %r
 }
@@ -16,8 +18,10 @@ define i32 @add32(i32 %a, i32 %b) {
 define i64 @add64(i64 %a, i64 %b) {
 ; CHECK-LABEL: add64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end1:
 ; CHECK-NEXT:    addq a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end1:
   %r = add i64 %a, %b
   ret i64 %r
 }
@@ -25,8 +29,10 @@ define i64 @add64(i64 %a, i64 %b) {
 define i32 @add32_lit(i32 %a) {
 ; CHECK-LABEL: add32_lit:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end2:
 ; CHECK-NEXT:    addl a0, 255, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end2:
   %r = add i32 %a, 255
   ret i32 %r
 }
@@ -34,8 +40,10 @@ define i32 @add32_lit(i32 %a) {
 define i32 @add32_neg(i32 %a) {
 ; CHECK-LABEL: add32_neg:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end3:
 ; CHECK-NEXT:    subl a0, 5, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end3:
   %r = add i32 %a, -5
   ret i32 %r
 }
@@ -43,8 +51,10 @@ define i32 @add32_neg(i32 %a) {
 define i64 @add64_lda(i64 %a) {
 ; CHECK-LABEL: add64_lda:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end4:
 ; CHECK-NEXT:    lda v0, 30000(a0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end4:
   %r = add i64 %a, 30000
   ret i64 %r
 }
@@ -52,8 +62,10 @@ define i64 @add64_lda(i64 %a) {
 define i32 @sub32(i32 %a, i32 %b) {
 ; CHECK-LABEL: sub32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end5:
 ; CHECK-NEXT:    subl a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end5:
   %r = sub i32 %a, %b
   ret i32 %r
 }
@@ -61,8 +73,10 @@ define i32 @sub32(i32 %a, i32 %b) {
 define i32 @mul32(i32 %a, i32 %b) {
 ; CHECK-LABEL: mul32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end6:
 ; CHECK-NEXT:    mull a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end6:
   %r = mul i32 %a, %b
   ret i32 %r
 }
@@ -70,8 +84,10 @@ define i32 @mul32(i32 %a, i32 %b) {
 define i64 @mul64(i64 %a, i64 %b) {
 ; CHECK-LABEL: mul64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end7:
 ; CHECK-NEXT:    mulq a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end7:
   %r = mul i64 %a, %b
   ret i64 %r
 }
@@ -79,8 +95,10 @@ define i64 @mul64(i64 %a, i64 %b) {
 define i64 @umulh(i64 %a, i64 %b) {
 ; CHECK-LABEL: umulh:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end8:
 ; CHECK-NEXT:    umulh a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end8:
   %x = zext i64 %a to i128
   %y = zext i64 %b to i128
   %m = mul i128 %x, %y
@@ -92,10 +110,12 @@ define i64 @umulh(i64 %a, i64 %b) {
 define i64 @logic(i64 %a, i64 %b, i64 %c) {
 ; CHECK-LABEL: logic:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end9:
 ; CHECK-NEXT:    and a0, a1, v0
 ; CHECK-NEXT:    bis v0, a2, v0
 ; CHECK-NEXT:    xor v0, 7, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end9:
   %x = and i64 %a, %b
   %y = or i64 %x, %c
   %z = xor i64 %y, 7
@@ -105,8 +125,10 @@ define i64 @logic(i64 %a, i64 %b, i64 %c) {
 define i64 @bic(i64 %a, i64 %b) {
 ; CHECK-LABEL: bic:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end10:
 ; CHECK-NEXT:    bic a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end10:
   %n = xor i64 %b, -1
   %r = and i64 %a, %n
   ret i64 %r
@@ -115,8 +137,10 @@ define i64 @bic(i64 %a, i64 %b) {
 define i64 @bic_lit(i64 %a) {
 ; CHECK-LABEL: bic_lit:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end11:
 ; CHECK-NEXT:    bic a0, 15, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end11:
   %r = and i64 %a, -16
   ret i64 %r
 }
@@ -124,8 +148,10 @@ define i64 @bic_lit(i64 %a) {
 define i64 @ornot(i64 %a, i64 %b) {
 ; CHECK-LABEL: ornot:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end12:
 ; CHECK-NEXT:    ornot a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end12:
   %n = xor i64 %b, -1
   %r = or i64 %a, %n
   ret i64 %r
@@ -134,8 +160,10 @@ define i64 @ornot(i64 %a, i64 %b) {
 define i64 @s4addq(i64 %a, i64 %b) {
 ; CHECK-LABEL: s4addq:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end13:
 ; CHECK-NEXT:    s4addq a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end13:
   %s = shl i64 %a, 2
   %r = add i64 %s, %b
   ret i64 %r
@@ -144,8 +172,10 @@ define i64 @s4addq(i64 %a, i64 %b) {
 define i64 @shl64(i64 %a, i64 %b) {
 ; CHECK-LABEL: shl64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end14:
 ; CHECK-NEXT:    sll a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end14:
   %r = shl i64 %a, %b
   ret i64 %r
 }
@@ -153,9 +183,11 @@ define i64 @shl64(i64 %a, i64 %b) {
 define i32 @shl32(i32 %a, i32 %b) {
 ; CHECK-LABEL: shl32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end15:
 ; CHECK-NEXT:    sll a0, a1, v0
 ; CHECK-NEXT:    sextl v0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end15:
   %r = shl i32 %a, %b
   ret i32 %r
 }
@@ -163,9 +195,11 @@ define i32 @shl32(i32 %a, i32 %b) {
 define i32 @lshr32_imm(i32 %a) {
 ; CHECK-LABEL: lshr32_imm:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end16:
 ; CHECK-NEXT:    zapnot a0, 15, v0
 ; CHECK-NEXT:    srl v0, 4, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end16:
   %r = lshr i32 %a, 4
   ret i32 %r
 }
@@ -173,8 +207,10 @@ define i32 @lshr32_imm(i32 %a) {
 define i32 @ashr32(i32 %a, i32 %b) {
 ; CHECK-LABEL: ashr32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end17:
 ; CHECK-NEXT:    sra a0, a1, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end17:
   %r = ashr i32 %a, %b
   ret i32 %r
 }
@@ -182,8 +218,10 @@ define i32 @ashr32(i32 %a, i32 %b) {
 define i64 @sext(i32 %a) {
 ; CHECK-LABEL: sext:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end18:
 ; CHECK-NEXT:    bis a0, a0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end18:
   %r = sext i32 %a to i64
   ret i64 %r
 }
@@ -191,8 +229,10 @@ define i64 @sext(i32 %a) {
 define i64 @zext(i32 %a) {
 ; CHECK-LABEL: zext:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end19:
 ; CHECK-NEXT:    zapnot a0, 15, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end19:
   %r = zext i32 %a to i64
   ret i64 %r
 }
@@ -200,8 +240,10 @@ define i64 @zext(i32 %a) {
 define i32 @trunc(i64 %a) {
 ; CHECK-LABEL: trunc:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end20:
 ; CHECK-NEXT:    sextl a0, v0
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end20:
   %r = trunc i64 %a to i32
   ret i32 %r
 }
@@ -211,10 +253,12 @@ define i32 @sdiv32(i32 %a, i32 %b) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -16(sp)
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end21:
 ; CHECK-NEXT:    bsr ra, __divsi3
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end21:
   %r = sdiv i32 %a, %b
   ret i32 %r
 }
@@ -224,10 +268,12 @@ define i64 @urem64(i64 %a, i64 %b) {
 ; CHECK:       # %bb.0:
 ; CHECK-NEXT:    lda sp, -16(sp)
 ; CHECK-NEXT:    stq ra, 8(sp) # 8-byte Folded Spill
+; CHECK-NEXT:  .Lprolog_end22:
 ; CHECK-NEXT:    bsr ra, __umoddi3
 ; CHECK-NEXT:    ldq ra, 8(sp) # 8-byte Folded Reload
 ; CHECK-NEXT:    lda sp, 16(sp)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end22:
   %r = urem i64 %a, %b
   ret i64 %r
 }
@@ -236,38 +282,46 @@ define i64 @urem64(i64 %a, i64 %b) {
 define i32 @const16() {
 ; CHECK-LABEL: const16:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end23:
 ; CHECK-NEXT:    lda v0, -1234(zero)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end23:
   ret i32 -1234
 }
 
 define i32 @const32() {
 ; CHECK-LABEL: const32:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end24:
 ; CHECK-NEXT:    ldah v0, 4660(zero)
 ; CHECK-NEXT:    lda v0, 22136(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end24:
   ret i32 305419896
 }
 
 define i32 @const_7fff8000() {
 ; CHECK-LABEL: const_7fff8000:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end25:
 ; CHECK-NEXT:    ldah v0, 16384(zero)
 ; CHECK-NEXT:    ldah v0, 16384(v0)
 ; CHECK-NEXT:    lda v0, -32768(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end25:
   ret i32 2147450880
 }
 
 define i64 @const64() {
 ; CHECK-LABEL: const64:
 ; CHECK:       # %bb.0:
+; CHECK-NEXT:  .Lprolog_end26:
 ; CHECK-NEXT:    ldah v0, 291(zero)
 ; CHECK-NEXT:    lda v0, 17768(v0)
 ; CHECK-NEXT:    sll v0, 32, v0
 ; CHECK-NEXT:    ldah v0, -30292(v0)
 ; CHECK-NEXT:    lda v0, -12817(v0)
 ; CHECK-NEXT:    ret
+; CHECK-NEXT:  .Lfunc_table_end26:
   ret i64 81985529216486895
 }

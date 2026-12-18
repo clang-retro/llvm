@@ -159,6 +159,9 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   case llvm::Triple::ppcle:
     CmdArgs.push_back("ppcpe");
     break;
+  case llvm::Triple::alpha:
+    CmdArgs.push_back("alphape");
+    break;
   case llvm::Triple::shel:
     // Windows CE on SuperH: the machine type is SH4 for an SH-4 CPU.
     CmdArgs.push_back(
