@@ -1336,11 +1336,19 @@ multiclass PredForm<string Name, int Kind, bit QPRDst = 0> {
   // A compare can also write a rotating predicate (QPRDst): the loop
   // condition of a pipelined while loop goes to p16.
   defvar Outs = !if(QPRDst, (outs QPR:$dst), B.OutOperandList);
+  // The old value of a parallel compare is in the class of its target.
+  defvar InIdx = !range(!size(B.InOperandList));
+  defvar Ins = !dag(ins,
+      !foreach(Idx, InIdx,
+               !if(!and(QPRDst, !eq(!getdagname(B.InOperandList, Idx), "old")),
+                   !cast<DAGOperand>(QPR),
+                   !getdagarg<DAGOperand>(B.InOperandList, Idx))),
+      !foreach(Idx, InIdx, !getdagname(B.InOperandList, Idx)));
   def _P : InstIA64<0, Outs,
       !con(!if(HasOld,
                !dag(ins, [!getdagarg<DAGOperand>(Outs, 0)], ["old"]),
                (ins)),
-           B.InOperandList, (ins QPR:$qp)),
+           Ins, (ins QPR:$qp)),
       "($qp) " # B.AsmString> {
     let Constraints = !if(HasOld,
         !if(!empty(B.Constraints), "", B.Constraints # ", ") # Dst #

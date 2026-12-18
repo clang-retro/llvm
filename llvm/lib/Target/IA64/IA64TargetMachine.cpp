@@ -45,6 +45,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeIA64Target() {
   initializeIA64IntControlSpecPass(PR);
   initializeIA64BranchHintsPass(PR);
   initializeIA64RegionSchedulePass(PR);
+  initializeIA64LoopExitMergePass(PR);
 }
 
 static Reloc::Model getEffectiveRelocModel(std::optional<Reloc::Model> RM) {
@@ -230,6 +231,11 @@ void IA64PassConfig::addIRPasses() {
     addPass(createLoopDataPrefetchPass());
 
   TargetPassConfig::addIRPasses();
+
+  // Make small search loops (two exits) one block, so that the software
+  // pipeliner can take them as while loops.
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createIA64LoopExitMergePass());
 
   // Count the iterations of innermost loops in ar.lc and close them with
   // br.cloop (IA64TTIImpl::isHardwareLoopProfitable). Loop strength

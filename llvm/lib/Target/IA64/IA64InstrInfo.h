@@ -143,6 +143,21 @@ public:
   /// Return the speculative form (ld.s) of the load \p Opc, or 0.
   static unsigned getSpeculativeLoadOpcode(unsigned Opc);
 
+  /// Find the instructions in \p BB that compute the loop condition \p P:
+  /// a plain compare, then up to three parallel compares (cmp.and, cmp.or)
+  /// that each read the predicate of the instruction before. Each predicate
+  /// but \p P has one use in \p BB, and each instruction has a predicated form.
+  /// Put them in \p Chain in program order and return true, or return false.
+  bool getLoopConditionChain(const MachineRegisterInfo &MRI, Register P,
+                             const MachineBasicBlock &BB,
+                             SmallVectorImpl<MachineInstr *> &Chain) const;
+
+  /// Copy the compare \p Cmp to each block after its loop that reads its
+  /// predicate, and make those uses read the copy. Add the copies to
+  /// \p New.
+  void rematerializeConditionUses(MachineInstr &Cmp,
+                                  SmallVectorImpl<MachineInstr *> &New) const;
+
   /// Get the base and offset of the address of the load or store \p MI.
   /// IA-64 has no address offset. In SSA form, an "adds" of the address
   /// register in the same block gives the base and the offset. \p Width is

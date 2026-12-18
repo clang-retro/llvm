@@ -189,8 +189,11 @@ epilogue (`IA64RotatingExpander`).
 - An FP value gets a rotating register. A use that is `d` iterations
   later reads the register `d` above it. The FP registers must not be
   more than 96.
-- A general register value stays in a virtual register. Its life must be
-  not longer than the initiation interval.
+- A general register value stays in a virtual register. A use in the
+  next iteration reads a PHI. A use that is `d` iterations later reads a
+  chain of `d` PHIs. The register allocator adds a copy for each PHI that
+  it cannot join with its input. Rotating general registers will remove
+  these copies.
 - After the loop, `clrrrb` sets the rotation base to zero.
 - `p16` to `p63` are preserved across calls. The code copies `pr` before
   the loop and restores these predicates after the loop with

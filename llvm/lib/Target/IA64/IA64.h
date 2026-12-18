@@ -32,12 +32,14 @@ FunctionPass *createIA64IntControlSpecPass();
 FunctionPass *createIA64BranchHintsPass();
 FunctionPass *createIA64SplitStoreAddressPass();
 FunctionPass *createIA64RegionSchedulePass();
+FunctionPass *createIA64LoopExitMergePass();
 void initializeIA64DAGToDAGISelLegacyPass(PassRegistry &);
 void initializeIA64DataSpeculationPass(PassRegistry &);
 void initializeIA64CheckLoadFixupPass(PassRegistry &);
 void initializeIA64IntControlSpecPass(PassRegistry &);
 void initializeIA64BranchHintsPass(PassRegistry &);
 void initializeIA64RegionSchedulePass(PassRegistry &);
+void initializeIA64LoopExitMergePass(PassRegistry &);
 
 /// Make two versions of a small innermost loop whose memory accesses can
 /// overlap: a run-time check selects the version without overlap, which the

@@ -1,0 +1,103 @@
+; RUN: llc -mtriple=ia64-unknown-linux-gnu -O2 -print-after=ia64-loop-exit-merge \
+; RUN:   -filetype=null %s 2>&1 | FileCheck %s --check-prefix=IR
+; RUN: llc -mtriple=ia64-unknown-linux-gnu -O2 -verify-machineinstrs < %s \
+; RUN:   | FileCheck %s
+; RUN: llc -mtriple=ia64-unknown-linux-gnu -O2 -ia64-loop-exit-merge=false < %s \
+; RUN:   | FileCheck %s --check-prefix=OFF
+
+; A search loop has two exits: a header and a latch that both leave the loop.
+; The IA-64 loop exit merge pass makes them one block with one exit, and the
+; while-loop pipeliner then makes a kernel-only loop with br.wtop. The loop
+; condition is a compare and a parallel compare (cmp.ne.and) to the same
+; rotating predicate.
+
+; The latch loads the value that the header tests: the pass runs the header
+; once before the loop, then merges the latch and the header.
+; IR-LABEL: define {{.*}} @schr(
+; IR:       if.end.first:
+; IR-NEXT:    %tobool.not.first = icmp eq i8 %1, 0
+; IR:       for.inc:
+; IR:         %2 = load i8, ptr %incdec.ptr
+; IR:         %cmp = icmp eq i32 %conv2, %conv
+; IR-NEXT:    %tobool.not = icmp eq i8 %2, 0
+; IR-NEXT:    %3 = freeze i1 %tobool.not
+; IR-NEXT:    %exit.any = or i1 %cmp, %3
+; IR-NEXT:    br i1 %exit.any, label %for.inc.exit, label %for.inc
+; IR:       for.inc.exit:
+; IR-NEXT:    br i1 %cmp,
+
+; CHECK-LABEL: schr#:
+; CHECK:       mov pr.rot = 0x10000
+; CHECK:       chk.s.m
+; CHECK:       ([[P:p[0-9]+]]) cmp.ne [[Q:p[0-9]+]], p0 =
+; CHECK:       ld1.s
+; CHECK:       ([[P]]) cmp.ne.and [[Q]], p0 = 0,
+; CHECK:       ([[Q]]) br.wtop.sptk
+; CHECK:       clrrrb
+; OFF-LABEL:   schr#:
+; OFF-NOT:     br.wtop
+; OFF:         .endp schr#
+define ptr @schr(ptr %s, i32 %c) {
+entry:
+  %0 = shl i32 %c, 24
+  %conv2 = ashr exact i32 %0, 24
+  %1 = load i8, ptr %s, align 1
+  %conv9 = sext i8 %1 to i32
+  %cmp10 = icmp eq i32 %conv2, %conv9
+  br i1 %cmp10, label %return, label %if.end
+
+if.end:
+  %2 = phi i8 [ %3, %for.inc ], [ %1, %entry ]
+  %s.addr.011 = phi ptr [ %incdec.ptr, %for.inc ], [ %s, %entry ]
+  %tobool.not = icmp eq i8 %2, 0
+  br i1 %tobool.not, label %return, label %for.inc
+
+for.inc:
+  %incdec.ptr = getelementptr inbounds nuw i8, ptr %s.addr.011, i64 1
+  %3 = load i8, ptr %incdec.ptr, align 1
+  %conv = sext i8 %3 to i32
+  %cmp = icmp eq i32 %conv2, %conv
+  br i1 %cmp, label %return, label %if.end
+
+return:
+  %retval.0 = phi ptr [ %s, %entry ], [ null, %if.end ], [ %incdec.ptr, %for.inc ]
+  ret ptr %retval.0
+}
+
+; The latch has no load: the pass merges the header and the latch. The code
+; after the loop reads the PHI of the counter: the pipeliner gives it the
+; value of the last iteration.
+; IR-LABEL: define {{.*}} @snlen(
+; IR:       land.rhs:
+; IR:         %tobool.not = icmp eq i8 %0, 0
+; IR:         %exitcond.not = icmp eq i64 %n, %inc
+; IR:         %exit.any = or i1 %tobool.not,
+; IR-NEXT:    br i1 %exit.any, label %land.rhs.exit, label %land.rhs
+
+; CHECK-LABEL: snlen#:
+; CHECK:       chk.s.m
+; CHECK:       cmp.ne [[Q:p[0-9]+]], p0 = r33,
+; CHECK:       ld1.s {{r[0-9]+}} = [r32], 1
+; CHECK:       cmp.ne.and [[Q]], p0 = 0,
+; CHECK:       ([[Q]]) br.wtop.sptk
+define i64 @snlen(ptr %s, i64 %n) {
+entry:
+  %cmp4.not = icmp eq i64 %n, 0
+  br i1 %cmp4.not, label %while.end, label %land.rhs
+
+land.rhs:
+  %i.05 = phi i64 [ %inc, %while.body ], [ 0, %entry ]
+  %arrayidx = getelementptr inbounds nuw i8, ptr %s, i64 %i.05
+  %0 = load i8, ptr %arrayidx, align 1
+  %tobool.not = icmp eq i8 %0, 0
+  br i1 %tobool.not, label %while.end, label %while.body
+
+while.body:
+  %inc = add nuw i64 %i.05, 1
+  %exitcond.not = icmp eq i64 %inc, %n
+  br i1 %exitcond.not, label %while.end, label %land.rhs
+
+while.end:
+  %i.0.lcssa = phi i64 [ 0, %entry ], [ %n, %while.body ], [ %i.05, %land.rhs ]
+  ret i64 %i.0.lcssa
+}

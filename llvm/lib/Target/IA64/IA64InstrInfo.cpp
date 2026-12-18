@@ -1026,7 +1026,10 @@ IA64InstrInfo::analyzeLoopForPipelining(MachineBasicBlock *LoopBB) const {
 
 /// Return the pipeliner information of the while loop \p LoopBB that ends
 /// with the branch \p Br back to the loop, or null. The branch condition
-/// must be the result of a compare in the loop that only the branch reads.
+/// must be a compare in the loop, or a compare and parallel compares to the
+/// same predicate (see getLoopConditionChain). Only the branch reads the
+/// condition. The code after the loop can read the result of the first
+/// compare only.
 std::unique_ptr<TargetInstrInfo::PipelinerLoopInfo>
 IA64InstrInfo::analyzeWhileLoop(MachineBasicBlock &LoopBB,
                                 MachineInstr &Br) const {
@@ -1038,12 +1041,8 @@ IA64InstrInfo::analyzeWhileLoop(MachineBasicBlock &LoopBB,
   if (!P.isVirtual() || !MRI.hasOneNonDBGUse(P))
     return nullptr;
 
-  const MachineInstr *Cmp = MRI.getUniqueVRegDef(P);
-  unsigned OldIdx;
-  // A plain compare: one result, and no old value (a parallel compare
-  // reads its target).
-  if (!Cmp || Cmp->getParent() != &LoopBB || Cmp->getNumExplicitDefs() != 1 ||
-      Cmp->getOperand(0).isTied() || !getPredicatedOpcode(*Cmp, OldIdx))
+  SmallVector<MachineInstr *, 4> Chain;
+  if (!getLoopConditionChain(MRI, P, LoopBB, Chain))
     return nullptr;
 
   // ar.ec belongs to br.wtop. After br.cond, only a branch to the exit.
@@ -1055,7 +1054,72 @@ IA64InstrInfo::analyzeWhileLoop(MachineBasicBlock &LoopBB,
     if (MI.isTerminator() && &MI != &Br && !MI.isUnconditionalBranch())
       return nullptr;
   }
+  // Only the plain compare can have uses after the loop.
+  for (unsigned I = 1, E = Chain.size() - 1; I < E; ++I)
+    if (!MRI.hasOneNonDBGUse(Chain[I]->getOperand(0).getReg()))
+      return nullptr;
   return std::make_unique<IA64PipelinerLoopInfo>(&Br, *this, true);
+}
+
+/// Copy the compare \p Cmp to each block after the loop that reads its
+/// predicate, and make those uses read the copy. Add the copies to \p New.
+/// The pipelined loop keeps its predicates in rotating registers, so they
+/// are not live after it.
+void IA64InstrInfo::rematerializeConditionUses(
+    MachineInstr &Cmp, SmallVectorImpl<MachineInstr *> &New) const {
+  MachineBasicBlock &LoopBB = *Cmp.getParent();
+  MachineFunction &MF = *LoopBB.getParent();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  Register P = Cmp.getOperand(0).getReg();
+  SmallDenseMap<MachineBasicBlock *, Register, 4> Copies;
+  for (MachineOperand &MO : llvm::make_early_inc_range(MRI.use_operands(P))) {
+    MachineInstr &UseMI = *MO.getParent();
+    MachineBasicBlock *UseBB = UseMI.getParent();
+    if (UseBB == &LoopBB)
+      continue;
+    if (UseMI.isDebugInstr()) {
+      MO.setReg(Register());
+      continue;
+    }
+    Register &NewP = Copies[UseBB];
+    if (!NewP) {
+      NewP = MRI.createVirtualRegister(MRI.getRegClass(P));
+      MachineInstr *Copy = MF.CloneMachineInstr(&Cmp);
+      Copy->getOperand(0).setReg(NewP);
+      UseBB->insert(UseBB->getFirstNonPHI(), Copy);
+      New.push_back(Copy);
+    }
+    MO.setReg(NewP);
+  }
+}
+
+/// Find the compare and the parallel compares in \p BB that compute the loop
+/// condition \p P. Put them in \p Chain in program order.
+bool IA64InstrInfo::getLoopConditionChain(
+    const MachineRegisterInfo &MRI, Register P, const MachineBasicBlock &BB,
+    SmallVectorImpl<MachineInstr *> &Chain) const {
+  Chain.clear();
+  while (Chain.size() < 4) {
+    MachineInstr *MI = P.isVirtual() ? MRI.getUniqueVRegDef(P) : nullptr;
+    unsigned OldIdx;
+    if (!MI || MI->getParent() != &BB || MI->getNumExplicitDefs() != 1 ||
+        !getPredicatedOpcode(*MI, OldIdx))
+      return false;
+    Chain.insert(Chain.begin(), MI);
+    // A plain compare starts the chain.
+    if (!MI->getOperand(0).isTied())
+      return true;
+    // A parallel compare reads its target: continue with the old value.
+    if (IA64::getParCmpType(MI->getDesc()) == IA64::ParCmpNone)
+      return false;
+    P = MI->getOperand(MI->findTiedOperandIdx(0)).getReg();
+    // Only the parallel compare can read the old value in the loop. Uses
+    // after the loop are copied with rematerializeConditionUses.
+    for (const MachineInstr &UseMI : MRI.use_nodbg_instructions(P))
+      if (&UseMI != MI && (UseMI.getParent() == &BB || UseMI.isPHI()))
+        return false;
+  }
+  return false;
 }
 
 unsigned IA64InstrInfo::getSpeculativeLoadOpcode(unsigned Opc) {
