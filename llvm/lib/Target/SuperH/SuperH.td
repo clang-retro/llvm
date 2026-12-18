@@ -51,6 +51,14 @@ def FeatureFSRRA : SubtargetFeature<"fsrra", "HasFSRRA", "true",
     "Use fsrra (reciprocal square root) in code generation",
     [FeatureFPUDouble]>;
 
+// The SH-DSP unit. It uses the opcodes of the FPU, so a CPU has either the
+// DSP or the FPU. With the SH-4A, the DSP is the SH4AL-DSP, which adds
+// instructions (movx.l, movy.l, the nopx and nopy forms with r0 to r3, ldrc,
+// setdmx, setdmy, clrdmxy, conditional pabs and prnd, pswap).
+def FeatureDSP : SubtargetFeature<"dsp", "HasDSP", "true",
+    "SH-DSP instructions (movs, movx, movy, the parallel DSP operations, "
+    "repeat)">;
+
 // ABI modes of the SH-4 FPU. They agree with the GCC options of the same
 // names.
 def FeatureFPUSingle : SubtargetFeature<"fpu-single", "FPUSingleDefault",
@@ -102,6 +110,11 @@ def HasSH2AFPUDouble
 def HasFPCHG : Predicate<"Subtarget->hasFPUDouble() && Subtarget->hasSH4A()">,
                AssemblerPredicate<(all_of FeatureFPUDouble, FeatureSH4A),
                                   "fpu-double,sh4a">;
+def HasDSP : Predicate<"Subtarget->hasDSP()">,
+             AssemblerPredicate<(all_of FeatureDSP), "dsp">;
+def HasSH4ALDSP : Predicate<"Subtarget->hasDSP() && Subtarget->hasSH4A()">,
+                  AssemblerPredicate<(all_of FeatureDSP, FeatureSH4A),
+                                     "dsp,sh4a">;
 def UseFSCA : Predicate<"Subtarget->hasFSCA()">;
 def UseFSRRA : Predicate<"Subtarget->hasFSRRA()">;
 
@@ -132,6 +145,9 @@ def : SHProc<"sh2e", [FeatureSH2, FeatureFPU]>;
 def : SHProc<"sh2a", [FeatureSH2A, FeatureFPUDouble]>;
 def : SHProc<"sh2a-nofpu", [FeatureSH2A]>;
 def : SHProc<"sh3", [FeatureSH3]>;
+def : SHProc<"sh-dsp", [FeatureSH2, FeatureDSP]>;
+def : SHProc<"sh3-dsp", [FeatureSH3, FeatureDSP]>;
+def : SHProc<"sh4al-dsp", [FeatureSH4A, FeatureDSP]>;
 def : SHProc<"sh3e", [FeatureSH3, FeatureFPU]>;
 def : SHProc<"sh4", [FeatureSH4, FeatureFPUDouble]>;
 def : SHProc<"sh4-nofpu", [FeatureSH4]>;

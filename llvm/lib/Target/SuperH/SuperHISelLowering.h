@@ -109,11 +109,9 @@ public:
   }
 
   /// fmac (fr0 * frm + frn) is one instruction. It is single precision
-  /// only.
+  /// only, and only a CPU with an FPU has it.
   bool isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
-                                  EVT VT) const override {
-    return VT == MVT::f32;
-  }
+                                  EVT VT) const override;
 
   /// A truncate is free: it is the same register.
   bool isTruncateFree(Type *Ty1, Type *Ty2) const override;

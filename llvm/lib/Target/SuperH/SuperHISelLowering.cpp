@@ -1485,6 +1485,14 @@ bool SuperHTargetLowering::isLegalAddressingMode(const DataLayout &DL,
   return AM.Scale == 1 && AM.HasBaseReg && AM.BaseOffs == 0 && Size <= 4;
 }
 
+/// Returns true for f32 on a CPU with an FPU: fmac is one instruction. With
+/// no FPU, a fused operation is a call to fmaf, which is slower than the
+/// soft-float multiply and add.
+bool SuperHTargetLowering::isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
+                                                      EVT VT) const {
+  return VT == MVT::f32 && Subtarget.hasFPU();
+}
+
 /// A truncate of an i32 to a smaller integer is free.
 bool SuperHTargetLowering::isTruncateFree(Type *Ty1, Type *Ty2) const {
   if (!Ty1->isIntegerTy() || !Ty2->isIntegerTy())

@@ -684,6 +684,7 @@ def ICBI : Fn<0x00e3, (outs), (ins GPR:$Rn), "icbi\t@$Rn">;
 
 include "SuperHInstrFPU.td"
 include "SuperHInstrSH2A.td"
+include "SuperHInstrDSP.td"
 
 //===----------------------------------------------------------------------===//
 // Assembler aliases

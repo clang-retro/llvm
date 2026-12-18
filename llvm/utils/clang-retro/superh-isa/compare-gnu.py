@@ -10,6 +10,9 @@ GNU-MACH is the name for "objdump -m" and "as -isa" (sh, sh2, sh2a, sh4a,
         instruction takes the nop word as its second half.
   w32   a set of first words of 32-bit SH-2A instructions, each one with all
         65,536 second words.
+  dsp32 the SH-DSP parallel instructions: a set of first words (the moves),
+        each one with all 65,536 second words (the DSP operation), and all
+        1,024 first words with a set of second words.
 
 The script makes an object with the words, and disassembles it with GNU
 objdump and with llvm-objdump. The text at each address must be the same.
@@ -32,8 +35,14 @@ GNU = 'sh4-linux-gnu-'
 # valid and a not valid bit 7), movi20 and movi20s (0n?0, 0n?1).
 FIRST_WORDS = [0x3121, 0x3FE1, 0x3001, 0x3129, 0x3F79, 0x31A9, 0x3009,
                0x0120, 0x0F80, 0x0121, 0x0FF1, 0x3011]
+# The SH-DSP parallel instructions for the dsp32 mode: the first words
+# (nopx nopy, two moves, the single SH4AL-DSP moves, and moves that are not
+# valid), and the second words for all the first words.
+DSP_FIRST = [0xF800, 0xF80A, 0xF9FF, 0xF8C4, 0xF931, 0xF8A1, 0xF83C, 0xF8C0]
+DSP_SECOND = [0xB107, 0x4000, 0x8D17, 0x0009, 0x7FFF]
 LINE = re.compile(r'^\s*([0-9a-f]+):\s((?:[0-9a-f]{2} )+)\s*\t?(.*)$')
-PCREL = re.compile(r'^(bt|bf|bt\.s|bf\.s|bra|bsr|mov\.w|mov\.l|mova) '
+PCREL = re.compile(r'^(bt|bf|bt\.s|bf\.s|bra|bsr|mov\.w|mov\.l|mova|ldrs|'
+                   r'ldre) '
                    r'0x([0-9a-f]+)(.*)$')
 
 
@@ -51,11 +60,46 @@ def make_words(mode):
     if mode == 'half':
         for h in range(65536):
             words += [h, 0x0009]
+    elif mode == 'dsp32':
+        for f in DSP_FIRST:
+            for s in range(65536):
+                words += [f, s]
+        for f in range(0xF800, 0xFC00):
+            for s in DSP_SECOND:
+                words += [f, s]
     else:
         for f in FIRST_WORDS:
             for s in range(65536):
                 words += [f, s, 0x0009]
     return words
+
+
+def gnu_dsp_bug(word):
+    """Return True if GNU objdump prints a wrong name for the SH-DSP word.
+
+    In a double data transfer (0xf000-0xf3ff, and the first word of a
+    parallel instruction), a direction bit without an address mode is not
+    valid. GNU objdump 2.42 does not see this, and prints the name of an
+    unrelated instruction. LLVM rejects these words.
+    """
+    if (word & 0xF000) != 0xF000 or (word & 0x0400):
+        return False
+    d = word & 0x3FF
+    xa, ya = d & 0xC, d & 3
+    if (ya and not xa and d & 0x2A0) or (xa and not ya and d & 0x150):
+        return False
+    return bool((not xa and d & 0x20) or (not ya and d & 0x10))
+
+
+def gnu_invalid(text, dsp):
+    """Return True if the GNU text shows a word that is not valid.
+
+    For the SH-DSP, GNU objdump prints a DSP register number that is not a
+    register as 0x<number>.
+    """
+    if '.word' in text:
+        return True
+    return dsp and '0x' in text and not PCREL.match(text)
 
 
 def normalize(text):
@@ -90,7 +134,7 @@ def main():
     ap.add_argument('mach')
     ap.add_argument('cpu')
     ap.add_argument('endian', choices=['big', 'little'])
-    ap.add_argument('mode', choices=['half', 'w32'])
+    ap.add_argument('mode', choices=['half', 'w32', 'dsp32'])
     a = ap.parse_args()
     out = a.out or tempfile.mkdtemp()
     big = a.endian == 'big'
@@ -110,17 +154,31 @@ def main():
     gnu = disassemble([GNU + 'objdump', '-d', '-m', a.mach, obj])
     llvm = disassemble([os.path.join(a.bin, 'llvm-objdump'), '-d',
                         '--mcpu=' + a.cpu, '--no-print-imm-hex', obj])
+    dsp = a.mach.endswith('dsp')
     diffs = []
     count = 0
+    skipped = set()
+    # When GNU reads 4 bytes of a word that is not valid, LLVM reads 2 bytes
+    # and then decodes the second word. The script does not compare that.
+    second = set()
     for addr in sorted(set(gnu) | set(llvm)):
         g, l = gnu.get(addr), llvm.get(addr)
-        if g is not None and g.startswith('.word') and l in ('<unknown>', ''):
+        if addr in second and g is None:
+            continue
+        if dsp and addr % 2 == 0 and gnu_dsp_bug(words[addr // 2]):
+            skipped.add(addr)
+            second.add(addr + 2)
+            if l not in ('<unknown>', ''):
+                diffs.append((addr, 'not valid', l))
+            continue
+        if g is not None and gnu_invalid(g, dsp) and l in ('<unknown>', ''):
+            second.add(addr + 2)
             continue
         count += 1
         if g != l:
             diffs.append((addr, g, l))
-    print('%s: disassembled %d instructions, %d differences' %
-          (tag, count, len(diffs)))
+    print('%s: disassembled %d instructions, %d differences, %d GNU errors '
+          'skipped' % (tag, count, len(diffs), len(skipped)))
     for addr, g, l in diffs[:15]:
         print('  %06x gnu=%r llvm=%r' % (addr, g, l))
 
@@ -132,25 +190,50 @@ def main():
     lines = []
     for addr in sorted(gnu):
         t = gnu[addr]
-        if t.startswith('.word') or not t:
+        if gnu_invalid(t, dsp) or not t or addr in skipped:
             continue
         m = PCREL.match(t)
         if m:
             t = '%s .%+d%s' % (m.group(1), int(m.group(2), 16) - addr,
                                m.group(3))
         lines.append((addr, t))
-    with open(p('rt.s'), 'w') as f:
-        f.write('\t.text\n')
-        for addr, t in lines:
-            f.write('\t.org %d\n\t%s\n' % (addr, t))
+    # GNU objdump prints some instructions of other CPUs (for example the
+    # SH4AL-DSP forms on the SH-DSP). Both assemblers must refuse the same
+    # lines. The script then removes these lines and assembles again.
     triple = 'sheb-unknown-elf' if big else 'shel-unknown-elf'
-    r = subprocess.run([os.path.join(a.bin, 'llvm-mc'), '-triple=' + triple,
-                        '-mcpu=' + a.cpu, '-filetype=obj', '-o', p('rt.o'),
-                        p('rt.s')], capture_output=True, text=True)
-    errors = r.stderr.count('error:')
-    if errors:
-        print(r.stderr[:2000])
-    run([GNU + 'as', '-big', '-isa=' + a.mach, p('rt.s'), '-o', p('rtg.o')])
+    llvm_mc = [os.path.join(a.bin, 'llvm-mc'), '-triple=' + triple,
+               '-mcpu=' + a.cpu, '-filetype=obj', '-o', p('rt.o'), p('rt.s')]
+    gnu_as = [GNU + 'as', '-big', '-isa=' + a.mach, p('rt.s'), '-o',
+              p('rtg.o')]
+    refused = set()
+    for attempt in range(2):
+        with open(p('rt.s'), 'w') as f:
+            f.write('\t.text\n')
+            for i, (addr, t) in enumerate(lines):
+                if i not in refused:
+                    f.write('\t.org %d\n\t%s\n' % (addr, t))
+                else:
+                    f.write('\t.org %d\n\n' % addr)
+        r = subprocess.run(llvm_mc, capture_output=True, text=True)
+        g = subprocess.run(gnu_as, capture_output=True, text=True)
+        llvm_bad = {int(m) for m in re.findall(r'rt\.s:(\d+):\d+: error:',
+                                               r.stderr)}
+        gnu_bad = {int(m) for m in re.findall(r'rt\.s:(\d+): Error:',
+                                              g.stderr)}
+        if attempt == 0:
+            first = (llvm_bad, gnu_bad)
+        if not llvm_bad and not gnu_bad:
+            break
+        # Line 2 * i + 3 of the file is the instruction of line i.
+        refused |= {(n - 3) // 2 for n in llvm_bad | gnu_bad}
+    mismatch = first[0] ^ first[1]
+    errors = len(mismatch) + len(llvm_bad | gnu_bad)
+    if mismatch:
+        print('  the assemblers refuse different lines:')
+        for n in sorted(mismatch)[:15]:
+            print('    %s: llvm %s, gnu %s' % (lines[(n - 3) // 2][1],
+                                              n in first[0], n in first[1]))
+    lines = [x for i, x in enumerate(lines) if i not in refused]
     got = text_bytes(p('rt.o'), p('rt.bin'))
     want = text_bytes(p('rtg.o'), p('rtg.bin'))
     if not big:
@@ -164,8 +247,9 @@ def main():
                 print('  %06x %s: llvm %s, gnu %s' %
                       (addr, t, got[addr:addr + n].hex(),
                        want[addr:addr + n].hex()))
-    print('%s: assembled %d instructions, %d errors, %d byte differences' %
-          (tag, len(lines), errors, bad))
+    print('%s: assembled %d instructions, %d refused by both, %d errors, '
+          '%d byte differences' % (tag, len(lines), len(refused), errors,
+                                   bad))
     return 1 if diffs or errors or bad else 0
 
 

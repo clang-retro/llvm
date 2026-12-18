@@ -19,6 +19,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/SuperHDSPCodec.h"
 #include "MCTargetDesc/SuperHMCTargetDesc.h"
 #include "TargetInfo/SuperHTargetInfo.h"
 #include "llvm/ADT/StringExtras.h"
@@ -78,6 +79,12 @@ class SuperHAsmParser : public MCTargetAsmParser {
   /// If the current token is a register name, return the register and lex
   /// it. Return no register if it is not.
   MCRegister tryMatchRegister();
+  /// Parse an SH-DSP double data transfer or parallel instruction. Name is
+  /// the first part. Push a token ("dsp.ddt" or "dsp.ppi") and the bits.
+  bool parseDSPStatement(StringRef Name, SMLoc NameLoc,
+                         OperandVector &Operands);
+  /// Parse one operand of a part of a parallel instruction.
+  bool parseDSPOperand(SuperHDSP::Operand &Op);
 
 public:
   enum SuperHMatchResultTy {
@@ -208,6 +215,12 @@ public:
       Inst.addOperand(MCOperand::createExpr(Expr));
   }
 
+  /// Add an immediate: the bits of an SH-DSP double data transfer or
+  /// parallel instruction.
+  void addImmOperands(MCInst &Inst, unsigned N) const {
+    addExprOperands(Inst, N);
+  }
+
   void print(raw_ostream &OS, const MCAsmInfo &MAI) const override {
     switch (Kind) {
     case Token:
@@ -231,6 +244,29 @@ public:
 #define GET_MATCHER_IMPLEMENTATION
 #define GET_MNEMONIC_SPELL_CHECKER
 #include "SuperHGenAsmMatcher.inc"
+
+/// Return true if \p Reg is a register of the SH-DSP.
+static bool isDSPRegister(MCRegister Reg) {
+  switch (Reg.id()) {
+  case SH::DSP_A0:
+  case SH::DSP_A1:
+  case SH::DSP_A0G:
+  case SH::DSP_A1G:
+  case SH::DSP_X0:
+  case SH::DSP_X1:
+  case SH::DSP_Y0:
+  case SH::DSP_Y1:
+  case SH::DSP_M0:
+  case SH::DSP_M1:
+  case SH::DSR:
+  case SH::MOD:
+  case SH::RS:
+  case SH::RE:
+    return true;
+  default:
+    return false;
+  }
+}
 
 /// Return true if \p Reg can be an operand. T, M, Q, S, PC and the single
 /// XF registers have names but are not operands, so that labels with those
@@ -256,6 +292,9 @@ MCRegister SuperHAsmParser::tryMatchRegister() {
     return MCRegister();
   MCRegister Reg = MatchRegisterName(Tok.getString().lower());
   if (!isOperandRegister(Reg))
+    return MCRegister();
+  // The DSP register names are labels when the CPU has no DSP.
+  if (isDSPRegister(Reg) && !getSTI().hasFeature(SuperH::FeatureDSP))
     return MCRegister();
   // The single XF registers are not operands.
   for (unsigned I = 0; I != 16; ++I)
@@ -321,6 +360,10 @@ bool SuperHAsmParser::parseMemOperand(OperandVector &Operands) {
       Operands.push_back(
           SuperHOperand::createToken("+", P.getTok().getLoc()));
       P.Lex();
+      // @rn+r8: the index register of the DSP moves.
+      SMLoc IS = P.getTok().getLoc();
+      if (MCRegister Index = tryMatchRegister())
+        Operands.push_back(SuperHOperand::createReg(Index, IS, IS));
     }
     return false;
   }
@@ -421,6 +464,9 @@ bool SuperHAsmParser::parseInstruction(ParseInstructionInfo &Info,
     Mnemonic += "/" + P.getTok().getString().lower();
     P.Lex();
   }
+  if (getSTI().hasFeature(SuperH::FeatureDSP) &&
+      SuperHDSP::isPartName(Mnemonic))
+    return parseDSPStatement(Mnemonic, NameLoc, Operands);
   Operands.push_back(SuperHOperand::createToken(Mnemonic, NameLoc));
 
   if (P.getTok().is(AsmToken::EndOfStatement)) {
@@ -438,6 +484,102 @@ bool SuperHAsmParser::parseInstruction(ParseInstructionInfo &Info,
   if (P.getTok().isNot(AsmToken::EndOfStatement))
     return Error(P.getTok().getLoc(), "unexpected token in operand list");
   P.Lex();
+  return false;
+}
+
+bool SuperHAsmParser::parseDSPOperand(SuperHDSP::Operand &Op) {
+  MCAsmParser &P = getParser();
+  SMLoc S = P.getTok().getLoc();
+  if (P.getTok().is(AsmToken::Hash)) {
+    P.Lex();
+    const MCExpr *Expr;
+    SMLoc E;
+    if (P.parseExpression(Expr, E))
+      return true;
+    int64_t V;
+    if (!Expr->evaluateAsAbsolute(V))
+      return Error(S, "the shift count must be a constant");
+    Op.Kind = SuperHDSP::Operand::Imm;
+    Op.ImmVal = V;
+    return false;
+  }
+  if (P.getTok().is(AsmToken::At)) {
+    P.Lex();
+    SMLoc RS = P.getTok().getLoc();
+    MCRegister Base = tryMatchRegister();
+    if (!Base || Base < SH::R0 || Base > SH::R15)
+      return Error(RS, "expected a general register after '@'");
+    Op.Kind = SuperHDSP::Operand::Mem;
+    Op.Base = Base - SH::R0;
+    Op.Mode = SuperHDSP::Operand::Ind;
+    if (P.getTok().is(AsmToken::Plus)) {
+      P.Lex();
+      Op.Mode = SuperHDSP::Operand::Inc;
+      if (P.getTok().is(AsmToken::Identifier)) {
+        StringRef I = P.getTok().getString();
+        if (I.equals_insensitive("r8") || I.equals_insensitive("r9")) {
+          Op.Mode = SuperHDSP::Operand::IncIdx;
+          Op.Index = I.back() - '0';
+          P.Lex();
+        }
+      }
+    }
+    return false;
+  }
+  if (P.getTok().is(AsmToken::Identifier)) {
+    SuperHDSP::Reg R = SuperHDSP::parseRegName(P.getTok().getString().lower());
+    if (R != SuperHDSP::NoReg) {
+      P.Lex();
+      Op.Kind = SuperHDSP::Operand::DSPReg;
+      Op.R = R;
+      return false;
+    }
+  }
+  return Error(S, "expected a DSP register, '#imm' or a memory operand");
+}
+
+bool SuperHAsmParser::parseDSPStatement(StringRef Name, SMLoc NameLoc,
+                                        OperandVector &Operands) {
+  MCAsmParser &P = getParser();
+  SmallVector<SuperHDSP::Part, 4> Parts;
+  std::string PartName = Name.str();
+  for (;;) {
+    SuperHDSP::Part Part;
+    Part.Name = PartName;
+    if (SuperHDSP::getFixedOperandCount(PartName) != 0) {
+      SuperHDSP::Operand Op;
+      if (parseDSPOperand(Op))
+        return true;
+      Part.Ops.push_back(Op);
+      while (P.getTok().is(AsmToken::Comma)) {
+        P.Lex();
+        if (parseDSPOperand(Op))
+          return true;
+        Part.Ops.push_back(Op);
+      }
+    }
+    Parts.push_back(std::move(Part));
+    if (P.getTok().is(AsmToken::EndOfStatement))
+      break;
+    if (P.getTok().isNot(AsmToken::Identifier) ||
+        !SuperHDSP::isPartName(P.getTok().getString().lower()))
+      return Error(P.getTok().getLoc(),
+                   "unrecognized characters at end of parallel processing "
+                   "insn");
+    PartName = P.getTok().getString().lower();
+    P.Lex();
+  }
+  P.Lex(); // EndOfStatement
+
+  SuperHDSP::Encoding Enc;
+  std::string Err;
+  if (!SuperHDSP::encode(Parts, getSTI().hasFeature(SuperH::FeatureSH4A), Enc,
+                         Err))
+    return Error(NameLoc, Err);
+  Operands.push_back(
+      SuperHOperand::createToken(Enc.Is32 ? "dsp.ppi" : "dsp.ddt", NameLoc));
+  Operands.push_back(SuperHOperand::createExpr(
+      MCConstantExpr::create(Enc.Value, getContext()), NameLoc, NameLoc));
   return false;
 }
 

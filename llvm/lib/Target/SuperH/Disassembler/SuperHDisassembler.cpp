@@ -8,11 +8,14 @@
 //
 // The disassembler reads one 16-bit word and decodes it with the generated
 // tables. If the word is not a 16-bit instruction, it reads a second word
-// and decodes the two words as a 32-bit SH-2A instruction. The FPU instructions decode to their single-precision forms, as
-// in GNU objdump, because FPSCR selects the form at run time.
+// and decodes the two words as a 32-bit SH-2A instruction. When the CPU
+// has the DSP, the disassembler first reads the DSP tables. The FPU
+// instructions decode to their single-precision forms, as in GNU objdump,
+// because FPSCR selects the form at run time.
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/SuperHDSPCodec.h"
 #include "MCTargetDesc/SuperHFixupKinds.h"
 #include "MCTargetDesc/SuperHMCTargetDesc.h"
 #include "TargetInfo/SuperHTargetInfo.h"
@@ -219,6 +222,61 @@ static DecodeStatus decodeFMov32(MCInst &MI, uint32_t Insn, uint64_t Address,
   return MCDisassembler::Success;
 }
 
+static const MCPhysReg DSPDecoderTable[] = {
+    0,          0,           0,          0,          0,          SH::DSP_A1,
+    0,          SH::DSP_A0,  SH::DSP_X0, SH::DSP_X1, SH::DSP_Y0, SH::DSP_Y1,
+    SH::DSP_M0, SH::DSP_A1G, SH::DSP_M1, SH::DSP_A0G};
+
+/// Add the DSP register \p RegNo of movs.w and movs.l. The numbers 0 to 4
+/// and 6 are not registers.
+static DecodeStatus DecodeDSPRRegisterClass(MCInst &MI, unsigned RegNo,
+                                            uint64_t Address,
+                                            const MCDisassembler *Decoder) {
+  if (RegNo > 15 || !DSPDecoderTable[RegNo])
+    return MCDisassembler::Fail;
+  MI.addOperand(MCOperand::createReg(DSPDecoderTable[RegNo]));
+  return MCDisassembler::Success;
+}
+
+/// Add the address register of movs.w and movs.l: the field 0 is r4, 1 is
+/// r5, 2 is r2 and 3 is r3.
+static DecodeStatus decodeMovsAddr(MCInst &MI, unsigned Field, uint64_t Address,
+                                   const MCDisassembler *Decoder) {
+  Field &= 3;
+  MI.addOperand(
+      MCOperand::createReg(GPRDecoderTable[Field < 2 ? 4 + Field : Field]));
+  return MCDisassembler::Success;
+}
+
+/// Returns true if the CPU is the SH4AL-DSP.
+static bool isSH4ALDSP(const MCDisassembler *Decoder) {
+  return Decoder->getSubtargetInfo().hasFeature(SuperH::FeatureSH4A);
+}
+
+/// Decode a double data transfer (1111 00aa aaaa aaaa). The bits must be a
+/// valid instruction for the CPU.
+static DecodeStatus decodeDSPDDT(MCInst &MI, uint32_t Insn, uint64_t Address,
+                                 const MCDisassembler *Decoder) {
+  std::string Text;
+  if (!SuperHDSP::printDDT(Insn & 0x3ff, isSH4ALDSP(Decoder), Text))
+    return MCDisassembler::Fail;
+  MI.setOpcode(SH::DSP_DDT);
+  MI.addOperand(MCOperand::createImm(Insn & 0x3ff));
+  return MCDisassembler::Success;
+}
+
+/// Decode a parallel instruction (1111 10aa aaaa aaaa and the DSP
+/// operation). The bits must be a valid instruction for the CPU.
+static DecodeStatus decodeDSPPPI(MCInst &MI, uint32_t Insn, uint64_t Address,
+                                 const MCDisassembler *Decoder) {
+  std::string Text;
+  if (!SuperHDSP::printPPI(Insn & 0x3ffffff, isSH4ALDSP(Decoder), Text))
+    return MCDisassembler::Fail;
+  MI.setOpcode(SH::DSP_PPI);
+  MI.addOperand(MCOperand::createImm(Insn & 0x3ffffff));
+  return MCDisassembler::Success;
+}
+
 #include "SuperHGenDisassemblerTables.inc"
 
 DecodeStatus SuperHDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
@@ -237,8 +295,29 @@ DecodeStatus SuperHDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   // They are for the assembler only.
   (void)DecoderTableSuperHDouble16;
   (void)DecoderTableSuperHDouble32;
-  DecodeStatus Result = decodeInstruction(DecoderTableSuperH16, Instr, Insn,
-                                          Address, this, STI);
+  DecodeStatus Result;
+  if (STI.hasFeature(SuperH::FeatureDSP)) {
+    // The DSP instructions use the opcodes of the FPU. A parallel
+    // instruction (0xf800-0xfbff) has a second word.
+    if ((Insn & 0xfc00) == 0xf800) {
+      if (Bytes.size() < 4)
+        return MCDisassembler::Fail;
+      uint32_t Insn32 = (uint32_t(Insn) << 16) |
+                        support::endian::read<uint16_t>(Bytes.data() + 2, E);
+      // The first word gives the size, so a word that is not valid also
+      // takes 4 bytes, as in GNU objdump.
+      Size = 4;
+      return decodeInstruction(DecoderTableSuperHDSP32, Instr, Insn32, Address,
+                               this, STI);
+    }
+    Result = decodeInstruction(DecoderTableSuperHDSP16, Instr, Insn, Address,
+                               this, STI);
+    if (Result != MCDisassembler::Fail)
+      return Result;
+    Instr.clear();
+  }
+  Result =
+      decodeInstruction(DecoderTableSuperH16, Instr, Insn, Address, this, STI);
   if (Result != MCDisassembler::Fail || Bytes.size() < 4)
     return Result;
 

@@ -26,6 +26,9 @@
 // RUN: %clang --target=sheb-unknown-elf -m2a-single-only -dM -E -x c /dev/null | not grep __SH_FPU_DOUBLE__
 // The SH-2A is not an SH-2 for the macros, as in GCC.
 // RUN: %clang --target=sheb-unknown-elf -m2a -dM -E -x c /dev/null | not grep -E "__SH2__|__SH2E__"
+// RUN: %clang --target=sh-unknown-elf -m4al -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4AL,NOFPU
+// RUN: %clang --target=sh-unknown-elf -mcpu=sh-dsp -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH2,NOFPU
+// RUN: %clang --target=sh-unknown-elf -mcpu=sh3-dsp -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH3,NOFPU
 // RUN: %clang --target=sh4-unknown-linux-gnu -dM -E -x c /dev/null | FileCheck %s --check-prefix=LINUX
 
 // ALL-DAG: #define __sh__ 1
@@ -57,6 +60,8 @@
 // SH3-DAG: #define __sh3__ 1
 // SH3E-DAG: #define __SH3E__ 1
 // SH4-DAG: #define __SH4__ 1
+// SH4AL-DAG: #define __SH4A__ 1
+// SH4AL-DAG: #define __SH4_NOFPU__ 1
 // SH4NOFPU-DAG: #define __SH4_NOFPU__ 1
 // SH4NOFPU-DAG: #define __SH3__ 1
 // SH4SINGLE-DAG: #define __SH4_SINGLE__ 1

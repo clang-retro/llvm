@@ -1,0 +1,76 @@
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh-dsp --disassemble %s \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh3-dsp --disassemble %s \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh4 --disassemble %s \
+# RUN:   | FileCheck %s --check-prefix=FPU
+
+# The SH-DSP instructions use the FPU opcodes. A CPU without the DSP decodes
+# the same words as FPU instructions. "ldrs" and "ldre" show the target as an
+# offset from the instruction. The 32-bit words "f8 xx yy zz" are parallel
+# (PPI) instructions. The GNU objdump text is the reference.
+
+# FPU: fadd fr7,fr6
+0xf6 0x70
+# CHECK: lds r1,dsr
+0x41 0x6a
+# CHECK: sts a0,r2
+0x02 0x7a
+# CHECK: lds r3,x0
+0x43 0x8a
+# CHECK: ldc r4,mod
+0x44 0x5e
+# CHECK: stc rs,r5
+0x05 0x62
+# CHECK: stc re,r6
+0x06 0x72
+# CHECK: setrc r7
+0x47 0x14
+# CHECK: setrc #12
+0x82 0x0c
+# CHECK: ldrs .+6
+0x8c 0x01
+# CHECK: ldre .+4
+0x8e 0x00
+# CHECK: nop
+0x00 0x09
+# CHECK: nop
+0x00 0x09
+# CHECK: movs.w @-r2,a0
+0xf6 0x70
+# CHECK: movs.l @r3+,x1
+0xf7 0x9a
+# CHECK: movs.w a0,@r4+r8
+0xf4 0x7d
+# CHECK: movs.l y0,@-r5
+0xf5 0xa3
+# CHECK: movx.w @r4+,x0 movy.w @r6+r9,y1
+0xf0 0x4b
+# CHECK: movx.w a1,@r5 movy.w a0,@r7+
+0xf3 0xb6
+# CHECK: nopx nopy
+0xf0 0x00
+# CHECK: padd x0,y0,a0
+0xf8 0x00 0xb1 0x07
+# CHECK: psub a1,y1,m0
+0xf8 0x00 0xa1 0xdc
+# CHECK: dct padd x1,y0,a1
+0xf8 0x00 0xb2 0x45
+# CHECK: dcf psub x0,y1,a0
+0xf8 0x00 0xa3 0x17
+# CHECK: padd x1,y1,a1 pmuls x0,y0,m0
+0xf8 0x00 0x70 0x53
+# CHECK: pclr a0
+0xf8 0x00 0x8d 0x07
+# CHECK: psha #96,a1
+0xf8 0x00 0x16 0x05
+# CHECK: pshl #16,x0
+0xf8 0x00 0x01 0x08
+# CHECK: pabs a0,a1
+0xf8 0x00 0x88 0x85
+# CHECK: pdmsb x1,y0
+0xf8 0x00 0x9d 0x4a
+# CHECK: pcopy x0,a0
+0xf8 0x00 0xd9 0x07
+# CHECK: pand x0,y0,a1 movx.w @r4,x1
+0xf8 0x84 0x95 0x05

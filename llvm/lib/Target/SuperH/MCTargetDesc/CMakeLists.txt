@@ -1,5 +1,6 @@
 add_llvm_component_library(LLVMSuperHDesc
   SuperHAsmBackend.cpp
+  SuperHDSPCodec.cpp
   SuperHELFObjectWriter.cpp
   SuperHInstPrinter.cpp
   SuperHMCAsmInfo.cpp
