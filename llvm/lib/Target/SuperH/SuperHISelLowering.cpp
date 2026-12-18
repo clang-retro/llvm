@@ -71,7 +71,8 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
   setOperationAction(ISD::JumpTable, MVT::i32, Custom);
   setOperationAction(ISD::ConstantPool, MVT::i32, Custom);
-  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Expand);
+  // Emulated TLS (Windows CE) calls __emutls_get_address.
+  setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Custom);
 
   // Branches and compares. A compare sets T; branches and selects read T.
   setOperationAction(ISD::BR_CC, MVT::i32, Expand);
@@ -100,8 +101,9 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
   for (auto Op : {ISD::ADDC, ISD::ADDE, ISD::SUBC, ISD::SUBE})
     setOperationAction(Op, MVT::i32, Legal);
 
-  // Multiply and divide. The divisions call __sdivsi3 and __udivsi3; a
-  // remainder is a division, a multiply and a subtract, as GCC does.
+  // Multiply and divide. The divisions call __sdivsi3 and __udivsi3, except
+  // on the SH-2A; a remainder is a division, a multiply and a subtract, as
+  // GCC does.
   if (STI.hasSH2()) {
     setOperationAction(ISD::MUL, MVT::i32, Legal);
     setOperationAction(ISD::MULHS, MVT::i32, Legal);
@@ -115,8 +117,10 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::SMUL_LOHI, MVT::i32, Expand);
     setOperationAction(ISD::UMUL_LOHI, MVT::i32, Expand);
   }
-  setOperationAction(ISD::SDIV, MVT::i32, Expand);
-  setOperationAction(ISD::UDIV, MVT::i32, Expand);
+  // The SH-2A has divs and divu, as GCC uses them.
+  const auto DivAction = STI.hasSH2A() ? Legal : Expand;
+  setOperationAction(ISD::SDIV, MVT::i32, DivAction);
+  setOperationAction(ISD::UDIV, MVT::i32, DivAction);
   setOperationAction(ISD::SREM, MVT::i32, Custom);
   setOperationAction(ISD::UREM, MVT::i32, Custom);
   setOperationAction(ISD::SDIVREM, MVT::i32, Expand);
@@ -155,7 +159,8 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
     setOperationAction(ISD::FP_TO_UINT, MVT::i32, Expand);
     setOperationAction(ISD::UINT_TO_FP, MVT::i32, Expand);
   }
-  if (isTypeLegal(MVT::f32) && !Subtarget.hasSH3())
+  // fsqrt is on the SH-3E, the SH-4 and the SH-2A, but not on the SH-2E.
+  if (isTypeLegal(MVT::f32) && !Subtarget.hasDynShift())
     setOperationAction(ISD::FSQRT, MVT::f32, Expand);
   if (isTypeLegal(MVT::f64)) {
     setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
@@ -170,15 +175,38 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
   setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
   setOperationAction(ISD::VAARG, MVT::Other, Expand);
+  // A va_list that is a pointer is copied like a pointer.
   setOperationAction(ISD::VACOPY, MVT::Other,
-                     STI.hasFPRegs() ? Custom : Expand);
+                     STI.usesPointerVAList() ? Expand : Custom);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
   setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
   setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
 
   // The atomic operations call the library (the SH-4 has no atomic
   // read-modify-write instruction).
-  setMaxAtomicSizeInBitsSupported(0);
+  if (STI.isTargetWinCE()) {
+    // Windows CE runs on one processor. An aligned load or store of 32 bits
+    // or less is atomic. The read-modify-write operations call the
+    // __sync_* routines, which the CE runtime makes with
+    // InterlockedCompareExchange of coredll.dll.
+    setMaxAtomicSizeInBitsSupported(32);
+    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32}) {
+      setOperationAction(ISD::ATOMIC_LOAD, VT, Legal);
+      setOperationAction(ISD::ATOMIC_STORE, VT, Legal);
+      for (unsigned Op :
+           {ISD::ATOMIC_SWAP, ISD::ATOMIC_CMP_SWAP, ISD::ATOMIC_LOAD_ADD,
+            ISD::ATOMIC_LOAD_SUB, ISD::ATOMIC_LOAD_AND, ISD::ATOMIC_LOAD_OR,
+            ISD::ATOMIC_LOAD_XOR, ISD::ATOMIC_LOAD_NAND, ISD::ATOMIC_LOAD_MIN,
+            ISD::ATOMIC_LOAD_MAX, ISD::ATOMIC_LOAD_UMIN,
+            ISD::ATOMIC_LOAD_UMAX})
+        setOperationAction(Op, VT, LibCall);
+    }
+    // The 8-bit and 16-bit atomic loads extend like the usual loads.
+    setAtomicLoadExtAction({ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD},
+                           MVT::i32, {MVT::i8, MVT::i16}, Legal);
+  } else {
+    setMaxAtomicSizeInBitsSupported(0);
+  }
 
   setMinFunctionAlignment(Align(2));
   setPrefFunctionAlignment(Align(4));
@@ -197,12 +225,25 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
 // Operation lowering
 //===----------------------------------------------------------------------===//
 
+/// Lower the address of a thread-local variable. Only the emulated model
+/// (__emutls_get_address) is supported.
+SDValue SuperHTargetLowering::lowerGlobalTLSAddress(SDValue Op,
+                                                    SelectionDAG &DAG) const {
+  if (DAG.getTarget().useEmulatedTLS())
+    return LowerToTLSEmulatedModel(cast<GlobalAddressSDNode>(Op), DAG);
+  DAG.getContext()->emitError(
+      "thread-local variables need emulated TLS on SuperH");
+  return DAG.getUNDEF(Op.getValueType());
+}
+
 /// Lower the operations that have the Custom action.
 SDValue SuperHTargetLowering::LowerOperation(SDValue Op,
                                              SelectionDAG &DAG) const {
   switch (Op.getOpcode()) {
   case ISD::GlobalAddress:
     return lowerGlobalAddress(Op, DAG);
+  case ISD::GlobalTLSAddress:
+    return lowerGlobalTLSAddress(Op, DAG);
   case ISD::ExternalSymbol:
     return lowerExternalSymbol(Op, DAG);
   case ISD::BlockAddress:
@@ -578,10 +619,11 @@ SDValue SuperHTargetLowering::lowerMUL(SDValue Op, SelectionDAG &DAG) const {
 }
 
 /// Shifts. A shift by a constant is legal (the instruction selector picks
-/// the instructions). A variable shift is legal on the SH-3 (shad, shld).
+/// the instructions). A variable shift is legal on the SH-3 and the SH-2A
+/// (shad, shld).
 /// On the SH-1 and SH-2 it calls __ashlsi3, __lshrsi3 or __ashrsi3.
 SDValue SuperHTargetLowering::lowerShift(SDValue Op, SelectionDAG &DAG) const {
-  if (isa<ConstantSDNode>(Op.getOperand(1)) || Subtarget.hasSH3())
+  if (isa<ConstantSDNode>(Op.getOperand(1)) || Subtarget.hasDynShift())
     return Op;
   RTLIB::Libcall LC = Op.getOpcode() == ISD::SHL   ? RTLIB::SHL_I32
                       : Op.getOpcode() == ISD::SRL ? RTLIB::SRL_I32
@@ -656,6 +698,75 @@ static const MCPhysReg FPArgRegs[] = {SH::FR4, SH::FR5, SH::FR6,  SH::FR7,
                                       SH::FR8, SH::FR9, SH::FR10, SH::FR11};
 static const MCPhysReg DPArgRegs[] = {SH::DR4, SH::DR6, SH::DR8, SH::DR10};
 
+/// Assign the argument parts with the Windows CE rules. The arguments fill
+/// 4-byte slots in order, with no alignment. The caller keeps a 16-byte home
+/// area for the first four slots, so the stack arguments start at offset 16.
+/// An integer word in the first four slots goes in r4-r7. A float in slot N
+/// (N < 4) goes in frN+4, and a double in slots N and N+1 (N even) goes in
+/// drN+4. Other words of the first four slots go in the home area. The
+/// structure result address is the first argument (r4). NumIntRegs returns
+/// the count of r4-r7 that the named arguments use, for va_start.
+void SuperHTargetLowering::analyzeWinCEArguments(
+    CCState &State, ArrayRef<MVT> VTs, ArrayRef<ISD::ArgFlagsTy> Flags,
+    unsigned &NumIntRegs) const {
+  static const MCPhysReg SlotFPRegs[] = {SH::FR4, SH::FR5, SH::FR6, SH::FR7};
+  static const MCPhysReg SlotDPRegs[] = {SH::DR4, SH::DR6};
+  const bool HasFPU = Subtarget.hasFPRegs();
+  // The home area: the memory of slots 0 to 3.
+  State.AllocateStack(16, Align(4));
+  unsigned Slot = 0;
+
+  for (unsigned I = 0, E = VTs.size(); I != E; ++I) {
+    MVT VT = VTs[I];
+    ISD::ArgFlagsTy F = Flags[I];
+    if (F.isByVal()) {
+      // clang passes structures as words, so this is only for IR input.
+      unsigned Words = alignTo(F.getByValSize(), 4) / 4;
+      if (Slot < 4)
+        Slot = 4;
+      int64_t Off = State.AllocateStack(Words * 4, Align(4));
+      State.addLoc(CCValAssign::getMem(I, VT, Off, VT, CCValAssign::Full));
+      Slot += Words;
+      continue;
+    }
+    unsigned Words = VT.getStoreSize() > 4 ? 2 : 1;
+    // The memory of the slot: the home area or the stack.
+    int64_t Off =
+        Slot < 4 ? int64_t(Slot) * 4 : State.AllocateStack(Words * 4, Align(4));
+    if (Slot < 4 && Slot + Words > 4)
+      State.AllocateStack((Slot + Words - 4) * 4, Align(4));
+
+    if (VT == MVT::f32 && HasFPU) {
+      if (Slot < 4)
+        State.addLoc(CCValAssign::getReg(I, VT, SlotFPRegs[Slot], VT,
+                                         CCValAssign::Full));
+      else
+        State.addLoc(CCValAssign::getMem(I, VT, Off, VT, CCValAssign::Full));
+    } else if (VT == MVT::f64) {
+      if (Slot % 2 == 0 && Slot + 2 <= 4)
+        State.addLoc(CCValAssign::getReg(I, VT, SlotDPRegs[Slot / 2], VT,
+                                         CCValAssign::Full));
+      else
+        State.addLoc(CCValAssign::getMem(I, VT, Off, VT, CCValAssign::Full));
+    } else {
+      // An integer word, or a float without an FPU.
+      CCValAssign::LocInfo Info = CCValAssign::Full;
+      if (VT != MVT::i32)
+        Info = VT == MVT::f32 ? CCValAssign::BCvt
+               : F.isSExt()   ? CCValAssign::SExt
+               : F.isZExt()   ? CCValAssign::ZExt
+                              : CCValAssign::AExt;
+      if (Slot < 4)
+        State.addLoc(
+            CCValAssign::getReg(I, VT, IntArgRegs[Slot], MVT::i32, Info));
+      else
+        State.addLoc(CCValAssign::getMem(I, VT, Off, MVT::i32, Info));
+    }
+    Slot += Words;
+  }
+  NumIntRegs = std::min(Slot, 4u);
+}
+
 /// Assign the argument parts with the GCC rules. A group is the parts of one
 /// original argument. NumIntRegs and NumFPRegs return the counts of r4-r7
 /// and fr4-fr11 that the arguments use, for va_start.
@@ -664,9 +775,17 @@ void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
                                             ArrayRef<unsigned> OrigIdx,
                                             unsigned &NumIntRegs,
                                             unsigned &NumFPRegs) const {
+  if (Subtarget.isTargetWinCE()) {
+    analyzeWinCEArguments(State, VTs, Flags, NumIntRegs);
+    NumFPRegs = 0;
+    return;
+  }
   const bool HasFPU = Subtarget.hasFPRegs();
-  const bool IsSH4 = Subtarget.hasSH4();
-  const bool SwapSingles = IsSH4 && Subtarget.isLittleEndian();
+  // GCC uses the SH-4 rules for the stack arguments on the SH-4 and on the
+  // SH-2A (TARGET_SH4 || TARGET_SH2A). It swaps the singles only on a
+  // little-endian SH-4.
+  const bool IsSH4 = Subtarget.hasSH4() || Subtarget.hasSH2A();
+  const bool SwapSingles = Subtarget.hasSH4() && Subtarget.isLittleEndian();
   unsigned IntCount = 0, FPCount = 0;
 
   for (unsigned I = 0, E = VTs.size(); I != E;) {
@@ -761,6 +880,11 @@ void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
   NumFPRegs = std::min(FPCount, 8u);
 }
 
+/// Return the return value convention of the subtarget.
+CCAssignFn *SuperHTargetLowering::getRetCC() const {
+  return Subtarget.isTargetWinCE() ? RetCC_SuperH_WinCE : RetCC_SuperH;
+}
+
 /// Return true if the result fits the return registers.
 bool SuperHTargetLowering::CanLowerReturn(
     CallingConv::ID CallConv, MachineFunction &MF, bool IsVarArg,
@@ -768,7 +892,7 @@ bool SuperHTargetLowering::CanLowerReturn(
     const Type *RetTy) const {
   SmallVector<CCValAssign, 4> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, Context);
-  return CCInfo.CheckReturn(Outs, RetCC_SuperH);
+  return CCInfo.CheckReturn(Outs, getRetCC());
 }
 
 /// Copy a value from a location to its type.
@@ -934,6 +1058,30 @@ void SuperHTargetLowering::saveVarArgRegisters(SDValue &Chain, const SDLoc &DL,
   FuncInfo->setVarArgsStackIndex(MFI.CreateFixedObject(4, StackArgSize, true));
 
   unsigned NumInt = 4 - NumIntRegs;
+  if (Subtarget.isTargetWinCE()) {
+    // The caller's home area holds the slots of r4-r7. The unnamed
+    // registers go there, so the slots and the stack arguments are one
+    // array.
+    if (NumInt == 0) {
+      FuncInfo->setVarArgsSaveIndex(FuncInfo->getVarArgsStackIndex());
+      return;
+    }
+    int FI = MFI.CreateFixedObject(NumInt * 4, NumIntRegs * 4, true);
+    FuncInfo->setVarArgsSaveIndex(FI);
+    SDValue Base = DAG.getFrameIndex(FI, MVT::i32);
+    for (unsigned I = 0; I != NumInt; ++I) {
+      Register VReg = RegInfo.createVirtualRegister(&SH::GPRRegClass);
+      RegInfo.addLiveIn(IntArgRegs[NumIntRegs + I], VReg);
+      SDValue V = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
+      SDValue Addr =
+          DAG.getMemBasePlusOffset(Base, TypeSize::getFixed(I * 4), DL);
+      Stores.push_back(
+          DAG.getStore(Chain, DL, V, Addr,
+                       MachinePointerInfo::getFixedStack(MF, FI, I * 4)));
+    }
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+    return;
+  }
   if (!Subtarget.hasFPRegs()) {
     if (NumInt == 0) {
       FuncInfo->setVarArgsSaveIndex(FuncInfo->getVarArgsStackIndex());
@@ -1017,7 +1165,7 @@ SDValue SuperHTargetLowering::lowerVASTART(SDValue Op,
   SDValue VAList = Op.getOperand(1);
   const Value *SV = cast<SrcValueSDNode>(Op.getOperand(2))->getValue();
 
-  if (!Subtarget.hasFPRegs()) {
+  if (Subtarget.usesPointerVAList()) {
     SDValue Save = DAG.getFrameIndex(FuncInfo->getVarArgsSaveIndex(), MVT::i32);
     return DAG.getStore(Chain, DL, Save, VAList, MachinePointerInfo(SV));
   }
@@ -1156,7 +1304,7 @@ SDValue SuperHTargetLowering::lowerCallResult(
   SmallVector<CCValAssign, 4> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
-  CCInfo.AnalyzeCallResult(Ins, RetCC_SuperH);
+  CCInfo.AnalyzeCallResult(Ins, getRetCC());
   for (const CCValAssign &VA : RVLocs) {
     SDValue V =
         DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(), InGlue);
@@ -1182,7 +1330,7 @@ SuperHTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
 
   SmallVector<CCValAssign, 4> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
-  CCInfo.AnalyzeReturn(Outs, RetCC_SuperH);
+  CCInfo.AnalyzeReturn(Outs, getRetCC());
 
   SDValue Glue;
   SmallVector<SDValue, 4> Ops = {Chain};

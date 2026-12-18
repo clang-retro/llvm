@@ -79,6 +79,16 @@ public:
   const Triple &getTargetTriple() const { return TargetTriple; }
   bool isLittleEndian() const { return TargetTriple.isLittleEndian(); }
 
+  /// Return true for Windows CE, which uses the Microsoft calling
+  /// convention: a 16-byte home area for r4-r7, argument slots, and the
+  /// structure result address in r4.
+  bool isTargetWinCE() const { return TargetTriple.isOSWinCE(); }
+
+  /// Return true if va_list is a pointer to the next argument word. This is
+  /// true without an FPU, and on Windows CE, where all the variable
+  /// arguments are in r4-r7 and the stack.
+  bool usesPointerVAList() const { return !HasFPU || isTargetWinCE(); }
+
   /// Return true if f32 values are in the floating-point registers.
   bool hasFPRegs() const { return HasFPU; }
 
@@ -94,7 +104,8 @@ public:
   /// Return the value of FPSCR.PR at function boundaries: 1 for -m4, 0 for
   /// -m4-single and -m4-single-only.
   bool getABIPrecisionDouble() const {
-    return hasDoubleRegs() && !FPUSingleDefault;
+    // Windows CE keeps FPSCR.PR at 0 (single precision) at calls.
+    return hasDoubleRegs() && !FPUSingleDefault && !isTargetWinCE();
   }
 
   /// Use the machine scheduler before register allocation, with the SH-4

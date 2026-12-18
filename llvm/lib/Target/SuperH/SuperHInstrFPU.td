@@ -6,7 +6,9 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// This file gives the FPU instructions of the SH-2E, SH-3E, SH-4 and SH-4A.
+// This file gives the FPU instructions of the SH-2E, SH-3E, SH-4, SH-4A and
+// SH-2A. The SH-2A FPU has the double-precision instructions and the pair
+// moves of the SH-4, but not fipr, ftrv, fsca, fsrra and frchg.
 //
 // FPSCR.PR selects single (0) or double (1) precision, and FPSCR.SZ selects
 // moves of one register (0) or of a register pair (1). The double forms and
@@ -190,8 +192,8 @@ def FMOVD_STX : Fnm<0xf007, (outs), (ins DRXD64:$Rm, R0C:$R0, GPR:$Rn),
 }
 } // SizeMode = SZPair
 
-// Vector instructions. They need PR = 0.
-let Precision = FPSingle in {
+// Vector instructions. They need PR = 0. The SH-2A FPU does not have them.
+let Precision = FPSingle, Predicates = [HasSH4FPU] in {
 // fipr fvm,fvn: fr[n+3] = dot product of fvm and fvn.
 def FIPR : Fvv<0xf0ed, (outs FV128:$Rn), (ins FV128:$src, FV128:$Rm),
                "fipr\t$Rm,$Rn"> {
@@ -217,6 +219,7 @@ def FSRRA : Fn<0xf07d, (outs FR32:$Rn), (ins FR32:$src), "fsrra\t$Rn"> {
 // The mode changes. frchg swaps the register banks.
 let Defs = [FPSCR] in {
 def FSCHG : F0<0xf3fd, (outs), (ins), "fschg">;
+let Predicates = [HasSH4FPU] in
 def FRCHG : F0<0xfbfd, (outs), (ins), "frchg">;
 let Predicates = [HasFPCHG] in
 def FPCHG : F0<0xf7fd, (outs), (ins), "fpchg">;

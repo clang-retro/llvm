@@ -20,7 +20,9 @@ using namespace llvm::opt;
 /// Returns the last GCC CPU option (-m1 to -m4a-single-only), or null.
 static const Arg *getCPUOption(const ArgList &Args) {
   return Args.getLastArg(options::OPT_m1, options::OPT_m2, options::OPT_m2e,
-                         options::OPT_m3, options::OPT_m3e, options::OPT_m4,
+                         options::OPT_m2a, options::OPT_m2a_nofpu,
+                         options::OPT_m2a_single,
+                         options::OPT_m2a_single_only, options::OPT_m3, options::OPT_m3e, options::OPT_m4,
                          options::OPT_m4_nofpu, options::OPT_m4_single,
                          options::OPT_m4_single_only, options::OPT_m4a,
                          options::OPT_m4a_nofpu, options::OPT_m4a_single,
@@ -37,8 +39,9 @@ static std::string getTripleCPU(const llvm::Triple &Triple) {
   case llvm::Triple::SuperHSubArch_1:
     return "sh1";
   case llvm::Triple::SuperHSubArch_2:
-  case llvm::Triple::SuperHSubArch_2a:
     return "sh2";
+  case llvm::Triple::SuperHSubArch_2a:
+    return "sh2a";
   case llvm::Triple::SuperHSubArch_2e:
     return "sh2e";
   case llvm::Triple::SuperHSubArch_3:
@@ -65,6 +68,12 @@ std::string superh::getSuperHTargetCPU(const ArgList &Args,
       return "sh2";
     case options::OPT_m2e:
       return "sh2e";
+    case options::OPT_m2a:
+    case options::OPT_m2a_single:
+    case options::OPT_m2a_single_only:
+      return "sh2a";
+    case options::OPT_m2a_nofpu:
+      return "sh2a-nofpu";
     case options::OPT_m3:
       return "sh3";
     case options::OPT_m3e:
@@ -83,7 +92,11 @@ std::string superh::getSuperHTargetCPU(const ArgList &Args,
   }
   if (const Arg *A = Args.getLastArg(options::OPT_mcpu_EQ))
     return A->getValue();
-  return getTripleCPU(Triple);
+  std::string CPU = getTripleCPU(Triple);
+  // Windows CE runs on SH-3 and SH-4 only.
+  if (Triple.isOSWinCE() && CPU != "sh4" && CPU != "sh4a")
+    return "sh3";
+  return CPU;
 }
 
 /// Adds the features of the FPU mode, fsca and fsrra.
@@ -93,10 +106,12 @@ void superh::getSuperHTargetFeatures(const Driver &D,
                                      std::vector<StringRef> &Features) {
   if (const Arg *A = getCPUOption(Args)) {
     switch (A->getOption().getID()) {
+    case options::OPT_m2a_single:
     case options::OPT_m4_single:
     case options::OPT_m4a_single:
       Features.push_back("+fpu-single");
       break;
+    case options::OPT_m2a_single_only:
     case options::OPT_m4_single_only:
     case options::OPT_m4a_single_only:
       Features.push_back("+fpu-single-only");
@@ -104,6 +119,9 @@ void superh::getSuperHTargetFeatures(const Driver &D,
     default:
       break;
     }
+  } else if (Triple.isOSWinCE()) {
+    // Windows CE keeps FPSCR.PR at 0 (single precision) at calls.
+    Features.push_back("+fpu-single");
   }
   if (const Arg *A = Args.getLastArg(options::OPT_mfsca, options::OPT_mno_fsca))
     Features.push_back(A->getOption().matches(options::OPT_mfsca) ? "+fsca"

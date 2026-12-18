@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "MinGW.h"
+#include "Arch/SuperH.h"
 #include "clang/Config/config.h"
 #include "clang/Driver/CommonArgs.h"
 #include "clang/Driver/Compilation.h"
@@ -160,6 +161,14 @@ void tools::MinGW::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     break;
   case llvm::Triple::alpha:
     CmdArgs.push_back("alphape");
+    break;
+  case llvm::Triple::shel:
+    // Windows CE on SuperH: the machine type is SH4 for an SH-4 CPU.
+    CmdArgs.push_back(
+        StringRef(tools::superh::getSuperHTargetCPU(Args, TC.getTriple()))
+                .starts_with("sh4")
+            ? "sh4pe"
+            : "shpe");
     break;
   default:
     D.Diag(diag::err_target_unknown_triple) << TC.getEffectiveTriple().str();

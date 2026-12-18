@@ -768,6 +768,31 @@ static uint64_t resolveCOFFMIPS(uint64_t Type, uint64_t Offset, uint64_t S,
   }
 }
 
+/// Returns true if the debug information resolver supports the SuperH COFF
+/// relocation \p Type.
+static bool supportsCOFFSH(uint64_t Type) {
+  switch (Type) {
+  case COFF::IMAGE_REL_SH3_SECREL:
+  case COFF::IMAGE_REL_SH3_DIRECT32:
+    return true;
+  default:
+    return false;
+  }
+}
+
+/// Resolves the SuperH COFF relocation \p Type. The addend is in the
+/// relocated field (\p LocData).
+static uint64_t resolveCOFFSH(uint64_t Type, uint64_t Offset, uint64_t S,
+                              uint64_t LocData, int64_t /*Addend*/) {
+  switch (Type) {
+  case COFF::IMAGE_REL_SH3_SECREL:
+  case COFF::IMAGE_REL_SH3_DIRECT32:
+    return (S + LocData) & 0xFFFFFFFF;
+  default:
+    llvm_unreachable("Invalid relocation type");
+  }
+}
+
 static bool supportsMachOX86_64(uint64_t Type) {
   return Type == MachO::X86_64_RELOC_UNSIGNED;
 }
@@ -878,6 +903,8 @@ getRelocationResolver(const ObjectFile &Obj) {
       static_assert(COFF::IMAGE_REL_PPC_SECREL == COFF::IMAGE_REL_MIPS_SECREL &&
                     COFF::IMAGE_REL_PPC_ADDR32 == COFF::IMAGE_REL_MIPS_REFWORD);
       return {supportsCOFFMIPS, resolveCOFFMIPS};
+    case Triple::shel:
+      return {supportsCOFFSH, resolveCOFFSH};
     default:
       return {nullptr, nullptr};
     }

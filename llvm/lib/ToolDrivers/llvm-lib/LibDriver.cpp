@@ -161,6 +161,9 @@ static Expected<COFF::MachineTypes> getCOFFFileMachine(MemoryBufferRef MB) {
       Machine != COFF::IMAGE_FILE_MACHINE_R4000 &&
       Machine != COFF::IMAGE_FILE_MACHINE_ALPHA &&
       Machine != COFF::IMAGE_FILE_MACHINE_POWERPC &&
+      Machine != COFF::IMAGE_FILE_MACHINE_SH3 &&
+      Machine != COFF::IMAGE_FILE_MACHINE_SH3DSP &&
+      Machine != COFF::IMAGE_FILE_MACHINE_SH4 &&
       Machine != COFF::IMAGE_FILE_MACHINE_ARMNT &&
       Machine != COFF::IMAGE_FILE_MACHINE_ARM &&
       Machine != COFF::IMAGE_FILE_MACHINE_THUMB && !COFF::isAnyArm64(Machine)) {
@@ -193,6 +196,8 @@ static Expected<COFF::MachineTypes> getBitcodeFileMachine(MemoryBufferRef MB) {
     return COFF::IMAGE_FILE_MACHINE_R4000;
   case Triple::alpha:
     return COFF::IMAGE_FILE_MACHINE_ALPHA;
+  case Triple::shel:
+    return getSuperHMachineType(T);
   case Triple::ppcle:
     return COFF::IMAGE_FILE_MACHINE_POWERPC;
   default:

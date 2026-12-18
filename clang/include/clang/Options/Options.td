@@ -7624,6 +7624,15 @@ let Flags = [TargetSpecific] in {
     HelpText<"Generate code for the SH-2 (SuperH only)">;
   def m2e : Flag<["-"], "m2e">, Group<m_superh_Features_Group>,
     HelpText<"Generate code for the SH-2E; double is float (SuperH only)">;
+  def m2a : Flag<["-"], "m2a">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-2A; double precision by default (SuperH only)">;
+  def m2a_nofpu : Flag<["-"], "m2a-nofpu">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-2A without the FPU (SuperH only)">;
+  def m2a_single : Flag<["-"], "m2a-single">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-2A; single precision by default (SuperH only)">;
+  def m2a_single_only : Flag<["-"], "m2a-single-only">,
+    Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the SH-2A; double is float (SuperH only)">;
   def m3 : Flag<["-"], "m3">, Group<m_superh_Features_Group>,
     HelpText<"Generate code for the SH-3 (SuperH only)">;
   def m3e : Flag<["-"], "m3e">, Group<m_superh_Features_Group>,

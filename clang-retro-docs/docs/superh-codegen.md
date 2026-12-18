@@ -15,7 +15,7 @@ other.
 | `char`, `short`, `int`, `long`, pointers | 1, 2, 4, 4, 4 | the size |
 | `long long` | 8 | 4 |
 | `float` | 4 | 4 |
-| `double` | 8 (4 with `-m2e`, `-m3e`, `-m4-single-only`) | 4 |
+| `double` | 8 (4 with `-m2e`, `-m3e`, `-m4-single-only`, `-m2a-single-only`) | 4 |
 | `long double` | 8 (the same format as a 64-bit `double`) | 4 |
 | `wchar_t` | 4 (`long`) | 4 |
 
@@ -36,15 +36,33 @@ other.
   SH-4, the registers of each pair change places: the first `float`
   argument goes in `fr5`, the second in `fr4`.
 - With a double-precision FPU, `double` arguments go in `dr4` to `dr10`.
+- On the SH-4 and the SH-2A, an argument that goes on the stack does not
+  use the remaining argument registers. Thus a later small argument can
+  still go in a register. Before the SH-4, the first argument on the stack
+  uses all the remaining registers. GCC has the same rules.
 - An integer result goes in `r0` (and `r1`). A `float` result goes in
   `fr0`. A `double` result goes in `dr0`. A complex result goes in
-  `fr0`/`fr1` or `dr0`/`dr2`.
+  `fr0`/`fr1` or `dr0`/`dr2` when the FPU has the type.
+- A 16-byte complex result that does not go in the FPU registers goes in
+  `r0` to `r3`. Examples are `_Complex double` without a double-precision
+  FPU, and `_Complex long long`. GCC does the same.
 - A structure of 1, 2, 4 or 8 bytes with an alignment of its size (at most
   4) is the same as an integer. A structure with one `float` or `double`
   member is the same as that member when there is an FPU.
 - Other structures are returned in memory. The caller gives the address in
   `r2`. As arguments, they go in words in the integer registers and on the
   stack.
+
+### Symbol names
+
+On the bare-metal ELF targets (no OS in the triple, for example
+`sh4-unknown-elf` and `sheb-unknown-elf`), the compiler puts `_` before
+each C name, as GCC `sh-elf` does. Thus `main` is `_main` in the object
+file. The KallistiOS (Dreamcast) and newlib `sh-elf` libraries use this
+rule. clang defines `__USER_LABEL_PREFIX__` as `_`. The data layout uses
+the mangling mode `m:_`.
+
+On Linux and the BSDs, the names do not change.
 
 ### Variable arguments
 
@@ -76,6 +94,23 @@ the other precision. It sets the ABI mode again before each call and
 return. On the SH-4A, the change is `fpchg`. On the SH-4, the change is
 `sts fpscr`, an `xor` of the `PR` bit and `lds fpscr`.
 
+## SH-2A
+
+On the SH-2A, the code generator uses these instructions:
+
+| Instructions | Use |
+| --- | --- |
+| `movi20`, `movi20s` | Constants of 20 bits, and of 20 bits shifted left by 8. They replace literal pool loads and two-instruction sequences. |
+| `mov.b`, `mov.w`, `mov.l` with a 12-bit displacement | Loads and stores with a displacement that the 16-bit forms do not reach, and stack slots far from the stack pointer. The 16-bit forms come first when they fit. |
+| `movu.b`, `movu.w` | Zero-extending loads, also with a zero displacement. They replace a load and an `extu`. |
+| `fmov.s` with a 12-bit displacement | `float` loads and stores, and `float` spills. |
+| `divs`, `divu` | `int` division and remainder, as GCC does. There is no call to `__sdivsi3`. |
+| `mulr` | `int` multiply without `MACL`. |
+| `shad`, `shld` | Shifts by a variable count, as on the SH-3. |
+| `bset`, `bclr` | Set or clear one of bits 0 to 7, without `r0`. |
+| `movrt` | The inverse of `T` as an integer. |
+| `jsr/n`, `rts/n` | A call or a return that has no instruction for its delay slot. They replace `jsr` or `rts` and a `nop`. |
+
 ## Passes
 
 | Pass | Function |
@@ -84,7 +119,7 @@ return. On the SH-4A, the change is `fpchg`. On the SH-4, the change is
 | `superh-fixed-regs` | Changes the operands that must be in `r0` or `fr0` to the physical register, with copies. This prevents register allocation failures. |
 | `superh-fpscr-mode` | Sets the `FPSCR.PR` mode for each FP instruction. |
 | `superh-cp-islands` | Puts the constants in literal pools in the code, and makes the branches that are out of range longer. |
-| `superh-delay-slot-filler` | Moves an instruction into the delay slot of each branch, call and return. If no instruction is safe, it puts a `nop`. |
+| `superh-delay-slot-filler` | Moves an instruction into the delay slot of each branch, call and return. If no instruction is safe, it puts a `nop`, or on the SH-2A it uses `jsr/n` or `rts/n`. |
 
 ### Literal pools
 
@@ -132,7 +167,8 @@ the value in the field to `r_addend` for these relocations.
 | Assembler | `llvm/test/MC/SuperH` |
 | Disassembler | `llvm/test/MC/Disassembler/SuperH` |
 | clang | `clang/test/CodeGen/superh-*.c`, `clang/test/Driver/superh-*.c`, `clang/test/Preprocessor/superh-*.c` |
-| Programs in `qemu-sh4` | `llvm/utils/clang-retro/superh-qemu` |
+| Programs in `qemu-sh4` and in the GNU simulator | `llvm/utils/clang-retro/superh-qemu` |
+| Comparison with GNU binutils | `llvm/utils/clang-retro/superh-isa` |
 
 The `qemu-sh4` tests build each program with GCC and with clang (`-O0` and
 `-O2`) and compare the output. The `split` test links the clang and GCC
@@ -141,6 +177,20 @@ objects in each mix, to check the ABI. To run them, install
 
 ```sh
 CLANG=build/bin/clang llvm/utils/clang-retro/superh-qemu/run.sh
+```
+
+qemu does not have the SH-2A. For the SH-2A and for the `sh-elf` ABI, the
+tests use the GNU SuperH simulator `sh-elf-run`, which is part of the GDB
+source. The simulator also runs the SH-2, SH-3 and SH-4 programs in the
+two byte orders. Install
+`gcc-sh-elf`, `libnewlib-sh-elf-dev` and `binutils-sh-elf`, build the
+simulator (refer to the workflow), then:
+
+```sh
+CLANG=build/bin/clang GCC=sh-elf-gcc GCCFLAGS=-m2a LDFLAGS= \
+  QEMU=sh-elf-run SYSROOT=/usr/sh-elf TRIPLE=sheb-unknown-elf \
+  CFLAGS="-fno-pic -m2a -isystem /usr/sh-elf/include" \
+  llvm/utils/clang-retro/superh-qemu/run.sh
 ```
 
 The `clang-retro SuperH tests` workflow runs all these tests.

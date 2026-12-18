@@ -7,7 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // The disassembler reads one 16-bit word and decodes it with the generated
-// tables. The FPU instructions decode to their single-precision forms, as
+// tables. If the word is not a 16-bit instruction, it reads a second word
+// and decodes the two words as a 32-bit SH-2A instruction. The FPU instructions decode to their single-precision forms, as
 // in GNU objdump, because FPSCR selects the form at run time.
 //
 //===----------------------------------------------------------------------===//
@@ -42,7 +43,7 @@ public:
                      bool IsLittleEndian)
       : MCDisassembler(STI, Ctx), IsLittleEndian(IsLittleEndian) {}
 
-  /// Decode the 16-bit word at the start of \p Bytes.
+  /// Decode the instruction at the start of \p Bytes.
   DecodeStatus getInstruction(MCInst &Instr, uint64_t &Size,
                               ArrayRef<uint8_t> Bytes, uint64_t Address,
                               raw_ostream &CStream) const override;
@@ -176,6 +177,48 @@ static DecodeStatus decodePCRel(MCInst &MI, unsigned Field, uint64_t Address,
   return MCDisassembler::Success;
 }
 
+/// Add the immediate of movi20 (\p Shift = 0) or movi20s (\p Shift = 8):
+/// the sign-extended 20-bit field shifted left by \p Shift.
+template <unsigned Shift>
+static DecodeStatus decodeImm20(MCInst &MI, unsigned Field, uint64_t Address,
+                                const MCDisassembler *Decoder) {
+  MI.addOperand(MCOperand::createImm(SignExtend64<20>(Field) * (1 << Shift)));
+  return MCDisassembler::Success;
+}
+
+/// Decode the 32-bit fmov of the SH-2A FPU. The single form and the pair
+/// form have the same encoding. As GNU objdump does, select the pair form
+/// (fmov.d, displacement times 8) when the register field is even, and the
+/// single form (fmov.s, displacement times 4) when it is odd.
+static DecodeStatus decodeFMov32(MCInst &MI, uint32_t Insn, uint64_t Address,
+                                 const MCDisassembler *Decoder) {
+  const unsigned N = (Insn >> 24) & 0xf;
+  const unsigned M = (Insn >> 20) & 0xf;
+  const unsigned Disp = Insn & 0xfff;
+  const bool IsLoad = ((Insn >> 12) & 0xf) == 0x7;
+  const unsigned FReg = IsLoad ? N : M;
+  const unsigned Base = IsLoad ? M : N;
+  const bool IsPair = (FReg & 1) == 0 &&
+                      Decoder->getSubtargetInfo().hasFeature(
+                          SuperH::FeatureFPUDouble);
+  const MCOperand FOp = MCOperand::createReg(
+      IsPair ? DRXDDecoderTable[FReg] : FRDecoderTable[FReg]);
+  const MCOperand BaseOp = MCOperand::createReg(GPRDecoderTable[Base]);
+  const MCOperand DispOp =
+      MCOperand::createImm(int64_t(Disp) * (IsPair ? 8 : 4));
+  if (IsLoad) {
+    MI.setOpcode(IsPair ? SH::FMOVD_LDD12 : SH::FMOVS_LDD12);
+    MI.addOperand(FOp);
+    MI.addOperand(BaseOp);
+  } else {
+    MI.setOpcode(IsPair ? SH::FMOVD_STD12 : SH::FMOVS_STD12);
+    MI.addOperand(FOp);
+    MI.addOperand(BaseOp);
+  }
+  MI.addOperand(DispOp);
+  return MCDisassembler::Success;
+}
+
 #include "SuperHGenDisassemblerTables.inc"
 
 DecodeStatus SuperHDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
@@ -186,15 +229,29 @@ DecodeStatus SuperHDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
     Size = 0;
     return MCDisassembler::Fail;
   }
+  const llvm::endianness E =
+      IsLittleEndian ? llvm::endianness::little : llvm::endianness::big;
   Size = 2;
-  uint16_t Insn = support::endian::read<uint16_t>(
-      Bytes.data(),
-      IsLittleEndian ? llvm::endianness::little : llvm::endianness::big);
-  // The double-precision table has the same encodings as the main table.
-  // It is for the assembler only.
+  uint16_t Insn = support::endian::read<uint16_t>(Bytes.data(), E);
+  // The double-precision tables have the same encodings as the main tables.
+  // They are for the assembler only.
   (void)DecoderTableSuperHDouble16;
-  return decodeInstruction(DecoderTableSuperH16, Instr, Insn, Address, this,
-                           STI);
+  (void)DecoderTableSuperHDouble32;
+  DecodeStatus Result = decodeInstruction(DecoderTableSuperH16, Instr, Insn,
+                                          Address, this, STI);
+  if (Result != MCDisassembler::Fail || Bytes.size() < 4)
+    return Result;
+
+  // A 32-bit SH-2A instruction: the first word is the high half.
+  uint32_t Insn32 =
+      (uint32_t(Insn) << 16) |
+      support::endian::read<uint16_t>(Bytes.data() + 2, E);
+  Instr.clear();
+  Result = decodeInstruction(DecoderTableSuperH32, Instr, Insn32, Address,
+                             this, STI);
+  if (Result != MCDisassembler::Fail)
+    Size = 4;
+  return Result;
 }
 
 /// Make the disassembler of the big-endian target.

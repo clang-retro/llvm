@@ -35,7 +35,7 @@ define void @stack_args() {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI0_0:
-; CHECK-NEXT:    .long use6
+; CHECK-NEXT:    .long _use6
 ;
 ; EB-LABEL: stack_args:
 ; EB:       ! %bb.0:
@@ -58,7 +58,7 @@ define void @stack_args() {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI0_0:
-; EB-NEXT:    .long use6
+; EB-NEXT:    .long _use6
 ;
 ; SH3-LABEL: stack_args:
 ; SH3:       ! %bb.0:
@@ -81,7 +81,7 @@ define void @stack_args() {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI0_0:
-; SH3-NEXT:    .long use6
+; SH3-NEXT:    .long _use6
   call void @use6(i32 1, i32 2, i32 3, i32 4, i32 5, i32 6)
   ret void
 }
@@ -104,7 +104,7 @@ define void @split_i64(i64 %x) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI1_0:
-; CHECK-NEXT:    .long usel
+; CHECK-NEXT:    .long _usel
 ;
 ; EB-LABEL: split_i64:
 ; EB:       ! %bb.0:
@@ -121,7 +121,7 @@ define void @split_i64(i64 %x) {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI1_0:
-; EB-NEXT:    .long usel
+; EB-NEXT:    .long _usel
 ;
 ; SH3-LABEL: split_i64:
 ; SH3:       ! %bb.0:
@@ -138,7 +138,7 @@ define void @split_i64(i64 %x) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI1_0:
-; SH3-NEXT:    .long usel
+; SH3-NEXT:    .long _usel
   call void @usel(i32 1, i64 %x, i32 2)
   ret void
 }
@@ -159,7 +159,7 @@ define void @floats(float %a, float %b, float %c) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI2_0:
-; CHECK-NEXT:    .long usef
+; CHECK-NEXT:    .long _usef
 ;
 ; EB-LABEL: floats:
 ; EB:       ! %bb.0:
@@ -175,7 +175,7 @@ define void @floats(float %a, float %b, float %c) {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI2_0:
-; EB-NEXT:    .long usef
+; EB-NEXT:    .long _usef
 ;
 ; SH3-LABEL: floats:
 ; SH3:       ! %bb.0:
@@ -191,7 +191,7 @@ define void @floats(float %a, float %b, float %c) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI2_0:
-; SH3-NEXT:    .long usef
+; SH3-NEXT:    .long _usef
   call void @usef(float %c, float %b, float %a)
   ret void
 }
@@ -215,7 +215,7 @@ define void @doubles(float %a, double %b, double %c) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI3_0:
-; CHECK-NEXT:    .long used
+; CHECK-NEXT:    .long _used
 ;
 ; EB-LABEL: doubles:
 ; EB:       ! %bb.0:
@@ -234,7 +234,7 @@ define void @doubles(float %a, double %b, double %c) {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI3_0:
-; EB-NEXT:    .long used
+; EB-NEXT:    .long _used
 ;
 ; SH3-LABEL: doubles:
 ; SH3:       ! %bb.0:
@@ -255,7 +255,7 @@ define void @doubles(float %a, double %b, double %c) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI3_0:
-; SH3-NEXT:    .long used
+; SH3-NEXT:    .long _used
   call void @used(float %a, double %c, double %b)
   ret void
 }
@@ -277,7 +277,7 @@ define i64 @call_ret64() {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI4_0:
-; CHECK-NEXT:    .long retl
+; CHECK-NEXT:    .long _retl
 ;
 ; EB-LABEL: call_ret64:
 ; EB:       ! %bb.0:
@@ -295,7 +295,7 @@ define i64 @call_ret64() {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI4_0:
-; EB-NEXT:    .long retl
+; EB-NEXT:    .long _retl
 ;
 ; SH3-LABEL: call_ret64:
 ; SH3:       ! %bb.0:
@@ -313,7 +313,7 @@ define i64 @call_ret64() {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI4_0:
-; SH3-NEXT:    .long retl
+; SH3-NEXT:    .long _retl
   %r = call i64 @retl()
   %s = add i64 %r, 1
   ret i64 %s
@@ -332,7 +332,7 @@ define void @call_sret(ptr %p) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI5_0:
-; CHECK-NEXT:    .long sret
+; CHECK-NEXT:    .long _sret
 ;
 ; EB-LABEL: call_sret:
 ; EB:       ! %bb.0:
@@ -346,7 +346,7 @@ define void @call_sret(ptr %p) {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI5_0:
-; EB-NEXT:    .long sret
+; EB-NEXT:    .long _sret
 ;
 ; SH3-LABEL: call_sret:
 ; SH3:       ! %bb.0:
@@ -360,7 +360,7 @@ define void @call_sret(ptr %p) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI5_0:
-; SH3-NEXT:    .long sret
+; SH3-NEXT:    .long _sret
   call void @sret(ptr sret([16 x i8]) %p)
   ret void
 }
@@ -382,7 +382,7 @@ define void @call_arr([3 x i32] %a) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI6_0:
-; CHECK-NEXT:    .long arr
+; CHECK-NEXT:    .long _arr
 ;
 ; EB-LABEL: call_arr:
 ; EB:       ! %bb.0:
@@ -399,7 +399,7 @@ define void @call_arr([3 x i32] %a) {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI6_0:
-; EB-NEXT:    .long arr
+; EB-NEXT:    .long _arr
 ;
 ; SH3-LABEL: call_arr:
 ; SH3:       ! %bb.0:
@@ -416,7 +416,7 @@ define void @call_arr([3 x i32] %a) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI6_0:
-; SH3-NEXT:    .long arr
+; SH3-NEXT:    .long _arr
   call void @arr(i32 0, [3 x i32] %a)
   ret void
 }
@@ -446,7 +446,7 @@ define i32 @callee_saved(i32 %a, i32 %b) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI7_0:
-; CHECK-NEXT:    .long use4
+; CHECK-NEXT:    .long _use4
 ;
 ; EB-LABEL: callee_saved:
 ; EB:       ! %bb.0:
@@ -471,7 +471,7 @@ define i32 @callee_saved(i32 %a, i32 %b) {
 ; EB-NEXT:    .p2align 2
 ; EB-NEXT:  ! %bb.1:
 ; EB-NEXT:  .LCPI7_0:
-; EB-NEXT:    .long use4
+; EB-NEXT:    .long _use4
 ;
 ; SH3-LABEL: callee_saved:
 ; SH3:       ! %bb.0:
@@ -496,7 +496,7 @@ define i32 @callee_saved(i32 %a, i32 %b) {
 ; SH3-NEXT:    .p2align 2
 ; SH3-NEXT:  ! %bb.1:
 ; SH3-NEXT:  .LCPI7_0:
-; SH3-NEXT:    .long use4
+; SH3-NEXT:    .long _use4
   call void @use4(i32 %b, i32 %a, i32 0, i32 0)
   %s = add i32 %a, %b
   ret i32 %s
@@ -573,4 +573,33 @@ define double @dret(double %a, double %b) {
 ; SH3-NEXT:    rts
 ; SH3-NEXT:    mov r6,r0
   ret double %b
+}
+
+; GCC returns a 16-byte complex value (DCmode without a double FPU, and
+; CDImode) in r0 to r3.
+define { i64, i64 } @ret_cdi() {
+; CHECK-LABEL: ret_cdi:
+; CHECK:       ! %bb.0:
+; CHECK-NEXT:    mov #1,r0
+; CHECK-NEXT:    mov #0,r1
+; CHECK-NEXT:    mov #2,r2
+; CHECK-NEXT:    rts
+; CHECK-NEXT:    mov #0,r3
+;
+; EB-LABEL: ret_cdi:
+; EB:       ! %bb.0:
+; EB-NEXT:    mov #0,r0
+; EB-NEXT:    mov #1,r1
+; EB-NEXT:    mov #0,r2
+; EB-NEXT:    rts
+; EB-NEXT:    mov #2,r3
+;
+; SH3-LABEL: ret_cdi:
+; SH3:       ! %bb.0:
+; SH3-NEXT:    mov #1,r0
+; SH3-NEXT:    mov #0,r1
+; SH3-NEXT:    mov #2,r2
+; SH3-NEXT:    rts
+; SH3-NEXT:    mov #0,r3
+  ret { i64, i64 } { i64 1, i64 2 }
 }

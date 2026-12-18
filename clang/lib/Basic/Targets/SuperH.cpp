@@ -38,6 +38,8 @@ static constexpr SHCPUInfo CPUInfo[] = {
     {{"sh1"}, 1, false, false, FK::None},
     {{"sh2"}, 2, false, false, FK::None},
     {{"sh2e"}, 2, false, false, FK::Single},
+    {{"sh2a"}, 2, false, true, FK::Double},
+    {{"sh2a-nofpu"}, 2, false, true, FK::None},
     {{"sh3"}, 3, false, false, FK::None},
     {{"sh3e"}, 3, false, false, FK::Single},
     {{"sh4"}, 4, false, false, FK::Double},
@@ -72,6 +74,10 @@ SuperHTargetInfo::SuperHTargetInfo(const llvm::Triple &Triple,
   WIntType = UnsignedInt;
   Char32Type = UnsignedInt;
   SigAtomicType = SignedInt;
+  // GCC sh-elf (bare metal, KallistiOS) puts "_" before the C names. The
+  // data layout ("m:_") does the same for the symbols.
+  if (Triple.isOSBinFormatELF() && Triple.getOS() == llvm::Triple::UnknownOS)
+    UserLabelPrefix = "_";
   resetDataLayout();
 }
 
@@ -122,7 +128,8 @@ bool SuperHTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
   return true;
 }
 
-/// Returns true for "sh", the ISA levels of the CPU and the FPU kinds.
+/// Returns true for "sh", the ISA levels of the CPU, "sh2a" and the FPU
+/// kinds.
 bool SuperHTargetInfo::hasFeature(StringRef Feature) const {
   return llvm::StringSwitch<bool>(Feature)
       .Case("sh", true)
@@ -130,6 +137,7 @@ bool SuperHTargetInfo::hasFeature(StringRef Feature) const {
       .Case("sh3", ISA >= 3)
       .Case("sh4", ISA >= 4)
       .Case("sh4a", IsSH4A)
+      .Case("sh2a", IsSH2A)
       .Case("fpu", FPU != FK::None)
       .Case("fpu-double", FPU == FK::Double && !SingleOnly)
       .Case("fpu-single", SingleDefault)
@@ -201,7 +209,15 @@ void SuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
     Builder.defineMacro("__SH1__");
     break;
   case 2:
-    if (HasFPU) {
+    if (IsSH2A) {
+      Builder.defineMacro("__SH2A__");
+      if (FPU == FK::Double && !SingleOnly)
+        Builder.defineMacro(SingleDefault ? "__SH2A_SINGLE__"
+                                          : "__SH2A_DOUBLE__");
+      else
+        Builder.defineMacro(HasFPU ? "__SH2A_SINGLE_ONLY__"
+                                   : "__SH2A_NOFPU__");
+    } else if (HasFPU) {
       Builder.defineMacro("__SH2E__");
     } else {
       Builder.defineMacro("__sh2__");
@@ -236,4 +252,51 @@ void SuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
   if (FPU == FK::Double && !SingleOnly)
     Builder.defineMacro("__SH_FPU_DOUBLE__");
   Builder.defineMacro("__SH_ATOMIC_MODEL_NONE__");
+}
+
+/// Makes the target. The Microsoft compilers align 64-bit integers and
+/// double to 8 bytes.
+WinCESuperHTargetInfo::WinCESuperHTargetInfo(const llvm::Triple &Triple,
+                                             const TargetOptions &Opts)
+    : WindowsTargetInfo<SuperHTargetInfo>(Triple, Opts) {
+  LongLongAlign = 64;
+  DoubleAlign = 64;
+  LongDoubleAlign = 64;
+  SuitableAlign = 64;
+  // Windows CE uses emulated TLS (__emutls_get_address).
+  TLSSupported = true;
+  TheCXXABI.set(TargetCXXABI::GenericItanium);
+}
+
+/// Defines the macros. The Windows CE build files of SuperH define SHx,
+/// SH3 or SH4, and _SH3_ or _SH4_. _M_SH is the macro of the compiler.
+void WinCESuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
+                                             MacroBuilder &Builder) const {
+  WindowsTargetInfo<SuperHTargetInfo>::getTargetDefines(Opts, Builder);
+  Builder.defineMacro("SHx");
+  Builder.defineMacro("_SHX_");
+  Builder.defineMacro("_M_SH");
+  if (getISA() >= 4) {
+    Builder.defineMacro("SH4");
+    Builder.defineMacro("_SH4_");
+  } else {
+    Builder.defineMacro("SH3");
+    Builder.defineMacro("_SH3_");
+  }
+}
+
+/// Ignores __stdcall, __thiscall, __fastcall and __vectorcall.
+TargetInfo::CallingConvCheckResult
+WinCESuperHTargetInfo::checkCallingConvention(CallingConv CC) const {
+  switch (CC) {
+  case CC_X86StdCall:
+  case CC_X86ThisCall:
+  case CC_X86FastCall:
+  case CC_X86VectorCall:
+    return CCCR_Ignore;
+  case CC_C:
+    return CCCR_OK;
+  default:
+    return CCCR_Warning;
+  }
 }

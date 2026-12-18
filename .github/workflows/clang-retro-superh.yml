@@ -1,9 +1,12 @@
 # Build llc, clang and lld with only the SuperH back end and run the SuperH
 # tests: llvm/test/CodeGen/SuperH, llvm/test/MC/SuperH,
 # llvm/test/MC/Disassembler/SuperH, clang/test/CodeGen/superh-*.c,
-# clang/test/Driver/superh-*.c and clang/test/Preprocessor/superh-*.c.
-# Then run the programs of llvm/utils/clang-retro/superh-qemu in qemu-sh4
-# and compare their output with GCC.
+# clang/test/Driver/superh-*.c, clang/test/Preprocessor/superh-*.c and
+# lld/test/COFF/superh-* (Windows CE). Then compare the assembler and the
+# disassembler with GNU binutils for each CPU
+# (llvm/utils/clang-retro/superh-isa), and run the programs of
+# llvm/utils/clang-retro/superh-qemu in qemu-sh4 (SH-4, SH-4A) and in the GNU
+# SuperH simulator (SH-2A and the sh-elf ABI), and compare their output with GCC.
 #
 # A pull request runs this workflow only when it changes the SuperH back end,
 # the SuperH linker, their tests or the shared files that they depend on. A
@@ -18,6 +21,7 @@ on:
       - 'llvm/test/MC/SuperH/**'
       - 'llvm/test/MC/Disassembler/SuperH/**'
       - 'llvm/utils/clang-retro/superh-qemu/**'
+      - 'llvm/utils/clang-retro/superh-isa/**'
       - 'llvm/include/llvm/MC/MCELFObjectWriter.h'
       - 'llvm/include/llvm/TargetParser/SuperHTargetParser.h'
       - 'llvm/lib/TargetParser/SuperHTargetParser.cpp'
@@ -25,6 +29,8 @@ on:
       - 'llvm/include/llvm/TargetParser/Triple.h'
       - 'llvm/lib/TargetParser/Triple.cpp'
       - 'llvm/lib/TargetParser/TargetDataLayout.cpp'
+      - 'llvm/include/llvm/IR/DataLayout.h'
+      - 'llvm/lib/IR/DataLayout.cpp'
       - 'llvm/lib/CodeGen/SelectionDAG/**'
       - 'llvm/include/llvm/BinaryFormat/ELF.h'
       - 'llvm/include/llvm/BinaryFormat/ELFRelocs/SuperH.def'
@@ -39,6 +45,19 @@ on:
       - 'clang/test/Preprocessor/superh-*'
       - 'lld/ELF/Arch/SuperH.cpp'
       - 'lld/test/ELF/superh-*'
+      - 'lld/COFF/Chunks.*'
+      - 'lld/COFF/InputFiles.cpp'
+      - 'lld/MinGW/Driver.cpp'
+      - 'lld/Common/DriverDispatcher.cpp'
+      - 'llvm/lib/CodeGen/AsmPrinter/CodeViewDebug.cpp'
+      - 'lld/test/COFF/superh-*'
+      - 'llvm/include/llvm/BinaryFormat/COFF.h'
+      - 'llvm/include/llvm/Object/WindowsMachineFlag.h'
+      - 'llvm/lib/Object/COFFObjectFile.cpp'
+      - 'llvm/lib/Object/WindowsMachineFlag.cpp'
+      - 'llvm/lib/MC/WinCOFFObjectWriter.cpp'
+      - 'llvm/lib/ToolDrivers/llvm-dlltool/**'
+      - 'clang/lib/Driver/ToolChains/MinGW.cpp'
       - '.github/workflows/clang-retro-superh.yml'
   push:
     branches: [main]
@@ -69,13 +88,35 @@ jobs:
         run: |
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build ccache clang lld \
-            gcc-sh4-linux-gnu libc6-dev-sh4-cross qemu-user
+            gcc-sh4-linux-gnu libc6-dev-sh4-cross qemu-user \
+            gcc-sh-elf libnewlib-sh-elf-dev binutils-sh-elf libreadline-dev
           pip install --user 'cmake>=3.31'
       - uses: actions/cache@v6
         with:
           path: .ccache
           key: ccache-superh-${{ github.sha }}
           restore-keys: ccache-superh-
+      # The GNU SuperH simulator (sh-elf-run) runs the SH-2A programs. qemu
+      # does not have the SH-2A. The simulator is built from the GDB source.
+      # The simulator needs the readline library (libreadline-dev).
+      - uses: actions/cache@v6
+        id: sim-cache
+        with:
+          path: ~/sh-sim
+          key: sh-sim-gdb-18.1
+      - name: Build the GNU SuperH simulator
+        if: steps.sim-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -sSLO https://ftp.gnu.org/gnu/gdb/gdb-18.1.tar.xz
+          echo "cd9fc3fe2b47743840e42c1592d3d87f8302eb18639c0b8b4ba0898002e2348f  gdb-18.1.tar.xz" | sha256sum -c -
+          tar xf gdb-18.1.tar.xz
+          mkdir sim-build && cd sim-build
+          ../gdb-18.1/configure --target=sh-elf --prefix="$HOME/sh-sim" \
+            --disable-gdb --disable-gdbserver --disable-binutils --disable-ld \
+            --disable-gas --disable-gprof --disable-nls --disable-werror \
+            --disable-libdecnumber --disable-sim-hardware
+          make -j"$(nproc)" all-sim
+          make install-sim
       - name: Configure
         run: |
           cmake -G Ninja -S llvm -B build \
@@ -91,17 +132,51 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llc llvm-mc clang lld FileCheck not count split-file llvm-objcopy llvm-readobj llvm-readelf llvm-objdump llvm-config
+        run: ninja -C build llc llvm-mc clang lld FileCheck not count split-file llvm-objcopy llvm-readobj llvm-readelf llvm-objdump llvm-config llvm-dlltool
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/SuperH llvm/test/MC/SuperH \
             llvm/test/MC/Disassembler/SuperH
           build/bin/llvm-lit -sv clang/test/CodeGen/superh-*.c \
             clang/test/Driver/superh-*.c clang/test/Preprocessor/superh-*.c
+          build/bin/llvm-lit -sv lld/test/COFF/superh-*
+      - name: Compare the assembler and the disassembler with GNU binutils
+        run: |
+          set -e
+          C=llvm/utils/clang-retro/superh-isa/compare-gnu.py
+          for p in sh:sh1 sh2:sh2 sh2e:sh2e sh2a:sh2a sh2a-nofpu:sh2a-nofpu \
+                   sh3:sh3 sh3e:sh3e sh4:sh4 sh4-nofpu:sh4-nofpu sh4a:sh4a \
+                   sh4a-nofpu:sh4a-nofpu; do
+            for e in big little; do
+              python3 $C --bin build/bin "${p%%:*}" "${p##*:}" $e half
+            done
+          done
+          for c in sh2a sh2a-nofpu; do
+            for e in big little; do
+              python3 $C --bin build/bin $c $c $e w32
+            done
+          done
       - name: Run programs in qemu-sh4
         run: |
           CLANG=$PWD/build/bin/clang llvm/utils/clang-retro/superh-qemu/run.sh
           CLANG=$PWD/build/bin/clang CFLAGS="-fno-pic -m4a" \
             llvm/utils/clang-retro/superh-qemu/run.sh
+      - name: Run programs in the GNU SuperH simulator (sh-elf)
+        run: |
+          # SH-2A is big-endian only. The other CPUs also run in little
+          # endian. This checks the sh-elf ABI ("_" before the C names).
+          sim() {
+            CLANG=$PWD/build/bin/clang GCC=sh-elf-gcc GCCFLAGS="$1 $2" LDFLAGS= \
+              QEMU=$HOME/sh-sim/bin/sh-elf-run SYSROOT=/usr/sh-elf \
+              TRIPLE=$3 \
+              CFLAGS="-fno-pic $2 -isystem /usr/sh-elf/include" \
+              llvm/utils/clang-retro/superh-qemu/run.sh
+          }
+          for m in -m2a -m2a-nofpu -m2a-single -m2 -m4; do
+            sim -mb $m sheb-unknown-elf
+          done
+          for m in -m2 -m3 -m4; do
+            sim -ml $m sh-unknown-elf
+          done
       - run: ccache -s
         if: always()

@@ -25,7 +25,7 @@ define void @big_frame() {
 ; CHECK-NEXT:  .LCPI0_1:
 ; CHECK-NEXT:    .word 2004 ! 0x7d4
 ; CHECK-NEXT:  .LCPI0_2:
-; CHECK-NEXT:    .long take
+; CHECK-NEXT:    .long _take
   %x = alloca [2000 x i8]
   call void @take(ptr %x)
   ret void
@@ -53,7 +53,7 @@ define void @dyn_alloca(i32 %n) {
 ; CHECK-NEXT:    .p2align 2
 ; CHECK-NEXT:  ! %bb.1:
 ; CHECK-NEXT:  .LCPI1_0:
-; CHECK-NEXT:    .long take
+; CHECK-NEXT:    .long _take
   %x = alloca i8, i32 %n
   call void @take(ptr %x)
   ret void

@@ -35,8 +35,11 @@ struct D1 rd1(void) { struct D1 s = {1}; return s; }
 // NOFPU-LABEL: define{{.*}} i64 @rcf()
 _Complex float rcf(void) { return 0; }
 // FPU-LABEL: define{{.*}} { double, double } @rcd()
-// NOFPU-LABEL: define{{.*}} void @rcd(ptr {{.*}}sret
+// NOFPU-LABEL: define{{.*}} { double, double } @rcd()
 _Complex double rcd(void) { return 0; }
+// GCC returns a 16-byte complex value in r0 to r3, not in memory.
+// CHECK-LABEL: define{{.*}} { i64, i64 } @rcll()
+_Complex long long rcll(void) { return 0; }
 
 // CHECK-LABEL: define{{.*}} void @a12([3 x i32]
 void a12(struct S12 s) {}
@@ -57,4 +60,24 @@ double vad(int n, ...) {
   double d = __builtin_va_arg(ap, double);
   __builtin_va_end(ap);
   return d;
+}
+
+// Before the SH-4, a value of more than 4 bytes on the stack ends the
+// integer save area. The SH-4 and the SH-2A keep it, as in GCC.
+// RUN: %clang_cc1 -triple sheb-unknown-elf -target-cpu sh3e -emit-llvm -o - %s | FileCheck %s --check-prefix=PRESH4
+// RUN: %clang_cc1 -triple sheb-unknown-elf -target-cpu sh2a -emit-llvm -o - %s | FileCheck %s --check-prefix=SH4STACK
+// RUN: %clang_cc1 -triple sh4-unknown-elf -target-cpu sh4 -emit-llvm -o - %s | FileCheck %s --check-prefix=SH4STACK
+// PRESH4-LABEL: define{{.*}} i64 @vall(
+// PRESH4: vaarg.on_stack:
+// PRESH4-NEXT: [[LIM:%.*]] = load ptr, ptr %next_o_limit
+// PRESH4-NEXT: store ptr [[LIM]], ptr %next_o
+// SH4STACK-LABEL: define{{.*}} i64 @vall(
+// SH4STACK: vaarg.on_stack:
+// SH4STACK-NEXT: %stack = load ptr, ptr %next_stack
+long long vall(int n, ...) {
+  __builtin_va_list ap;
+  __builtin_va_start(ap, n);
+  long long v = __builtin_va_arg(ap, long long);
+  __builtin_va_end(ap);
+  return v;
 }

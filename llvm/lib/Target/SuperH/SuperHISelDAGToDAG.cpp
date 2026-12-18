@@ -57,6 +57,25 @@ public:
   bool selectAddrDispB(SDValue N, SDValue &Base, SDValue &Disp) {
     return selectAddrDisp(N, Base, Disp, 1, /*AllowFI=*/false);
   }
+  /// Match @(disp,rn) with the 12-bit displacement of the SH-2A, for a
+  /// 4-byte, 2-byte or 1-byte access.
+  bool selectAddrDisp12L(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectAddrDisp12(N, Base, Disp, 4, /*AllowReg=*/false);
+  }
+  bool selectAddrDisp12W(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectAddrDisp12(N, Base, Disp, 2, /*AllowReg=*/false);
+  }
+  bool selectAddrDisp12B(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectAddrDisp12(N, Base, Disp, 1, /*AllowReg=*/false);
+  }
+  /// The same for movu.w and movu.b, which have no @rn form: a plain
+  /// register is @(0,rn).
+  bool selectAddrDisp12UW(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectAddrDisp12(N, Base, Disp, 2, /*AllowReg=*/true);
+  }
+  bool selectAddrDisp12UB(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectAddrDisp12(N, Base, Disp, 1, /*AllowReg=*/true);
+  }
   /// Match @(r0,rn).
   bool selectAddrIdx(SDValue N, SDValue &Index, SDValue &Base);
   /// Match @rn. A frame index becomes a target frame index.
@@ -67,6 +86,8 @@ public:
 private:
   bool selectAddrDisp(SDValue N, SDValue &Base, SDValue &Disp, unsigned Size,
                       bool AllowFI);
+  bool selectAddrDisp12(SDValue N, SDValue &Base, SDValue &Disp,
+                        unsigned Size, bool AllowReg);
   /// Return N as a target frame index if it is a frame index.
   SDValue getBase(SDValue N);
   /// Select a 32-bit constant.
@@ -118,6 +139,27 @@ bool SuperHDAGToDAGISel::selectAddrDisp(SDValue N, SDValue &Base, SDValue &Disp,
   if (C == 0 && Size != 4)
     return false;
   Base = getBase(N.getOperand(0));
+  Disp = CurDAG->getSignedTargetConstant(C, DL, MVT::i32);
+  return true;
+}
+
+/// Match @(disp,rn) with a 12-bit displacement (SH-2A): a frame index,
+/// or base + constant with a displacement from 0 to 4095 * Size that is a
+/// multiple of Size. If AllowReg is true, a plain register is @(0,rn).
+bool SuperHDAGToDAGISel::selectAddrDisp12(SDValue N, SDValue &Base,
+                                          SDValue &Disp, unsigned Size,
+                                          bool AllowReg) {
+  SDLoc DL(N);
+  int64_t C = 0;
+  if (CurDAG->isBaseWithConstantOffset(N)) {
+    C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
+    if (C < 0 || C > 4095 * (int64_t)Size || C % Size != 0)
+      return false;
+    N = N.getOperand(0);
+  } else if (!AllowReg && !isa<FrameIndexSDNode>(N)) {
+    return false;
+  }
+  Base = getBase(N);
   Disp = CurDAG->getSignedTargetConstant(C, DL, MVT::i32);
   return true;
 }
@@ -215,7 +257,7 @@ bool SuperHDAGToDAGISel::selectConstantShift(SDNode *N) {
           N, CurDAG->getMachineNode(SH::MOVT, DL, MVT::i32, SDValue(Shll, 1)));
       return true;
     }
-    if (Subtarget->hasSH3() && Steps(K) > 2) {
+    if (Subtarget->hasDynShift() && Steps(K) > 2) {
       ReplaceNode(N, Dynamic(SH::SHLD, Left ? K : -(int64_t)K).getNode());
       return true;
     }
@@ -250,7 +292,7 @@ bool SuperHDAGToDAGISel::selectConstantShift(SDNode *N) {
                                           V, SDValue(Shll, 1)));
     return true;
   }
-  if (Subtarget->hasSH3() && K > 1) {
+  if (Subtarget->hasDynShift() && K > 1) {
     ReplaceNode(N, Dynamic(SH::SHAD, -(int64_t)K).getNode());
     return true;
   }
@@ -330,7 +372,13 @@ void SuperHDAGToDAGISel::Select(SDNode *N) {
     selectCarry(N);
     return;
   case SHISD::MOVNT: {
-    // 1 - T: mov #-1,rn; negc rn,rn (rn = 0 - rn - T).
+    // 1 - T: movrt on the SH-2A.
+    if (Subtarget->hasSH2A()) {
+      ReplaceNode(N, CurDAG->getMachineNode(SH::MOVRT, DL, MVT::i32,
+                                            N->getOperand(0)));
+      return;
+    }
+    // Else mov #-1,rn; negc rn,rn (rn = 0 - rn - T).
     SDValue M1(CurDAG->getMachineNode(
                    SH::MOVri, DL, MVT::i32,
                    CurDAG->getSignedTargetConstant(-1, DL, MVT::i32)),

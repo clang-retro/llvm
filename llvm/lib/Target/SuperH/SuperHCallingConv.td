@@ -18,14 +18,27 @@
 class CCIfSubtarget<string F, CCAction A>
     : CCIf<!strconcat("State.getMachineFunction().getSubtarget<SuperHSubtarget>().", F), A>;
 
-// Return values: r0 and r1 for integers, fr0 and fr1 (dr0) for floating
-// point when the FPU has the type.
+// Return values: r0 to r3 for integers, fr0 and fr1 (dr0 and dr2) for
+// floating point when the FPU has the type. GCC uses r2 and r3 only for
+// 16-byte values that are not BLKmode, for example _Complex double without
+// a double FPU and _Complex long long.
 def RetCC_SuperH : CallingConv<[
   CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
   CCIfType<[f32], CCIfSubtarget<"hasFPRegs()", CCAssignToReg<[FR0, FR1]>>>,
   CCIfType<[f64], CCIfSubtarget<"hasDoubleRegs()", CCAssignToReg<[DR0, DR2]>>>,
   CCIfType<[f32], CCBitConvertToType<i32>>,
-  CCIfType<[i32], CCAssignToReg<[R0, R1]>>
+  CCIfType<[i32], CCAssignToReg<[R0, R1, R2, R3]>>
+]>;
+
+// Windows CE return values: r0 for integers up to 32 bits, fr0 or dr0 for
+// floating point when the FPU has the type. Larger values are returned in
+// memory: the caller gives the address as the first argument.
+def RetCC_SuperH_WinCE : CallingConv<[
+  CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
+  CCIfType<[f32], CCIfSubtarget<"hasFPRegs()", CCAssignToReg<[FR0]>>>,
+  CCIfType<[f64], CCIfSubtarget<"hasDoubleRegs()", CCAssignToReg<[DR0]>>>,
+  CCIfType<[f32], CCBitConvertToType<i32>>,
+  CCIfType<[i32], CCAssignToReg<[R0]>>
 ]>;
 
 // The callee-saved registers: r8-r14 and fr12-fr15. PR is not callee-saved

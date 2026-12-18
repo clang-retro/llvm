@@ -204,6 +204,35 @@ void ScalarEnumerationTraits<COFF::RelocationTypesMips>::enumeration(
   ECase(IMAGE_REL_MIPS_PAIR);
 }
 
+void ScalarEnumerationTraits<COFF::RelocationTypesSH>::enumeration(
+    IO &IO, COFF::RelocationTypesSH &Value) {
+  ECase(IMAGE_REL_SH3_ABSOLUTE);
+  ECase(IMAGE_REL_SH3_DIRECT16);
+  ECase(IMAGE_REL_SH3_DIRECT32);
+  ECase(IMAGE_REL_SH3_DIRECT8);
+  ECase(IMAGE_REL_SH3_DIRECT8_WORD);
+  ECase(IMAGE_REL_SH3_DIRECT8_LONG);
+  ECase(IMAGE_REL_SH3_DIRECT4);
+  ECase(IMAGE_REL_SH3_DIRECT4_WORD);
+  ECase(IMAGE_REL_SH3_DIRECT4_LONG);
+  ECase(IMAGE_REL_SH3_PCREL8_WORD);
+  ECase(IMAGE_REL_SH3_PCREL8_LONG);
+  ECase(IMAGE_REL_SH3_PCREL12_WORD);
+  ECase(IMAGE_REL_SH3_STARTOF_SECTION);
+  ECase(IMAGE_REL_SH3_SIZEOF_SECTION);
+  ECase(IMAGE_REL_SH3_SECTION);
+  ECase(IMAGE_REL_SH3_SECREL);
+  ECase(IMAGE_REL_SH3_DIRECT32_NB);
+  ECase(IMAGE_REL_SH3_GPREL4_LONG);
+  ECase(IMAGE_REL_SH3_TOKEN);
+  ECase(IMAGE_REL_SHM_PCRELPT);
+  ECase(IMAGE_REL_SHM_REFLO);
+  ECase(IMAGE_REL_SHM_REFHALF);
+  ECase(IMAGE_REL_SHM_RELLO);
+  ECase(IMAGE_REL_SHM_RELHALF);
+  ECase(IMAGE_REL_SHM_PAIR);
+}
+
 void ScalarEnumerationTraits<COFF::RelocationTypesAlpha>::enumeration(
     IO &IO, COFF::RelocationTypesAlpha &Value) {
   ECase(IMAGE_REL_ALPHA_ABSOLUTE);
@@ -479,6 +508,12 @@ void MappingTraits<COFFYAML::Relocation>::mapping(IO &IO,
   } else if (H.Machine == COFF::IMAGE_FILE_MACHINE_R4000) {
     MappingNormalization<NType<COFF::RelocationTypesMips>, uint16_t> NT(
         IO, Rel.Type);
+    IO.mapRequired("Type", NT->Type);
+  } else if (H.Machine == COFF::IMAGE_FILE_MACHINE_SH3 ||
+             H.Machine == COFF::IMAGE_FILE_MACHINE_SH3DSP ||
+             H.Machine == COFF::IMAGE_FILE_MACHINE_SH4) {
+    MappingNormalization<NType<COFF::RelocationTypesSH>, uint16_t> NT(IO,
+                                                                      Rel.Type);
     IO.mapRequired("Type", NT->Type);
   } else if (H.Machine == COFF::IMAGE_FILE_MACHINE_ALPHA) {
     MappingNormalization<NType<COFF::RelocationTypesAlpha>, uint16_t> NT(

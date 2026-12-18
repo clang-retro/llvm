@@ -304,6 +304,8 @@ public:
                     uint64_t p, uint64_t imageBase) const;
   void applyRelAlpha(uint8_t *off, uint16_t type, OutputSection *os,
                      uint64_t s, uint64_t p, uint64_t imageBase) const;
+  void applyRelSH(uint8_t *off, uint16_t type, OutputSection *os, uint64_t s,
+                  uint64_t p, uint64_t imageBase) const;
 
   void getRuntimePseudoRelocs(std::vector<RuntimePseudoReloc> &res);
 
@@ -579,6 +581,15 @@ static const uint8_t importThunkARMCE[] = {
     0x00, 0x00, 0x00, 0x00, // .word __imp_<name>
 };
 
+// Windows CE on SuperH (SH-3 and SH-4).
+static const uint8_t importThunkSH[] = {
+    0x01, 0xd0,             // mov.l @(4,pc), r0 ; r0 = the word below
+    0x02, 0x60,             // mov.l @r0, r0     ; r0 = the IAT slot
+    0x2b, 0x40,             // jmp @r0
+    0x09, 0x00,             // nop (delay slot)
+    0x00, 0x00, 0x00, 0x00, // .long __imp_<name>
+};
+
 static const uint8_t importThunkARM64[] = {
     0x10, 0x00, 0x00, 0x90, // adrp x16, #0
     0x10, 0x02, 0x40, 0xf9, // ldr  x16, [x16]
@@ -658,18 +669,27 @@ public:
 };
 
 // Windows-specific.
-// The import thunk for ARM Windows CE (ARM code, not Thumb). It loads the
-// address from the IAT entry and jumps to it.
-class ImportThunkChunkARMCE : public ImportThunkChunk {
+// An import thunk that loads the address of the IAT entry from a literal
+// word at its end, loads the address from the IAT entry and jumps to it.
+// Windows CE on ARM (importThunkARMCE, ARM code, not Thumb) and on SuperH
+// (importThunkSH) use it.
+class ImportThunkChunkLiteral : public ImportThunkChunk {
 public:
-  explicit ImportThunkChunkARMCE(COFFLinkerContext &ctx, Defined *s)
-      : ImportThunkChunk(ctx, s) {
+  // Makes the thunk with the code \p code, which ends with the literal
+  // word, for the machine type \p machine.
+  ImportThunkChunkLiteral(COFFLinkerContext &ctx, Defined *s,
+                          ArrayRef<uint8_t> code, MachineTypes machine)
+      : ImportThunkChunk(ctx, s), code(code), machine(machine) {
     setAlignment(4);
   }
-  size_t getSize() const override { return sizeof(importThunkARMCE); }
+  size_t getSize() const override { return code.size(); }
   void getBaserels(std::vector<Baserel> *res) override;
   void writeTo(uint8_t *buf) const override;
-  MachineTypes getMachine() const override { return ARMCE; }
+  MachineTypes getMachine() const override { return machine; }
+
+private:
+  ArrayRef<uint8_t> code;
+  MachineTypes machine;
 };
 
 // Windows-specific.

@@ -226,6 +226,9 @@ file_magic llvm::identify_magic(StringRef Magic) {
   case 0xc4: // ARMNT Windows
   case 0xc0: // ARM Windows CE
   case 0xc2: // Thumb Windows CE
+  case 0xa2: // SuperH SH-3 Windows CE
+  case 0xa3: // SuperH SH-3 DSP Windows CE
+  case 0xa6: // SuperH SH-4 Windows CE
     if (Magic[1] == 0x01)
       return file_magic::coff_object;
     [[fallthrough]];

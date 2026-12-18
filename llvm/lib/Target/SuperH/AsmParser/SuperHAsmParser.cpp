@@ -12,7 +12,7 @@
 //
 // The operand forms:
 //   rn  @rn  @rn+  @-rn  @(disp,rn)  @(r0,rn)  @(disp,gbr)  @(r0,gbr)
-//   #imm  label  @(disp,pc)
+//   #imm  label  @(disp,pc)  @@(disp,tbr)
 //
 // "@(disp,pc)" becomes the expression ". + disp", so that it is the same as
 // a label at that address.
@@ -34,6 +34,7 @@
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Compiler.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
@@ -177,6 +178,18 @@ public:
            (*V % Scale) == 0;
   }
 
+  /// A bit number from 0 to 7.
+  bool isUImm3() const {
+    std::optional<int64_t> V = getConstant();
+    return V && *V >= 0 && *V <= 7;
+  }
+
+  /// A signed 20-bit value shifted left by \p Shift (movi20, movi20s).
+  template <unsigned Shift> bool isSImm20() const {
+    std::optional<int64_t> V = getConstant();
+    return V && isShiftedInt<20, Shift>(*V);
+  }
+
   /// A label or another expression for a PC-relative operand.
   bool isPCRel() const { return Kind == Expression; }
 
@@ -273,6 +286,15 @@ bool SuperHAsmParser::parseMemOperand(OperandVector &Operands) {
   SMLoc AtLoc = P.getTok().getLoc();
   P.Lex(); // "@"
 
+  // @@(disp,tbr): a second "@" before the parenthesis.
+  SMLoc At2Loc;
+  if (P.getTok().is(AsmToken::At)) {
+    At2Loc = P.getTok().getLoc();
+    P.Lex();
+    if (P.getTok().isNot(AsmToken::LParen))
+      return Error(P.getTok().getLoc(), "expected '(' after '@@'");
+  }
+
   // @-rn
   if (P.getTok().is(AsmToken::Minus)) {
     SMLoc MinusLoc = P.getTok().getLoc();
@@ -341,6 +363,8 @@ bool SuperHAsmParser::parseMemOperand(OperandVector &Operands) {
     return true;
 
   Operands.push_back(SuperHOperand::createToken("@", AtLoc));
+  if (At2Loc.isValid())
+    Operands.push_back(SuperHOperand::createToken("@", At2Loc));
   Operands.push_back(SuperHOperand::createToken("(", LParenLoc));
   if (First)
     Operands.push_back(SuperHOperand::createReg(First, FirstLoc, FirstLoc));
@@ -430,10 +454,23 @@ static const char *getOperandDiagnostic(unsigned MatchResult) {
   case SuperHAsmParser::Match_InvalidDisp8x1:
   case SuperHAsmParser::Match_InvalidDisp8x2:
   case SuperHAsmParser::Match_InvalidDisp8x4:
+  case SuperHAsmParser::Match_InvalidDisp8x8:
+  case SuperHAsmParser::Match_InvalidDisp4x8:
+  case SuperHAsmParser::Match_InvalidDisp12x1:
+  case SuperHAsmParser::Match_InvalidDisp12x2:
+  case SuperHAsmParser::Match_InvalidDisp12x4:
+  case SuperHAsmParser::Match_InvalidDisp12x8:
     // An operand can match more than one form, so the message does not give
     // the range of one form.
     return "the displacement is out of range or is not a multiple of the "
            "access size";
+  case SuperHAsmParser::Match_InvalidUImm3:
+    return "the bit number must be from 0 to 7";
+  case SuperHAsmParser::Match_InvalidSImm20s0:
+    return "the immediate must be from -524288 to 524287";
+  case SuperHAsmParser::Match_InvalidSImm20s8:
+    return "the immediate must be a multiple of 256 from -134217728 to "
+           "134217472";
   case SuperHAsmParser::Match_InvalidPCRel:
     return "expected a label or @(disp,pc)";
   default:

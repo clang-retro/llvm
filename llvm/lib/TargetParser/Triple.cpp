@@ -1159,7 +1159,6 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::riscv32be:
   case Triple::riscv64be:
   case Triple::sheb:
-  case Triple::shel:
   case Triple::shave:
   case Triple::sparc:
   case Triple::sparcel:
@@ -1178,6 +1177,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
 
   case Triple::mipsel:
   case Triple::alpha:
+  case Triple::shel:
     if (T.isOSWindows())
       return Triple::COFF;
     return Triple::ELF;

@@ -996,6 +996,9 @@ void WindowsResourceCOFFWriter::writeFirstSectionRelocations() {
     case Triple::mipsel:
       Reloc->Type = COFF::IMAGE_REL_MIPS_REFWORDNB;
       break;
+    case Triple::shel:
+      Reloc->Type = COFF::IMAGE_REL_SH3_DIRECT32_NB;
+      break;
     default:
       llvm_unreachable("unknown machine type");
     }

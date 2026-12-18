@@ -435,6 +435,11 @@ bool link(ArrayRef<const char *> argsArr, llvm::raw_ostream &stdoutOS,
       add("-machine:alpha");
     else if (s == "ppcpe")
       add("-machine:ppc");
+    // Windows CE on SuperH. GNU ld names the SH-3 emulation "shpe".
+    else if (s == "shpe")
+      add("-machine:sh3");
+    else if (s == "sh4pe")
+      add("-machine:sh4");
     else
       error("unknown parameter: -m" + s);
   }
