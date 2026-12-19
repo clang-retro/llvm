@@ -169,6 +169,12 @@ public:
     }
   }
 };
+/// Scan the relocations of a section with the target's getRelExpr. This is
+/// the generic scanner that upstream removed. The fork's M68k, MOS and Z80
+/// targets use it, because they need no type or addend adjustment.
+void scanSectionGeneric(TargetInfo &target, InputSection &sec,
+                        ArrayRef<Elf_Rela> rels, unsigned shard);
+
 } // namespace lld::elf
 
 #endif

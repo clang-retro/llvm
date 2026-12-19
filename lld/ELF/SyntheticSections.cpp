@@ -544,7 +544,7 @@ Defined *DebugFrameSection::isFdeLive(DebugFramePiece &fde,
         LLVM_DEBUG(llvm::dbgs()
                    << "DebugFrame isFdeLive: found Defined sym, folded="
                    << d->folded << " section="
-                   << (d->section ? d->section->name.str() : "null")
+                   << (d->section ? d->section->name().str() : "null")
                    << " isLive="
                    << (d->section ? d->section->isLive() : false) << "\n");
         if (!d->folded && d->section && d->section->isLive())
@@ -680,7 +680,7 @@ template <endianness E> void DebugFrameSection::writeToImpl(uint8_t *buf) {
   // offset alone. Every compiled .o typically emits its CIE at input offset
   // 0, so a bare input-offset key would collide across files and every FDE
   // would end up pointing at the last file's CIE.
-  llvm::DenseMap<std::pair<InputSectionBase *, uint64_t>, size_t>
+  llvm::DenseMap<std::pair<InputSection *, uint64_t>, size_t>
       cieInputToOutput;
   for (DebugFramePiece *cie : liveCies)
     cieInputToOutput[{cie->sec, cie->inputOff}] = cie->outputOff;

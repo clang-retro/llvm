@@ -85,7 +85,7 @@ private:
   template <class ELFT> void writeHeader();
   template <class ELFT> void writeSections();
   template <class ELFT> void writeSectionsBinary();
-  void writeCustomOutputFormat();
+  template <class ELFT> void writeCustomOutputFormat();
   void writeBuildId();
 
   Ctx &ctx;
@@ -407,7 +407,7 @@ void Writer::run() {
       invokeELFT(writeARMCmseImportLib, ctx);
   }
 
-  writeCustomOutputFormat();
+  invokeELFT(writeCustomOutputFormat, );
 
   if (ctx.xo65Enclave)
     ctx.xo65Enclave->postWrite();
@@ -3016,7 +3016,7 @@ template <class ELFT> void Writer::writeSectionsBinary() {
       sec->writeTo<ELFT>(ctx, ctx.bufferStart + sec->offset, tg);
 }
 
-template <class ELFT> void Writer<ELFT>::writeCustomOutputFormat() {
+template <class ELFT> void Writer::writeCustomOutputFormat() {
   if (ctx.script->outputFormat.empty())
     return;
 

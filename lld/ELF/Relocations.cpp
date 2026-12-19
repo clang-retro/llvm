@@ -1118,6 +1118,31 @@ void RelocScan::processAux(RelExpr expr, RelType type, uint64_t offset,
   printLocation(diag, *sec, sym, offset);
 }
 
+/// Scan the relocations of a section with the target's getRelExpr, and add
+/// each relocation with RelocScan::process.
+void elf::scanSectionGeneric(TargetInfo &target, InputSection &sec,
+                             ArrayRef<Elf_Rela> rels, unsigned shard) {
+  Ctx &ctx = target.ctx;
+  RelocScan rs(ctx, &sec, shard);
+  // Many relocations end up in sec.relocations.
+  sec.relocations.reserve(rels.size());
+
+  for (const Elf_Rela &rel : rels) {
+    RelType type = rel.getType(false);
+    uint32_t symIdx = rel.getSymbol(false);
+    Symbol &sym = sec.file->getSymbol(symIdx);
+    uint64_t offset = rel.r_offset;
+    RelExpr expr = target.getRelExpr(type, sym, sec.content().data() + offset);
+
+    // Error if the target symbol is undefined. Symbol index 0 may be used by
+    // marker relocations, e.g. R_*_NONE. Don't error on them.
+    if (sym.isUndefined() && symIdx != 0 &&
+        rs.maybeReportUndefined(cast<Undefined>(sym), offset))
+      continue;
+    rs.process(expr, type, offset, sym, rel.r_addend);
+  }
+}
+
 void RelocScan::scanEhSection(EhInputSection &s) {
   sec = &s;
   OffsetGetter getter(s);

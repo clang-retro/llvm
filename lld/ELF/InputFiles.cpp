@@ -2585,7 +2585,7 @@ bool XO65Enclave::link() {
   mapFile->read();
 
   StringRef remainingContents = outputFile->getBuffer().getBuffer();
-  for (InputSectionBase *baseSec : sections) {
+  for (InputSection *baseSec : sections) {
     auto &sec = *cast<XO65Section>(baseSec);
     sec.setContents(remainingContents.take_front(sec.getSize()));
     remainingContents = remainingContents.drop_front(sec.getSize());
@@ -2607,7 +2607,7 @@ void XO65Enclave::generateCfgFile(llvm::raw_fd_ostream &os) const {
   size_t size = 0;
   os << "MEMORY {\n";
   bool isBanked = !ctx.xo65Enclave->hasFar();
-  for (const InputSectionBase *baseSec : sections) {
+  for (const InputSection *baseSec : sections) {
     const auto &sec = *cast<XO65Section>(baseSec);
     uint64_t va = sec.getVA();
     uint64_t bank = va >> 16 & 0xff;
@@ -2626,7 +2626,7 @@ void XO65Enclave::generateCfgFile(llvm::raw_fd_ostream &os) const {
   os << "}\n"; // end MEMORY
 
   os << "SEGMENTS {\n";
-  for (const InputSectionBase *baseSec : sections) {
+  for (const InputSection *baseSec : sections) {
     const auto &sec = *cast<XO65Section>(baseSec);
     os << "  " << sec.getSegmentName() << ": "
        << "load = CONTENTS_, run = " << sec.getSegmentName() << ";\n";

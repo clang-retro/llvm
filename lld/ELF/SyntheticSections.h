@@ -101,8 +101,8 @@ public:
   bool isNeeded() const override { return !sections.empty(); }
   size_t getSize() const override;
 
-  static bool classof(const InputSectionBase *d) {
-    return SyntheticSection::classof(d) && d->name == ".debug_frame";
+  static bool classof(const InputSection *d) {
+    return SyntheticSection::classof(d) && d->name() == ".debug_frame";
   }
 
   SmallVector<DebugFrameInputSection *, 0> sections;
