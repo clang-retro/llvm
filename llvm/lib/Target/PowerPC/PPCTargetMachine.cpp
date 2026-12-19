@@ -172,19 +172,7 @@ static Reloc::Model getEffectiveRelocModel(const Triple &TT,
   if (TT.isPPCWindowsNTABI())
     return Reloc::PIC_;
 
-  if (RM)
-    return *RM;
-
-  // Darwin defaults to dynamic-no-pic, like Apple's GCC for executables.
-  if (TT.isOSBinFormatMachO() && !TT.isPPCAIXABI())
-    return Reloc::DynamicNoPIC;
-
-  // Big Endian PPC and AIX default to PIC.
-  if (TT.getArch() == Triple::ppc64 || TT.isPPCAIXABI())
-    return Reloc::PIC_;
-
-  // Rest are static by default.
-  return Reloc::Static;
+  return RM ? *RM : TT.getDefaultRelocModel();
 }
 
 static CodeModel::Model

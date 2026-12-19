@@ -38,11 +38,8 @@ public:
   void writeGotHeader(uint8_t *buf) const override;
   void writePlt(uint8_t *buf, const Symbol &sym,
                 uint64_t pltEntryAddr) const override;
-  void scanSectionImpl(InputSectionBase &sec, ArrayRef<ELF64LE::Rela> rels,
-                       unsigned shard);
-  void scanSection(InputSectionBase &sec, unsigned shard) override {
-    elf::scanSection1(*this, sec, shard);
-  }
+  void scanSectionImpl(InputSection &sec, ArrayRef<ELF64LE::Rela> rels,
+                       unsigned shard) override;
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
 };
@@ -121,7 +118,7 @@ int64_t SPARC::getImplicitAddend(const uint8_t *buf, RelType type) const {
   }
 }
 
-void SPARC::scanSectionImpl(InputSectionBase &sec,
+void SPARC::scanSectionImpl(InputSection &sec,
                             ArrayRef<ELF64LE::Rela> rels, unsigned shard) {
   RelocScan rs(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());

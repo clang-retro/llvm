@@ -32,13 +32,10 @@ public:
                         uint64_t val) const override;
 
   /// Scan the relocations of an allocated section.
-  void scanSectionImpl(InputSectionBase &sec, ArrayRef<ELF64LE::Rela> rels,
-                       unsigned shard);
+  void scanSectionImpl(InputSection &sec, ArrayRef<ELF64LE::Rela> rels,
+                       unsigned shard) override;
 
   /// Scan the relocations of an allocated section (REL or RELA).
-  void scanSection(InputSectionBase &sec, unsigned shard) override {
-    elf::scanSection1(*this, sec, shard);
-  }
 };
 } // namespace
 
@@ -97,7 +94,7 @@ int64_t SuperH::getImplicitAddend(const uint8_t *buf, RelType type) const {
   }
 }
 
-void SuperH::scanSectionImpl(InputSectionBase &sec,
+void SuperH::scanSectionImpl(InputSection &sec,
                              ArrayRef<ELF64LE::Rela> rels, unsigned shard) {
   RelocScan rs(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());

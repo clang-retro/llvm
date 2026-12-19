@@ -163,12 +163,9 @@ public:
   /// There are no dynamic relocations yet.
   RelType getDynRel(RelType type) const override;
   /// Scan the relocations of an allocated section.
-  void scanSectionImpl(InputSectionBase &sec, ArrayRef<ELF64LE::Rela> rels,
-                       unsigned shard);
+  void scanSectionImpl(InputSection &sec, ArrayRef<ELF64LE::Rela> rels,
+                       unsigned shard) override;
   /// Scan the relocations of an allocated section (RELA only).
-  void scanSection(InputSectionBase &sec, unsigned shard) override {
-    elf::scanSection1(*this, sec, shard);
-  }
   /// Keep the generic GOT, the base of gp, when there are @ltoff entries.
   void finalizeRelocScan() override;
   /// Write the value of a relocation into its field.
@@ -177,7 +174,7 @@ public:
 
 private:
   /// Add the entries of the @fptr and @ltoff relocations of \p sec.
-  void addEntries(InputSectionBase &sec);
+  void addEntries(InputSection &sec);
 
   std::unique_ptr<OpdSection> opd;
   std::unique_ptr<LtoffSection> ltoff;
@@ -205,7 +202,7 @@ uint32_t IA64Target::calcEFlags() const {
   // architecture version and the OS bits).
   uint32_t flags = EF_IA_64_ABI64;
   for (InputFile *f : ctx.objectFiles) {
-    flags |= cast<ObjFile<ELF64LE>>(f)->getObj().getHeader().e_flags;
+    flags |= cast<ObjFile>(f)->getObj<ELF64LE>().getHeader().e_flags;
     break;
   }
   return flags;
@@ -217,7 +214,7 @@ void IA64Target::initTargetSpecificSections() {
   ltoff = std::make_unique<LtoffSection>(ctx);
   ctx.inputSections.push_back(ltoff.get());
 
-  for (InputSectionBase *sec : ctx.inputSections)
+  for (InputSection *sec : ctx.inputSections)
     if (sec->isLive() && (sec->flags & SHF_ALLOC) && sec->file &&
         !isa<SyntheticSection>(sec))
       addEntries(*sec);
@@ -229,7 +226,7 @@ void IA64Target::finalizeRelocScan() {
     ctx.in.got->hasGotOffRel.store(true, std::memory_order_relaxed);
 }
 
-void IA64Target::addEntries(InputSectionBase &sec) {
+void IA64Target::addEntries(InputSection &sec) {
   SmallVector<ELF64LE::Rela, 0> storage;
   for (const ELF64LE::Rela &rel : sec.relas(storage)) {
     RelType type = rel.getType(false);
@@ -286,7 +283,7 @@ RelType IA64Target::getDynRel(RelType type) const {
   return R_IA64_NONE;
 }
 
-void IA64Target::scanSectionImpl(InputSectionBase &sec,
+void IA64Target::scanSectionImpl(InputSection &sec,
                                  ArrayRef<ELF64LE::Rela> rels, unsigned shard) {
   RelocScan rs(ctx, &sec, shard);
   sec.relocations.reserve(rels.size());

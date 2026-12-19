@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "InputFiles.h"
+#include "RelocScan.h"
 #include "Symbols.h"
 #include "Target.h"
 #include "lld/Common/ErrorHandler.h"
@@ -30,6 +31,10 @@ public:
   uint32_t calcEFlags() const override;
   RelExpr getRelExpr(RelType type, const Symbol &s,
                      const uint8_t *loc) const override;
+  void scanSectionImpl(InputSection &sec, ArrayRef<Elf_Rela> rels,
+                       unsigned shard) override {
+    scanSectionGeneric(*this, sec, rels, shard);
+  }
   void relocate(uint8_t *loc, const Relocation &rel,
                 uint64_t val) const override;
 };
@@ -41,7 +46,7 @@ MOS::MOS(Ctx &ctx) : TargetInfo(ctx) {
 }
 
 static uint32_t getEFlags(InputFile *file) {
-  return cast<ObjFile<ELF32LE>>(file)->getObj().getHeader().e_flags;
+  return cast<ObjFile>(file)->getObj<ELF32LE>().getHeader().e_flags;
 }
 
 uint32_t MOS::calcEFlags() const {
