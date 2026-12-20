@@ -90,3 +90,22 @@ define void @fill(ptr addrspace(3) %p, i32 %n) nounwind {
   call void @llvm.memset.p3.i32(ptr addrspace(3) %p, i8 1, i32 %n, i1 false)
   ret void
 }
+
+; A near stack pointer cast to huge takes SS as its segment, as a cast to
+; far does: a thread or a coroutine can run on a stack outside DGROUP.
+declare void @use_huge(ptr addrspace(3))
+define void @stack_huge() nounwind {
+; IR-LABEL: @stack_huge(
+; IR:         [[S:%.*]] = addrspacecast ptr %a to ptr addrspace(6)
+; IR:         addrspacecast ptr addrspace(6) [[S]] to ptr addrspace(3)
+; CHECK-LABEL: stack_huge:
+; CHECK:       movw %ss, %ax
+; CHECK-NEXT:  leaw -4(%bp), %cx
+; CHECK-NEXT:  pushw %ax
+; CHECK-NEXT:  pushw %cx
+; CHECK-NEXT:  lcallw $_use_huge@SEG, $_use_huge
+  %a = alloca [4 x i8], align 1
+  %h = addrspacecast ptr %a to ptr addrspace(3)
+  call void @use_huge(ptr addrspace(3) %h)
+  ret void
+}
