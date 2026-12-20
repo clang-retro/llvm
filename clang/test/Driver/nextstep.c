@@ -36,6 +36,21 @@
 // RUN:   %s -o hello 2>&1 | FileCheck %s --check-prefix=LINK-I386
 // LINK-I386: "{{[^"]*}}ld_classic{{(.exe)?}}" "-arch" "i386" "-static" "-e" "start"
 
+// C++ uses the sysroot's libc++ headers, and links libc++.a (with libc++abi
+// and libunwind in it) before libc. The experimental library comes first,
+// because ld_classic reads each archive one time.
+// RUN: %clangxx -### --target=m68k-next-nextstep3 --sysroot=%S/Inputs/nextstep_tree \
+// RUN:   -x c++ %s -o hello 2>&1 | FileCheck %s --check-prefix=CXX
+// CXX: "-cc1" "-triple" "m68k-next-nextstep3"
+// CXX-SAME: "-internal-isystem" "{{[^"]*}}nextstep_tree{{/|\\\\}}usr{{/|\\\\}}include{{/|\\\\}}c++{{/|\\\\}}v1"
+// CXX-SAME: "-fcxx-exceptions" "-fexceptions"
+// CXX: "{{[^"]*}}ld_classic{{(.exe)?}}"
+// CXX-SAME: "{{[^"]*}}.o" "-lc++" "-lc"
+// RUN: %clangxx -### --target=i386-next-nextstep3 --sysroot=%S/Inputs/nextstep_tree \
+// RUN:   -fexperimental-library -x c++ %s -o hello 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXX-EXP
+// CXX-EXP: "{{[^"]*}}.o" "-lc++experimental" "-lc++" "-lc"
+
 // -r makes a relocatable object, without the start code or libraries.
 // RUN: %clang -### --target=m68k-next-nextstep3 --sysroot=%S/Inputs/nextstep_tree \
 // RUN:   -r %s -o part.o 2>&1 | FileCheck %s --check-prefix=RELOC
