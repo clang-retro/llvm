@@ -52,6 +52,9 @@ MOSTargetInfo::MOSTargetInfo(const llvm::Triple &Triple, const TargetOptions &)
   Char32Type = UnsignedLong;
   Int16Type = SignedInt;
   SigAtomicType = UnsignedChar;
+  // The backend expands atomics of up to 64 bits inline: it masks IRQs for
+  // the duration of the access. Atomic types keep their usual alignment.
+  MaxAtomicInlineWidth = 64;
 }
 
 bool MOSTargetInfo::validateAsmConstraint(
