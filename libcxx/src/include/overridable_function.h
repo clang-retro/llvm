@@ -61,7 +61,10 @@
 // want to be defining special sections inside user's executables which use our headers.
 //
 
-#if defined(_LIBCPP_OBJECT_FORMAT_MACHO) || (defined(_LIBCPP_OBJECT_FORMAT_ELF) && !defined(__NVPTX__))
+// NeXTSTEP's linker (ld_classic) has no section$start symbols and takes weak
+// definitions only in coalesced sections, so it uses the fallback below.
+#if (defined(_LIBCPP_OBJECT_FORMAT_MACHO) && !defined(__NeXT__)) ||                                                    \
+    (defined(_LIBCPP_OBJECT_FORMAT_ELF) && !defined(__NVPTX__))
 
 #  define _LIBCPP_CAN_DETECT_OVERRIDDEN_FUNCTION 1
 

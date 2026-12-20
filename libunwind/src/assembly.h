@@ -148,7 +148,8 @@
 #define GLUE(a, b) GLUE2(a, b)
 #define SYMBOL_NAME(name) GLUE(__USER_LABEL_PREFIX__, name)
 
-#if defined(__APPLE__)
+// NeXTSTEP and OPENSTEP also use Mach-O, with the same directives.
+#if defined(__APPLE__) || defined(__NeXT__)
 
 #if defined(__aarch64__) || defined(__arm64__) || defined(__arm64e__)
 #define _LIBUNWIND_TRACE_RET_INJECT 1
