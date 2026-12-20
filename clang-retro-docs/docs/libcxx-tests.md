@@ -93,16 +93,24 @@ Without paths, the script runs all of `libcxx/test/std` and
 `run-libcxx-tests.py report work-*/summary.json` writes one table for
 several targets.
 
-## Known failures
+## Gaps that the first runs found
 
-These are the causes of failures that the first runs found. They are
-problems in the toolchain, not in the test harness.
+These were problems in the toolchain, not in the test harness. Each has a
+fix.
 
-- `i8086-large`: OMF has no weak symbols. A test that defines its own
-  `operator new` (for example with `count_new.h`) gets "redefinition"
+- `i8086-large`: OMF has no weak definitions. A test that defines its own
+  `operator new` (for example with `count_new.h`) got "redefinition"
   errors from JWlink, because `libc++abi.a` defines the same operators.
-- `m68k-cdi`: the data area of an OS-9 program is at most 64 KB.
-  `llvm-elf2os9` rejects a test with more data.
+  Now a weak definition is a "pick any" COMDAT, and JWlink drops it when a
+  strong definition is there.
+- `i8086-large`: after JWlink dropped duplicate COMDATs, a code segment of
+  a large test could be some bytes over 64 KiB. The OMF writer now keeps
+  room for the largest padding.
+- `m68k-cdi`: the data area of an OS-9 program is at most 64 KiB, and the
+  unwind tables were in it. A large test with exceptions did not fit.
+  Now libunwind reads the tables without changing them and moves each
+  pointer to its run-time address, so picolibc's `os9.ld` can put them in
+  the module.
 - `ppc-macos9`: clang predefines `Macintosh` for the classic Mac OS, as
   MPW and CodeWarrior do. C++26 has the enumerator
   `std::text_encoding::id::Macintosh`. libc++'s `<text_encoding>` saves
