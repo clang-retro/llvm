@@ -47,60 +47,465 @@
 
 #include "include/ryu/common.h"
 #include "include/ryu/d2fixed.h"
+#include "include/ryu/digit_table.h"
+
+_LIBCPP_BEGIN_NAMESPACE_STD
+
+// f2s.cpp uses these two functions on every target, also where the
+// fixed and exponent formats below use the C library.
+void __append_n_digits(const uint32_t __olength, uint32_t __digits, char* const __result) {
+  uint32_t __i = 0;
+  while (__digits >= 10000) {
+#ifdef __clang__ // TRANSITION, LLVM-38217
+    const uint32_t __c = __digits - 10000 * (__digits / 10000);
+#else
+    const uint32_t __c = __digits % 10000;
+#endif
+    __digits /= 10000;
+    const uint32_t __c0 = (__c % 100) << 1;
+    const uint32_t __c1 = (__c / 100) << 1;
+    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c0, 2);
+    std::memcpy(__result + __olength - __i - 4, __DIGIT_TABLE + __c1, 2);
+    __i += 4;
+  }
+  if (__digits >= 100) {
+    const uint32_t __c = (__digits % 100) << 1;
+    __digits /= 100;
+    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
+    __i += 2;
+  }
+  if (__digits >= 10) {
+    const uint32_t __c = __digits << 1;
+    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
+  } else {
+    __result[0] = static_cast<char>('0' + __digits);
+  }
+}
+
+void __append_nine_digits(uint32_t __digits, char* const __result) {
+  if (__digits == 0) {
+    std::memset(__result, '0', 9);
+    return;
+  }
+
+  for (uint32_t __i = 0; __i < 5; __i += 4) {
+#ifdef __clang__ // TRANSITION, LLVM-38217
+    const uint32_t __c = __digits - 10000 * (__digits / 10000);
+#else
+    const uint32_t __c = __digits % 10000;
+#endif
+    __digits /= 10000;
+    const uint32_t __c0 = (__c % 100) << 1;
+    const uint32_t __c1 = (__c / 100) << 1;
+    std::memcpy(__result + 7 - __i, __DIGIT_TABLE + __c0, 2);
+    std::memcpy(__result + 5 - __i, __DIGIT_TABLE + __c1, 2);
+  }
+  __result[0] = static_cast<char>('0' + __digits);
+}
+
+_LIBCPP_END_NAMESPACE_STD
 
 #if __SIZEOF_SIZE_T__ < 4 || defined(__I86__)
 
 // Ryu's tables for fixed and exponent notation with a precision are over
 // 64 KiB, more than a 16-bit target can hold (on i8086, even with a 32-bit
-// size_t, static data goes in one 64 KiB group). Use the C library instead.
-#include <cstdio>
-#include <cstdlib>
+// size_t, static data goes in one 64 KiB group). These targets use exact
+// arithmetic on big integers instead. It needs no tables and gives the same
+// digits as Ryu, but it is slower.
+
+#include "include/ryu/d2s.h"
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 
-static to_chars_result __d2_snprintf(char* _First, char* const _Last, const double __d,
-  const uint32_t __precision, const char* __format) {
-  const size_t __size = static_cast<size_t>(_Last - _First);
-  if (__precision > 0x7000) {
-    return { _Last, errc::value_too_large };
-  }
-  const int __p = static_cast<int>(__precision);
-  const int __n = std::snprintf(_First, __size, __format, __p, __d);
-  if (__n < 0 || static_cast<size_t>(__n) > __size) {
-    return { _Last, errc::value_too_large };
-  }
-  if (static_cast<size_t>(__n) == __size) {
-    // An exact fit: snprintf left out the last character to make room for
-    // the NUL, which to_chars does not write.
-    char* __tmp = static_cast<char*>(std::malloc(__size + 1));
-    if (__tmp == nullptr) {
-      return { _Last, errc::value_too_large };
+namespace {
+
+// The decimal digits of a finite, non-negative double, one at a time: first
+// the digits of the integer part (none when it is zero), then the digits of
+// the fraction, without end.
+//
+// The value is __m * 2^__e. The integer part is kept in base 10^9, and the
+// fraction is the big integer __w divided by 2^__k. Each block of nine
+// fraction digits multiplies the fraction by 10^9.
+class __exact_digits {
+public:
+  // 2^1024 needs 32 words. A fraction has at most 1074 bits (34 words), and
+  // a multiplication by 10^9 adds 30 bits, so 36 words are sufficient.
+  static constexpr uint32_t __words = 36;
+  // 2^1024 has 309 decimal digits: 35 blocks of nine digits.
+  static constexpr uint32_t __int_blocks = 35;
+
+  // Start the digits of __m * 2^__e.
+  __exact_digits(const uint64_t __m, const int32_t __e) {
+    uint64_t __int_m = __m;
+    uint32_t __shift = 0;
+    __k = 0;
+    if (__e >= 0) {
+      __shift = static_cast<uint32_t>(__e);
+    } else {
+      __k = static_cast<uint32_t>(-__e);
+      __int_m = __k >= 64 ? 0 : __m >> __k;
     }
-    std::snprintf(__tmp, __size + 1, __format, __p, __d);
-    std::memcpy(_First, __tmp, __size);
-    std::free(__tmp);
+
+    // The integer part, __int_m * 2^__shift, in base 10^9.
+    __load(__int_m, __shift);
+    __nblocks = 0;
+    while (__nw != 0) {
+      __blocks[__nblocks++] = __divmod_1e9();
+    }
+
+    // The fraction: the low __k bits of __m.
+    if (__k == 0) {
+      __load(0, 0);
+    } else {
+      __load(__k >= 64 ? __m : __m & ((uint64_t{1} << __k) - 1), 0);
+    }
+
+    __len = 0;
+    __pos = 0;
+    if (__nblocks != 0) {
+      // The most significant block has no leading zeros.
+      const uint32_t __top = __blocks[--__nblocks];
+      __len = __decimalLength9(__top);
+      __append_n_digits(__len, __top, __buf);
+      __int_digits = __len + 9 * __nblocks;
+    } else {
+      __int_digits = 0;
+    }
   }
-  return { _First + __n, errc{} };
+
+  // Return the number of digits in the integer part, 0 when it is zero.
+  uint32_t __integer_length() const { return __int_digits; }
+
+  // Return the next digit, as a character.
+  char __next() {
+    if (__pos == __len) {
+      __refill();
+    }
+    return __buf[__pos++];
+  }
+
+  // Return true when all of the digits after the last one that __next()
+  // returned are zero.
+  bool __rest_is_zero() const {
+    for (uint32_t __i = __pos; __i < __len; ++__i) {
+      if (__buf[__i] != '0') {
+        return false;
+      }
+    }
+    for (uint32_t __i = 0; __i < __nblocks; ++__i) {
+      if (__blocks[__i] != 0) {
+        return false;
+      }
+    }
+    return __nw == 0;
+  }
+
+private:
+  uint32_t __w[__words];           // a big integer, least significant word first
+  uint32_t __nw;                   // the number of words in __w (no zero word at the top)
+  uint32_t __k;                    // the number of fraction bits
+  uint32_t __blocks[__int_blocks]; // the integer part, least significant block first
+  uint32_t __nblocks;              // the integer blocks not yet given to __buf
+  uint32_t __int_digits;
+  char __buf[9];                   // the digits of the current block
+  uint32_t __len;                  // the number of digits in __buf
+  uint32_t __pos;                  // the next digit in __buf
+
+  // Set __w to __v * 2^__shift.
+  void __load(const uint64_t __v, const uint32_t __shift) {
+    std::memset(__w, 0, sizeof(__w));
+    const uint32_t __word = __shift / 32;
+    const uint32_t __bit = __shift % 32;
+    const uint32_t __lo = static_cast<uint32_t>(__v);
+    const uint32_t __hi = static_cast<uint32_t>(__v >> 32);
+    if (__bit == 0) {
+      __w[__word] = __lo;
+      __w[__word + 1] = __hi;
+    } else {
+      __w[__word] = __lo << __bit;
+      __w[__word + 1] = (__hi << __bit) | (__lo >> (32 - __bit));
+      __w[__word + 2] = __hi >> (32 - __bit);
+    }
+    __nw = __word + 3;
+    __trim();
+  }
+
+  // Remove the zero words at the top of __w.
+  void __trim() {
+    while (__nw != 0 && __w[__nw - 1] == 0) {
+      --__nw;
+    }
+  }
+
+  // Divide __w by 10^9 and return the remainder.
+  uint32_t __divmod_1e9() {
+    uint64_t __rem = 0;
+    for (uint32_t __i = __nw; __i-- != 0;) {
+      const uint64_t __cur = (__rem << 32) | __w[__i];
+      __w[__i] = static_cast<uint32_t>(__cur / 1000000000);
+      __rem = __cur % 1000000000;
+    }
+    __trim();
+    return static_cast<uint32_t>(__rem);
+  }
+
+  // Multiply the fraction __w / 2^__k by 10^9. Keep the fraction and return
+  // the integer part, which is less than 10^9.
+  uint32_t __mul_1e9() {
+    uint64_t __carry = 0;
+    for (uint32_t __i = 0; __i < __nw; ++__i) {
+      const uint64_t __cur = uint64_t{__w[__i]} * 1000000000 + __carry;
+      __w[__i] = static_cast<uint32_t>(__cur);
+      __carry = __cur >> 32;
+    }
+    if (__carry != 0) {
+      __w[__nw++] = static_cast<uint32_t>(__carry);
+    }
+    // The integer part is in bits __k to __k + 29.
+    const uint32_t __word = __k / 32;
+    const uint32_t __bit = __k % 32;
+    uint64_t __top = 0;
+    if (__word < __nw) {
+      __top = __w[__word];
+    }
+    if (__word + 1 < __nw) {
+      __top |= uint64_t{__w[__word + 1]} << 32;
+    }
+    const uint32_t __digits = static_cast<uint32_t>(__top >> __bit);
+    if (__word < __nw) {
+      __w[__word] &= (uint32_t{1} << __bit) - 1;
+      for (uint32_t __i = __word + 1; __i < __nw; ++__i) {
+        __w[__i] = 0;
+      }
+      __nw = __word + 1;
+      __trim();
+    }
+    return __digits;
+  }
+
+  // Put the next block of digits in __buf.
+  void __refill() {
+    __pos = 0;
+    __len = 9;
+    if (__nblocks != 0) {
+      __append_nine_digits(__blocks[--__nblocks], __buf);
+    } else if (__nw == 0) {
+      std::memset(__buf, '0', 9);
+    } else {
+      __append_nine_digits(__mul_1e9(), __buf);
+    }
+  }
+};
+
+// Return the mantissa and the binary exponent of a finite, non-zero double,
+// without its sign.
+void __decompose(const uint64_t __bits, uint64_t& __m2, int32_t& __e2) {
+  const uint64_t __ieeeMantissa = __bits & ((uint64_t{1} << __DOUBLE_MANTISSA_BITS) - 1);
+  const uint32_t __ieeeExponent =
+    static_cast<uint32_t>(__bits >> __DOUBLE_MANTISSA_BITS) & ((uint32_t{1} << __DOUBLE_EXPONENT_BITS) - 1);
+  if (__ieeeExponent == 0) {
+    __e2 = 1 - __DOUBLE_BIAS - __DOUBLE_MANTISSA_BITS;
+    __m2 = __ieeeMantissa;
+  } else {
+    __e2 = static_cast<int32_t>(__ieeeExponent) - __DOUBLE_BIAS - __DOUBLE_MANTISSA_BITS;
+    __m2 = (uint64_t{1} << __DOUBLE_MANTISSA_BITS) | __ieeeMantissa;
+  }
 }
+
+// Write __n digits from __digits to _First. Return the end, or nullptr when
+// they do not fit before _Last.
+char* __copy_digits(char* _First, char* const _Last, __exact_digits& __digits, uint32_t __n) {
+  if (static_cast<size_t>(_Last - _First) < __n) {
+    return nullptr;
+  }
+  for (; __n != 0; --__n) {
+    if (__digits.__rest_is_zero()) {
+      std::memset(_First, '0', __n);
+      return _First + __n;
+    }
+    *_First++ = __digits.__next();
+  }
+  return _First;
+}
+
+// Round the digits in [_Begin, _End) to nearest, ties to even, from the
+// digits that __digits has not given yet. The digits can contain a '.'.
+// Return true when all of the digits were 9: they are then all '0', and the
+// caller must put a '1' before them.
+bool __round(char* const _Begin, char* const _End, __exact_digits& __digits) {
+  const char __next = __digits.__next();
+  if (__next < '5') {
+    return false;
+  }
+  if (__next == '5' && __digits.__rest_is_zero()) {
+    // A tie: round up only an odd last digit.
+    char* _Last_digit = _End;
+    do {
+      if (_Last_digit == _Begin) {
+        return false; // There is no digit: 0.5 rounds to 0.
+      }
+      --_Last_digit;
+    } while (*_Last_digit == '.');
+    if ((*_Last_digit - '0') % 2 == 0) {
+      return false;
+    }
+  }
+  for (char* _Round = _End; _Round != _Begin;) {
+    --_Round;
+    if (*_Round == '.') {
+      continue;
+    }
+    if (*_Round != '9') {
+      ++*_Round;
+      return false;
+    }
+    *_Round = '0';
+  }
+  return true;
+}
+
+} // namespace
 
 [[nodiscard]] to_chars_result __d2fixed_buffered_n(char* _First, char* const _Last, const double __d,
   const uint32_t __precision) {
-  return __d2_snprintf(_First, _Last, __d, __precision, "%.*f");
+  const uint64_t __bits = __double_to_bits(__d) & ~(uint64_t{1} << 63);
+  if (__bits == 0) {
+    const size_t _Total_zero_length = 1 + (__precision != 0) + __precision;
+    if (static_cast<size_t>(_Last - _First) < _Total_zero_length) {
+      return { _Last, errc::value_too_large };
+    }
+    *_First++ = '0';
+    if (__precision > 0) {
+      *_First++ = '.';
+      std::memset(_First, '0', __precision);
+      _First += __precision;
+    }
+    return { _First, errc{} };
+  }
+
+  uint64_t __m2;
+  int32_t __e2;
+  __decompose(__bits, __m2, __e2);
+  __exact_digits __digits(__m2, __e2);
+
+  char* const _Begin = _First;
+  if (__digits.__integer_length() == 0) {
+    if (_First == _Last) {
+      return { _Last, errc::value_too_large };
+    }
+    *_First++ = '0';
+  } else {
+    _First = __copy_digits(_First, _Last, __digits, __digits.__integer_length());
+    if (_First == nullptr) {
+      return { _Last, errc::value_too_large };
+    }
+  }
+  if (__precision > 0) {
+    if (_First == _Last) {
+      return { _Last, errc::value_too_large };
+    }
+    *_First++ = '.';
+    _First = __copy_digits(_First, _Last, __digits, __precision);
+    if (_First == nullptr) {
+      return { _Last, errc::value_too_large };
+    }
+  }
+
+  if (__round(_Begin, _First, __digits)) {
+    // All of the digits were 9. Put a '1' before them.
+    if (_First == _Last) {
+      return { _Last, errc::value_too_large };
+    }
+    std::memmove(_Begin + 1, _Begin, static_cast<size_t>(_First - _Begin));
+    *_Begin = '1';
+    ++_First;
+  }
+  return { _First, errc{} };
 }
 
 [[nodiscard]] to_chars_result __d2exp_buffered_n(char* _First, char* const _Last, const double __d,
   uint32_t __precision) {
-  return __d2_snprintf(_First, _Last, __d, __precision, "%.*e");
+  const uint64_t __bits = __double_to_bits(__d) & ~(uint64_t{1} << 63);
+  int32_t __exp = 0;
+  char* const _Begin = _First;
+  if (__bits == 0) {
+    const size_t _Total_zero_length = 1 + (__precision != 0) + __precision;
+    if (static_cast<size_t>(_Last - _First) < _Total_zero_length) {
+      return { _Last, errc::value_too_large };
+    }
+    *_First++ = '0';
+    if (__precision > 0) {
+      *_First++ = '.';
+      std::memset(_First, '0', __precision);
+      _First += __precision;
+    }
+  } else {
+    uint64_t __m2;
+    int32_t __e2;
+    __decompose(__bits, __m2, __e2);
+    __exact_digits __digits(__m2, __e2);
+
+    // The first significant digit.
+    char __lead;
+    if (__digits.__integer_length() != 0) {
+      __exp = static_cast<int32_t>(__digits.__integer_length()) - 1;
+      __lead = __digits.__next();
+    } else {
+      do {
+        --__exp;
+        __lead = __digits.__next();
+      } while (__lead == '0');
+    }
+
+    if (_First == _Last) {
+      return { _Last, errc::value_too_large };
+    }
+    *_First++ = __lead;
+    if (__precision > 0) {
+      if (_First == _Last) {
+        return { _Last, errc::value_too_large };
+      }
+      *_First++ = '.';
+      _First = __copy_digits(_First, _Last, __digits, __precision);
+      if (_First == nullptr) {
+        return { _Last, errc::value_too_large };
+      }
+    }
+    if (__round(_Begin, _First, __digits)) {
+      // 9.99...e+N rounded to 0.00...: it is 1.00...e+(N+1).
+      *_Begin = '1';
+      ++__exp;
+    }
+  }
+
+  char _Sign_character = '+';
+  if (__exp < 0) {
+    _Sign_character = '-';
+    __exp = -__exp;
+  }
+  const ptrdiff_t _Exponent_part_length = __exp >= 100 ? 5 : 4;
+  if (_Last - _First < _Exponent_part_length) {
+    return { _Last, errc::value_too_large };
+  }
+  *_First++ = 'e';
+  *_First++ = _Sign_character;
+  if (__exp >= 100) {
+    std::memcpy(_First, __DIGIT_TABLE + 2 * (__exp / 10), 2);
+    _First[2] = static_cast<char>('0' + __exp % 10);
+    _First += 3;
+  } else {
+    std::memcpy(_First, __DIGIT_TABLE + 2 * __exp, 2);
+    _First += 2;
+  }
+  return { _First, errc{} };
 }
 
 _LIBCPP_END_NAMESPACE_STD
-
 #else // __SIZEOF_SIZE_T__ < 4 || defined(__I86__)
 
 #include "include/ryu/d2fixed_full_table.h"
 #include "include/ryu/d2s.h"
 #include "include/ryu/d2s_intrinsics.h"
-#include "include/ryu/digit_table.h"
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 
@@ -174,35 +579,6 @@ inline constexpr int __POW10_ADDITIONAL_BITS = 120;
 #endif // ^^^ intrinsics unavailable ^^^
 }
 
-void __append_n_digits(const uint32_t __olength, uint32_t __digits, char* const __result) {
-  uint32_t __i = 0;
-  while (__digits >= 10000) {
-#ifdef __clang__ // TRANSITION, LLVM-38217
-    const uint32_t __c = __digits - 10000 * (__digits / 10000);
-#else
-    const uint32_t __c = __digits % 10000;
-#endif
-    __digits /= 10000;
-    const uint32_t __c0 = (__c % 100) << 1;
-    const uint32_t __c1 = (__c / 100) << 1;
-    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c0, 2);
-    std::memcpy(__result + __olength - __i - 4, __DIGIT_TABLE + __c1, 2);
-    __i += 4;
-  }
-  if (__digits >= 100) {
-    const uint32_t __c = (__digits % 100) << 1;
-    __digits /= 100;
-    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
-    __i += 2;
-  }
-  if (__digits >= 10) {
-    const uint32_t __c = __digits << 1;
-    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
-  } else {
-    __result[0] = static_cast<char>('0' + __digits);
-  }
-}
-
 inline void __append_d_digits(const uint32_t __olength, uint32_t __digits, char* const __result) {
   uint32_t __i = 0;
   while (__digits >= 10000) {
@@ -246,27 +622,6 @@ inline void __append_c_digits(const uint32_t __count, uint32_t __digits, char* c
     const char __c = static_cast<char>('0' + (__digits % 10));
     __result[__count - __i - 1] = __c;
   }
-}
-
-void __append_nine_digits(uint32_t __digits, char* const __result) {
-  if (__digits == 0) {
-    std::memset(__result, '0', 9);
-    return;
-  }
-
-  for (uint32_t __i = 0; __i < 5; __i += 4) {
-#ifdef __clang__ // TRANSITION, LLVM-38217
-    const uint32_t __c = __digits - 10000 * (__digits / 10000);
-#else
-    const uint32_t __c = __digits % 10000;
-#endif
-    __digits /= 10000;
-    const uint32_t __c0 = (__c % 100) << 1;
-    const uint32_t __c1 = (__c / 100) << 1;
-    std::memcpy(__result + 7 - __i, __DIGIT_TABLE + __c0, 2);
-    std::memcpy(__result + 5 - __i, __DIGIT_TABLE + __c1, 2);
-  }
-  __result[0] = static_cast<char>('0' + __digits);
 }
 
 [[nodiscard]] inline uint32_t __indexForExponent(const uint32_t __e) {
