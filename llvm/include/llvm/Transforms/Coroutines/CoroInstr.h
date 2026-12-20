@@ -162,7 +162,8 @@ public:
                   ConstantPointerNull::get(cast<PointerType>(Arg->getType())));
     if (isa<AllocaInst>(Arg))
       return;
-    assert((isa<BitCastInst>(Arg) || isa<GetElementPtrInst>(Arg)) &&
+    assert((isa<BitCastInst>(Arg) || isa<AddrSpaceCastInst>(Arg) ||
+            isa<GetElementPtrInst>(Arg)) &&
            "unexpected instruction designating the promise");
     // TODO: Add a check that any remaining users of Inst are after coro.begin
     // or add code to move the users after coro.begin.
@@ -221,7 +222,12 @@ public:
   void setCoroutineSelf() {
     if (!isa<ConstantPointerNull>(getArgOperand(CoroutineArg)))
       assert(getCoroutine() == getFunction() && "Don't change coroutine.");
-    setArgOperand(CoroutineArg, getFunction());
+    // The function can be in another address space than the operand (for
+    // example, near or far code on i8086). Cast it to the operand type.
+    Function *F = getFunction();
+    Type *ArgTy = getArgOperand(CoroutineArg)->getType();
+    setArgOperand(CoroutineArg,
+                  ConstantExpr::getPointerBitCastOrAddrSpaceCast(F, ArgTy));
   }
 
   // Methods to support type inquiry through isa, cast, and dyn_cast:
