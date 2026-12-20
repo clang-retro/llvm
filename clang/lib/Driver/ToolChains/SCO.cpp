@@ -94,6 +94,9 @@ void sco::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("norelro");
     CmdArgs.push_back("-z");
     CmdArgs.push_back("nognustack");
+    // libunwind finds the unwind tables through the PT_GNU_EH_FRAME
+    // segment, which SCO's kernels ignore.
+    CmdArgs.push_back("--eh-frame-hdr");
     CmdArgs.push_back("--image-base");
     CmdArgs.push_back("0x8048000");
   }

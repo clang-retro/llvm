@@ -17,7 +17,7 @@
 // RUN:   -resource-dir=%S/Inputs/resource_dir %s -o hello 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=LD
 // LD: "{{[^"]*}}ld.lld{{(.exe)?}}" "-m" "elf_i386" "-static"
-// LD-SAME: "--build-id=none" "-z" "norelro" "-z" "nognustack"
+// LD-SAME: "--build-id=none" "-z" "norelro" "-z" "nognustack" "--eh-frame-hdr"
 // LD-SAME: "--image-base" "0x8048000" "-o" "hello"
 // LD-SAME: "{{[^"]*}}sco_tree{{/|\\\\}}usr{{/|\\\\}}lib{{/|\\\\}}crt1.o"
 // LD-SAME: "-L{{[^"]*}}sco_tree{{/|\\\\}}usr{{/|\\\\}}lib"

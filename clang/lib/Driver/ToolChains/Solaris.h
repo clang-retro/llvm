@@ -77,6 +77,7 @@ public:
   bool isCross() const { return IsCross; }
   std::string computeSysRoot() const override;
   RuntimeLibType GetDefaultRuntimeLibType() const override;
+  CXXStdlibType GetDefaultCXXStdlibType() const override;
 
 protected:
   bool IsCross;

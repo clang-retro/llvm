@@ -20,7 +20,7 @@
 // RUN:   -resource-dir=%S/Inputs/resource_dir %s -o hello 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=LD-O32
 // LD-O32: "{{[^"]*}}ld.lld{{(.exe)?}}" "-m" "elf32btsmip" "--hash-style=sysv"
-// LD-O32-SAME: "--build-id=none" "-z" "norelro" "-z" "nognustack"
+// LD-O32-SAME: "--build-id=none" "-z" "norelro" "-z" "nognustack" "--eh-frame-hdr"
 // LD-O32-SAME: "-dynamic-linker" "/usr/lib/rld" "--image-base" "0x400000"
 // LD-O32-SAME: "-e" "__start" "-o" "hello"
 // LD-O32-SAME: "{{[^"]*}}irix_tree{{/|\\\\}}usr{{/|\\\\}}lib{{/|\\\\}}crt1.o"

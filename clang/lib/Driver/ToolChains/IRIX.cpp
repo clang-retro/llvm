@@ -121,6 +121,9 @@ void irix::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("norelro");
     CmdArgs.push_back("-z");
     CmdArgs.push_back("nognustack");
+    // libunwind finds the unwind tables of a static program through the
+    // PT_GNU_EH_FRAME segment, which IRIX's kernel and rld ignore.
+    CmdArgs.push_back("--eh-frame-hdr");
     if (Static) {
       CmdArgs.push_back("-static");
     } else if (Shared) {
