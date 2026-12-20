@@ -7,12 +7,12 @@
 //===----------------------------------------------------------------------===//
 
 // The file functions for Windows 95, 98, ME, Win32s and NT before 2000: see
-// include/win32_ansi_files.h.
+// include/win32_ansi_files.h. Windows CE has its own: see wince_files.cpp.
 
 #define _LIBCPP_WIN32_ANSI_FILES_IMPL
 #include "include/win32_ansi_files.h"
 
-#if defined(_LIBCPP_WIN32_ANSI_FILES)
+#if defined(_LIBCPP_WIN32_ANSI_FILES) && !defined(_WIN32_WCE)
 
 #  include <errno.h>
 #  include <fcntl.h>
@@ -387,4 +387,4 @@ FILE* __cdecl __libcpp_wfopen(const wchar_t* name, const wchar_t* mode) {
 
 } // extern "C"
 
-#endif // _LIBCPP_WIN32_ANSI_FILES
+#endif // _LIBCPP_WIN32_ANSI_FILES && !_WIN32_WCE

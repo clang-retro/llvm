@@ -247,7 +247,11 @@ static void __platform_wake_by_address(void const* __ptr, bool __notify_one) {
 
 #elif defined(_WIN32)
 
-static void* win32_get_synch_api_function(const char* function_name) {
+static void* win32_get_synch_api_function([[maybe_unused]] const char* function_name) {
+#  if defined(_WIN32_WCE)
+  // Windows CE has no WaitOnAddress and no API sets: the waits poll.
+  return nullptr;
+#  else
   // Attempt to load the API set. Note that as per the Microsoft STL implementation, we assume this API is already
   // loaded and accessible. While this isn't explicitly guaranteed by publicly available Win32 API documentation, it is
   // true in practice, and may be guaranteed by internal documentation not released publicly. In any case the fact that
@@ -269,6 +273,7 @@ static void* win32_get_synch_api_function(const char* function_name) {
   // method is documented as being interchangeable with nullptr.
   // https://devblogs.microsoft.com/oldnewthing/20180307-00/?p=98175
   return reinterpret_cast<void*>(GetProcAddress(module_handle, function_name));
+#  endif
 }
 
 template <std::size_t _Size, class MaybeTimeout>
