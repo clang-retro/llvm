@@ -149,7 +149,7 @@
 // On other platforms, libc++abi provides __cxa_thread_atexit.
 #if defined(__APPLE__) && ((defined(__ppc__) && !defined(__ppc64__)) || defined(__i386__))
 #  define _LIBCXXABI_DEFINE_THREAD_ATEXIT 1
-#elif defined(__APPLE__) || defined(_AIX) || defined(_WIN32)
+#elif defined(__APPLE__) || (defined(_AIX) && !defined(__ELF__)) || defined(_WIN32)
 #  define _LIBCXXABI_DEFINE_THREAD_ATEXIT 0
 #else
 #  define _LIBCXXABI_DEFINE_THREAD_ATEXIT 1
