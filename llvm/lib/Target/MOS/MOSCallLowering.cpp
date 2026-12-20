@@ -364,16 +364,37 @@ bool MOSCallLowering::lowerFormalArguments(MachineIRBuilder &MIRBuilder,
   return true;
 }
 
+// Return true if a guaranteed (musttail) tail call can be a jump: the
+// arguments are all in imaginary registers, which the epilogue of the caller
+// does not change, and none is on the stack. The epilogue uses A and Y. The
+// caller must also not be an interrupt handler, which returns with RTI.
+static bool canLowerAsTailJump(const MachineFunction &MF,
+                               const MachineInstrBuilder &Call,
+                               uint64_t StackSize) {
+  const auto &TFI = static_cast<const MOSFrameLowering &>(
+      *MF.getSubtarget().getFrameLowering());
+  if (StackSize || TFI.isISR(MF))
+    return false;
+  for (const MachineOperand &MO : Call->implicit_operands())
+    if (MO.isReg() && (MO.getReg() == MOS::A || MO.getReg() == MOS::X ||
+                       MO.getReg() == MOS::Y))
+      return false;
+  return true;
+}
+
 bool MOSCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
                                 CallLoweringInfo &Info) const {
-  if (Info.IsMustTailCall)
-    report_fatal_error("Musttail calls not supported.");
-
   MachineFunction &MF = MIRBuilder.getMF();
   MachineRegisterInfo &MRI = MF.getRegInfo();
   const DataLayout &DL = MF.getDataLayout();
   const MOSSubtarget &STI = MF.getSubtarget<MOSSubtarget>();
   const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
+
+  // A guaranteed tail call (for example the symmetric transfer between two
+  // coroutines) is a jump after the epilogue: TailJMP. Other tail calls stay
+  // calls; MOSLateOptimization makes a JSR followed by an RTS a jump.
+  if (Info.IsMustTailCall)
+    return lowerMustTailCall(MIRBuilder, Info);
 
   bool IsIndirect = Info.Callee.isReg();
   if (IsIndirect) {
@@ -456,6 +477,58 @@ bool MOSCallLowering::lowerCall(MachineIRBuilder &MIRBuilder,
 
   // Generate the call frame destroy pseudo with the correct sizes.
   MIRBuilder.buildInstr(MOS::ADJCALLSTACKUP).addImm(StackSize).addImm(0);
+  return true;
+}
+
+bool MOSCallLowering::lowerMustTailCall(MachineIRBuilder &MIRBuilder,
+                                        CallLoweringInfo &Info) const {
+  MachineFunction &MF = MIRBuilder.getMF();
+  MachineRegisterInfo &MRI = MF.getRegInfo();
+  const DataLayout &DL = MF.getDataLayout();
+  const MOSSubtarget &STI = MF.getSubtarget<MOSSubtarget>();
+
+  bool IsIndirect = Info.Callee.isReg();
+  if (IsIndirect) {
+    // As for a call: the callee goes in RS9, and the thunk jumps to it.
+    MIRBuilder.buildCopy(MOS::RS9, Info.Callee);
+    if (STI.hasSPC700()) {
+      MIRBuilder.buildCopy(MOS::RC17,
+                           MIRBuilder.buildConstant(LLT::scalar(8), 0x5F));
+      Info.Callee.ChangeToES("__rc17");
+    } else {
+      Info.Callee.ChangeToES("__call_indir");
+    }
+  }
+
+  // TailJMP is a return: the epilogue goes before it. It has no call frame
+  // and no register mask, because control does not come back.
+  auto Jump = MIRBuilder.buildInstrNoInsert(MOS::TailJMP).add(Info.Callee);
+  if (IsIndirect) {
+    Jump.addUse(MOS::RS9, RegState::Implicit);
+    if (STI.hasSPC700())
+      Jump.addUse(MOS::RC17, RegState::Implicit);
+  }
+
+  SmallVector<ArgInfo, 8> OutArgs;
+  for (auto &OrigArg : Info.OrigArgs)
+    splitToValueTypes(OrigArg, OutArgs, DL);
+
+  MOSOutgoingArgsHandler ArgsHandler(MIRBuilder, Jump, MRI);
+  MOSValueAssigner ArgsAssigner(/*IsIncoming=*/false, MRI, MF);
+  if (!determineAndHandleAssignments(ArgsHandler, ArgsAssigner, OutArgs,
+                                     MIRBuilder, Info.CallConv, Info.IsVarArg))
+    return false;
+
+  if (!canLowerAsTailJump(MF, Jump, ArgsAssigner.StackSize))
+    report_fatal_error("musttail call in '" + MF.getName() +
+                       "' cannot be a jump on the 6502: an argument is in A, "
+                       "X, Y or on the stack, or the caller is an interrupt "
+                       "handler");
+
+  // The callee returns straight to the caller of this function, so its
+  // return value needs no copies.
+  MIRBuilder.insertInstr(Jump);
+  Info.LoweredTailCall = true;
   return true;
 }
 

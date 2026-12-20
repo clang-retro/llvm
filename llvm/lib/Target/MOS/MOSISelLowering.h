@@ -92,6 +92,54 @@ public:
   MachineBasicBlock *
   EmitInstrWithCustomInserter(MachineInstr &MI,
                               MachineBasicBlock *MBB) const override;
+
+  // Atomics. The 6502 has one core and no atomic instructions. An access
+  // becomes atomic when interrupts cannot occur during it. A one-byte load or
+  // store is one instruction, so it is atomic without more work. All other
+  // atomic operations mask IRQs (PHP, SEI ... PLP) for their duration. NMIs
+  // cannot be masked.
+
+  /// Return true for each alignment: the 6502 has no alignment rules.
+  bool isAtomicAlignmentSupported(Align Alignment,
+                                  uint64_t SizeInBytes) const override {
+    return true;
+  }
+
+  /// Expand each atomic load in IR with emitExpandAtomicLoad.
+  AtomicExpansionKind
+  shouldExpandAtomicLoadInIR(const LoadInst *LI) const override {
+    return AtomicExpansionKind::CustomExpand;
+  }
+
+  /// Expand each atomic store in IR with emitExpandAtomicStore.
+  AtomicExpansionKind
+  shouldExpandAtomicStoreInIR(const StoreInst *SI) const override {
+    return AtomicExpansionKind::CustomExpand;
+  }
+
+  /// Expand each atomic read-modify-write in IR with emitExpandAtomicRMW.
+  AtomicExpansionKind
+  shouldExpandAtomicRMWInIR(const AtomicRMWInst *RMW) const override {
+    return AtomicExpansionKind::CustomExpand;
+  }
+
+  /// Expand each compare-exchange in IR with emitExpandAtomicCmpXchg.
+  AtomicExpansionKind
+  shouldExpandAtomicCmpXchgInIR(const AtomicCmpXchgInst *CI) const override {
+    return AtomicExpansionKind::CustomExpand;
+  }
+
+  /// Replace an atomic load with a volatile load, masked if it is wide.
+  void emitExpandAtomicLoad(LoadInst *LI) const override;
+
+  /// Replace an atomic store with a volatile store, masked if it is wide.
+  void emitExpandAtomicStore(StoreInst *SI) const override;
+
+  /// Replace an atomic read-modify-write with a masked load and store.
+  void emitExpandAtomicRMW(AtomicRMWInst *AI) const override;
+
+  /// Replace a compare-exchange with a masked load, compare and store.
+  void emitExpandAtomicCmpXchg(AtomicCmpXchgInst *CI) const override;
 };
 
 } // namespace llvm

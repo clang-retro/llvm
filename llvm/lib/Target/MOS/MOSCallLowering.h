@@ -34,6 +34,11 @@ public:
                  CallLoweringInfo &Info) const override;
 
 private:
+  /// Lower a guaranteed tail call to TailJMP, a jump after the epilogue.
+  /// Stop with a fatal error if the call cannot be a jump.
+  bool lowerMustTailCall(MachineIRBuilder &MIRBuilder,
+                         CallLoweringInfo &Info) const;
+
   void splitToValueTypes(const ArgInfo &OrigArg,
                          SmallVectorImpl<ArgInfo> &SplitArgs,
                          const DataLayout &DL) const;

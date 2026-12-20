@@ -244,6 +244,8 @@ TargetPassConfig *MOSTargetMachine::createPassConfig(PassManagerBase &PM) {
 }
 
 void MOSPassConfig::addIRPasses() {
+  // Expand atomic operations into IRQ-masked plain memory accesses.
+  addPass(createAtomicExpandLegacyPass());
   if (getOptLevel() != CodeGenOptLevel::None)
     addPass(createMOSNonReentrantPass());
   TargetPassConfig::addIRPasses();
