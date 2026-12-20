@@ -47,14 +47,73 @@
 
 #include "include/ryu/common.h"
 #include "include/ryu/d2fixed.h"
+#include "include/ryu/digit_table.h"
+
+_LIBCPP_BEGIN_NAMESPACE_STD
+
+// f2s.cpp uses these two functions on every target, also where the
+// fixed and exponent formats below use the C library.
+void __append_n_digits(const uint32_t __olength, uint32_t __digits, char* const __result) {
+  uint32_t __i = 0;
+  while (__digits >= 10000) {
+#ifdef __clang__ // TRANSITION, LLVM-38217
+    const uint32_t __c = __digits - 10000 * (__digits / 10000);
+#else
+    const uint32_t __c = __digits % 10000;
+#endif
+    __digits /= 10000;
+    const uint32_t __c0 = (__c % 100) << 1;
+    const uint32_t __c1 = (__c / 100) << 1;
+    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c0, 2);
+    std::memcpy(__result + __olength - __i - 4, __DIGIT_TABLE + __c1, 2);
+    __i += 4;
+  }
+  if (__digits >= 100) {
+    const uint32_t __c = (__digits % 100) << 1;
+    __digits /= 100;
+    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
+    __i += 2;
+  }
+  if (__digits >= 10) {
+    const uint32_t __c = __digits << 1;
+    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
+  } else {
+    __result[0] = static_cast<char>('0' + __digits);
+  }
+}
+
+void __append_nine_digits(uint32_t __digits, char* const __result) {
+  if (__digits == 0) {
+    std::memset(__result, '0', 9);
+    return;
+  }
+
+  for (uint32_t __i = 0; __i < 5; __i += 4) {
+#ifdef __clang__ // TRANSITION, LLVM-38217
+    const uint32_t __c = __digits - 10000 * (__digits / 10000);
+#else
+    const uint32_t __c = __digits % 10000;
+#endif
+    __digits /= 10000;
+    const uint32_t __c0 = (__c % 100) << 1;
+    const uint32_t __c1 = (__c / 100) << 1;
+    std::memcpy(__result + 7 - __i, __DIGIT_TABLE + __c0, 2);
+    std::memcpy(__result + 5 - __i, __DIGIT_TABLE + __c1, 2);
+  }
+  __result[0] = static_cast<char>('0' + __digits);
+}
+
+_LIBCPP_END_NAMESPACE_STD
 
 #if __SIZEOF_SIZE_T__ < 4 || defined(__I86__)
 
 // Ryu's tables for fixed and exponent notation with a precision are over
 // 64 KiB, more than a 16-bit target can hold (on i8086, even with a 32-bit
-// size_t, static data goes in one 64 KiB group). Use exact big integers
-// instead. The C library is not an option: its printf can have no floating
-// point support.
+// size_t, static data goes in one 64 KiB group). These targets use exact
+// arithmetic on big integers instead (small_float.h). It needs no tables
+// and gives the same digits as Ryu, but it is slower. The shortest form on
+// small targets uses the same big integers.
+
 #include "include/ryu/small_float.h"
 
 _LIBCPP_BEGIN_NAMESPACE_STD
@@ -76,7 +135,6 @@ _LIBCPP_END_NAMESPACE_STD
 #include "include/ryu/d2fixed_full_table.h"
 #include "include/ryu/d2s.h"
 #include "include/ryu/d2s_intrinsics.h"
-#include "include/ryu/digit_table.h"
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 
@@ -150,35 +208,6 @@ inline constexpr int __POW10_ADDITIONAL_BITS = 120;
 #endif // ^^^ intrinsics unavailable ^^^
 }
 
-void __append_n_digits(const uint32_t __olength, uint32_t __digits, char* const __result) {
-  uint32_t __i = 0;
-  while (__digits >= 10000) {
-#ifdef __clang__ // TRANSITION, LLVM-38217
-    const uint32_t __c = __digits - 10000 * (__digits / 10000);
-#else
-    const uint32_t __c = __digits % 10000;
-#endif
-    __digits /= 10000;
-    const uint32_t __c0 = (__c % 100) << 1;
-    const uint32_t __c1 = (__c / 100) << 1;
-    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c0, 2);
-    std::memcpy(__result + __olength - __i - 4, __DIGIT_TABLE + __c1, 2);
-    __i += 4;
-  }
-  if (__digits >= 100) {
-    const uint32_t __c = (__digits % 100) << 1;
-    __digits /= 100;
-    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
-    __i += 2;
-  }
-  if (__digits >= 10) {
-    const uint32_t __c = __digits << 1;
-    std::memcpy(__result + __olength - __i - 2, __DIGIT_TABLE + __c, 2);
-  } else {
-    __result[0] = static_cast<char>('0' + __digits);
-  }
-}
-
 inline void __append_d_digits(const uint32_t __olength, uint32_t __digits, char* const __result) {
   uint32_t __i = 0;
   while (__digits >= 10000) {
@@ -222,27 +251,6 @@ inline void __append_c_digits(const uint32_t __count, uint32_t __digits, char* c
     const char __c = static_cast<char>('0' + (__digits % 10));
     __result[__count - __i - 1] = __c;
   }
-}
-
-void __append_nine_digits(uint32_t __digits, char* const __result) {
-  if (__digits == 0) {
-    std::memset(__result, '0', 9);
-    return;
-  }
-
-  for (uint32_t __i = 0; __i < 5; __i += 4) {
-#ifdef __clang__ // TRANSITION, LLVM-38217
-    const uint32_t __c = __digits - 10000 * (__digits / 10000);
-#else
-    const uint32_t __c = __digits % 10000;
-#endif
-    __digits /= 10000;
-    const uint32_t __c0 = (__c % 100) << 1;
-    const uint32_t __c1 = (__c / 100) << 1;
-    std::memcpy(__result + 7 - __i, __DIGIT_TABLE + __c0, 2);
-    std::memcpy(__result + 5 - __i, __DIGIT_TABLE + __c1, 2);
-  }
-  __result[0] = static_cast<char>('0' + __digits);
 }
 
 [[nodiscard]] inline uint32_t __indexForExponent(const uint32_t __e) {
