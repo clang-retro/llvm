@@ -30,6 +30,7 @@ puts it.
 | NeXTSTEP 3, OPENSTEP 4 (68k, i386) | `m68k-next-nextstep3`, `i386-next-nextstep3` (or `openstep4.2`) | Mach-O | `ld_classic` (Apple cctools 877.8) | static Mach-O program | [nextstep-sdk](https://github.com/clang-retro/nextstep-sdk) |
 | Windows NT 4.0, MIPS | `mipsel-pc-windows4.0-gnu` | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
 | Windows NT 3.1 to 4.0, DEC Alpha (experimental, not complete) | `alpha-pc-windows4.0-gnu` | COFF | none yet | none yet | none yet; refer to [DEC Alpha](alpha.md) |
+| 6502 computers and consoles: Apple II, Atari 8-bit, Commodore 64, NES and more | `mos` (with `mos-PLATFORM-clang`) | ELF | lld with the platform's `link.ld` | the platform's format (for example PRG, NES or XEX) | [mos-sdk](https://github.com/clang-retro/mos-sdk) |
 | Linux on Itanium (experimental) | `ia64-unknown-linux-gnu` | ELF (GNU `as`) | GNU `ld` | ELF program | none yet; refer to [IA-64](ia64.md) |
 | SuperH SH-1 to SH-4A, SH-2A and SH-DSP (experimental) | `sh4-unknown-elf`, `sh3-unknown-elf`, `sheb-unknown-elf` (SH-2A), `sh4-unknown-linux-gnu` | ELF | GNU `ld` | ELF program | none yet; refer to [SuperH](superh.md) |
 
@@ -243,6 +244,37 @@ puts it (Linux, where the programs are tested, maps nothing lower on most
 distributions), and the data at 0x400000 plus the text's end modulo 4K. IBM's
 own (shared) libraries are not used; picolibc's AIX PS/2 layer makes the
 system calls.
+
+## MOS 6502
+
+`mos` uses the MOS backend of [llvm-mos](https://llvm-mos.org). The
+[mos-sdk](https://github.com/clang-retro/mos-sdk) has a
+`mos-PLATFORM-clang` driver and a `mos-PLATFORM.cfg` file for each
+platform. The `.cfg` file gives the include and library directories and
+the platform's flags. The driver links with lld, `crt0.o` first, then the
+C++ libraries, `-lcrt` and `-lc`, with the platform's `link.ld`.
+
+For C++, clang uses `-fno-exceptions` by default: the 6502 has no
+unwinder. clang++ links `-lc++ -lc++abi`. The SDK's `.cfg` files give the
+libc++ headers with `-stdlib++-isystem` and the C headers with
+`-idirafter`. With `--sysroot`, the driver uses `SYSROOT/include/c++/v1`
+and `SYSROOT/include`.
+
+The backend has these additions for libc++:
+
+- Atomic operations of 1 to 8 bytes. A load or store of one byte is one
+  instruction. Other operations disable the interrupts while they run
+  (`php`, `sei`, then `plp`). clang gives 64 bits as the largest inline
+  atomic size, and does not warn about the alignment.
+- A `musttail` call is a jump after the epilogue when all arguments are
+  in zero-page registers. Thus a symmetric transfer between coroutines
+  uses no stack.
+- `mulh` of 64 bits uses four 32-bit multiplications.
+
+libc++ has changes for small targets (`_LIBCPP_SMALL_TARGET`: the 8086
+and the 6502). For example, floating-point values go to text with exact
+big-integer arithmetic in place of the Ryu tables. Refer to the mos-sdk's
+[C++ page](https://github.com/clang-retro/mos-sdk/blob/main/docs/cxx.md).
 
 ## NeXTSTEP and OPENSTEP
 
