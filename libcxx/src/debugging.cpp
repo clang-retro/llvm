@@ -6,7 +6,12 @@
 //
 //===----------------------------------------------------------------------===//
 
-#if defined(__linux__)
+#include <__config>
+
+#if _LIBCPP_LIBC_NEWLIB && !defined(_WIN32)
+// newlib or picolibc in place of the system's own C library.
+#  include "debugging/default.ipp"
+#elif defined(__linux__)
 #  include "debugging/linux.ipp"
 #elif defined(__FreeBSD__) || defined(__APPLE__)
 #  include "debugging/bsd_like.ipp"

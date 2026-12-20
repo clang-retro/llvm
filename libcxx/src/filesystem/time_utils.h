@@ -285,7 +285,7 @@ inline TimeSpec extract_atime(StatT const& st) {
   TimeSpec TS = {st.st_atime, 0};
   return TS;
 }
-#elif defined(_AIX)
+#elif _LIBCPP_AIX_LIBC
 inline TimeSpec extract_mtime(StatT const& st) {
   TimeSpec TS = {st.st_mtime, st.st_mtime_n};
   return TS;

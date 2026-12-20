@@ -42,7 +42,7 @@
 
 // Since Linux 4.5 and FreeBSD 13, but the Linux libc wrapper is only provided
 // by glibc >= 2.27, musl, and Bionic.
-#if _LIBCPP_GLIBC_PREREQ(2, 27) || _LIBCPP_HAS_MUSL_LIBC || defined(__FreeBSD__) ||                                    \
+#if _LIBCPP_GLIBC_PREREQ(2, 27) || _LIBCPP_HAS_MUSL_LIBC || (defined(__FreeBSD__) && !_LIBCPP_LIBC_NEWLIB) ||                                    \
     (defined(__BIONIC__) && __ANDROID_API__ >= 34)
 #  define _LIBCPP_FILESYSTEM_USE_COPY_FILE_RANGE
 #endif

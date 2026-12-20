@@ -180,7 +180,9 @@ typedef __char32_t char32_t;
 #    define _LIBCPP_HAS_ALIGNED_ALLOCATION 0
 #  endif
 
-#  if defined(__APPLE__) || defined(__FreeBSD__)
+// The masks of FreeBSD's and Darwin's own C library. picolibc on FreeBSD
+// does not use them.
+#  if defined(__APPLE__) || (defined(__FreeBSD__) && !_LIBCPP_LIBC_NEWLIB)
 #    define _LIBCPP_WCTYPE_IS_MASK
 #  endif
 
