@@ -20,7 +20,8 @@
 // RUN:   -resource-dir=%S/Inputs/resource_dir %s -o hello 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=LD-O32
 // LD-O32: "{{[^"]*}}ld.lld{{(.exe)?}}" "-m" "elf32btsmip" "--hash-style=sysv"
-// LD-O32-SAME: "--build-id=none" "-z" "norelro" "-z" "nognustack" "--eh-frame-hdr"
+// LD-O32-SAME: "--build-id=none" "-z" "norelro" "-z" "nognustack"
+// LD-O32-NOT: "--eh-frame-hdr"
 // LD-O32-SAME: "-dynamic-linker" "/usr/lib/rld" "--image-base" "0x400000"
 // LD-O32-SAME: "-e" "__start" "-o" "hello"
 // LD-O32-SAME: "{{[^"]*}}irix_tree{{/|\\\\}}usr{{/|\\\\}}lib{{/|\\\\}}crt1.o"
@@ -56,3 +57,10 @@
 // SHARED: "-shared"
 // SHARED-NOT: crt1.o
 // SHARED-NOT: "--image-base"
+
+// A C++ program also gets the .eh_frame_hdr section and PT_GNU_EH_FRAME,
+// for libunwind.
+// RUN: %clangxx -### --target=mips-sgi-irix6.5 --sysroot=%S/Inputs/irix_tree \
+// RUN:   -resource-dir=%S/Inputs/resource_dir -static %s -o hello 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXX
+// CXX: "-z" "nognustack" "--eh-frame-hdr" "-static"

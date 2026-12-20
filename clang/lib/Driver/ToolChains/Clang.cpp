@@ -7336,7 +7336,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                   options::OPT_fno_raw_string_literals);
 
   if (Args.hasFlag(options::OPT_femulated_tls, options::OPT_fno_emulated_tls,
-                   Triple.hasDefaultEmulatedTLS()))
+                   TC.useEmulatedTLS()))
     CmdArgs.push_back("-femulated-tls");
 
   Args.addOptInFlag(CmdArgs, options::OPT_fcheck_new,
