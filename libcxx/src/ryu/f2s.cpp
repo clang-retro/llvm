@@ -111,7 +111,7 @@ inline constexpr uint64_t __FLOAT_POW5_SPLIT[47] = {
   _LIBCPP_ASSERT_INTERNAL(__value != 0, "");
   _LIBCPP_ASSERT_INTERNAL(__p < 32, "");
   // __builtin_ctz doesn't appear to be faster here.
-  return (__value & ((1u << __p) - 1)) == 0;
+  return (__value & ((uint32_t{1} << __p) - 1)) == 0;
 }
 
 [[nodiscard]] inline uint32_t __mulShift(const uint32_t __m, const uint64_t __factor, const int32_t __shift) {
@@ -165,7 +165,7 @@ struct __floating_decimal_32 {
     __m2 = __ieeeMantissa;
   } else {
     __e2 = static_cast<int32_t>(__ieeeExponent) - __FLOAT_BIAS - __FLOAT_MANTISSA_BITS - 2;
-    __m2 = (1u << __FLOAT_MANTISSA_BITS) | __ieeeMantissa;
+    __m2 = (uint32_t{1} << __FLOAT_MANTISSA_BITS) | __ieeeMantissa;
   }
   const bool __even = (__m2 & 1) == 0;
   const bool __acceptBounds = __even;
@@ -542,7 +542,7 @@ struct __floating_decimal_32 {
       }
 
       if (!_Can_use_ryu) {
-        const uint32_t _Mantissa2 = __ieeeMantissa | (1u << __FLOAT_MANTISSA_BITS); // restore implicit bit
+        const uint32_t _Mantissa2 = __ieeeMantissa | (uint32_t{1} << __FLOAT_MANTISSA_BITS); // restore implicit bit
         const int32_t _Exponent2 = static_cast<int32_t>(__ieeeExponent)
           - __FLOAT_BIAS - __FLOAT_MANTISSA_BITS; // bias and normalization
 
@@ -691,13 +691,13 @@ struct __floating_decimal_32 {
   }
 
   // Decode __bits into mantissa and exponent.
-  const uint32_t __ieeeMantissa = __bits & ((1u << __FLOAT_MANTISSA_BITS) - 1);
+  const uint32_t __ieeeMantissa = __bits & ((uint32_t{1} << __FLOAT_MANTISSA_BITS) - 1);
   const uint32_t __ieeeExponent = __bits >> __FLOAT_MANTISSA_BITS;
 
   // When _Fmt == chars_format::fixed and the floating-point number is a large integer,
   // it's faster to skip Ryu and immediately print the integer exactly.
   if (_Fmt == chars_format::fixed) {
-    const uint32_t _Mantissa2 = __ieeeMantissa | (1u << __FLOAT_MANTISSA_BITS); // restore implicit bit
+    const uint32_t _Mantissa2 = __ieeeMantissa | (uint32_t{1} << __FLOAT_MANTISSA_BITS); // restore implicit bit
     const int32_t _Exponent2 = static_cast<int32_t>(__ieeeExponent)
       - __FLOAT_BIAS - __FLOAT_MANTISSA_BITS; // bias and normalization
 
