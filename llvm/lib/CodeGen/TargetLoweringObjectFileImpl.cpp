@@ -1378,6 +1378,16 @@ void TargetLoweringObjectFileMachO::initialize(MCContext &Ctx,
   LSDAEncoding = dwarf::DW_EH_PE_pcrel;
   TTypeEncoding =
       dwarf::DW_EH_PE_indirect | dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
+
+  // NeXTSTEP programs are static and are linked by ld_classic. They have no
+  // non-lazy pointers to load, and the 68k Mach-O writer has no relocation
+  // for a difference with an undefined symbol. Use absolute pointers, which
+  // ld_classic relocates.
+  if (TM.getTargetTriple().isOSNeXTSTEP()) {
+    PersonalityEncoding = dwarf::DW_EH_PE_absptr;
+    LSDAEncoding = dwarf::DW_EH_PE_absptr;
+    TTypeEncoding = dwarf::DW_EH_PE_absptr;
+  }
 }
 
 MCSection *TargetLoweringObjectFileMachO::getStaticDtorSection(
@@ -1623,6 +1633,10 @@ const MCExpr *TargetLoweringObjectFileMachO::getTTypeGlobalReference(
 MCSymbol *TargetLoweringObjectFileMachO::getCFIPersonalitySymbol(
     const GlobalValue *GV, const TargetMachine &TM,
     MachineModuleInfo *MMI) const {
+  // A direct encoding names the personality function itself.
+  if (!(PersonalityEncoding & dwarf::DW_EH_PE_indirect))
+    return TM.getSymbol(GV);
+
   // The mach-o version of this method defaults to returning a stub reference.
   MachineModuleInfoMachO &MachOMMI =
     MMI->getObjFileInfo<MachineModuleInfoMachO>();

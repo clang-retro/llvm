@@ -64,10 +64,18 @@ static bool useCompactUnwind(const Triple &T) {
 }
 
 void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
+  // ld_classic, the linker of NeXTSTEP, does not know the coalesced
+  // __eh_frame section of newer Mach-O files. On NeXTSTEP, __eh_frame is a
+  // regular section, which the linker joins as it joins the other sections.
+  // Each object's CIEs and FDEs stay valid, because their offsets are local
+  // to the object. The run time finds the section in the program's own
+  // header.
   EHFrameSection = Ctx->getMachOSection(
       "__TEXT", "__eh_frame",
-      MachO::S_COALESCED | MachO::S_ATTR_NO_TOC |
-          MachO::S_ATTR_STRIP_STATIC_SYMS | MachO::S_ATTR_LIVE_SUPPORT,
+      T.isOSNeXTSTEP()
+          ? unsigned(MachO::S_REGULAR)
+          : MachO::S_COALESCED | MachO::S_ATTR_NO_TOC |
+                MachO::S_ATTR_STRIP_STATIC_SYMS | MachO::S_ATTR_LIVE_SUPPORT,
       SectionKind::getReadOnly());
 
   if (T.isOSDarwin() &&
@@ -90,6 +98,11 @@ void MCObjectFileInfo::initMachOMCObjectFileInfo(const Triple &T) {
   }
 
   FDECFIEncoding = dwarf::DW_EH_PE_pcrel;
+
+  // On NeXTSTEP, the pointers in the FDEs are absolute: ld_classic
+  // relocates them, and a static program does not move.
+  if (T.isOSNeXTSTEP())
+    FDECFIEncoding = dwarf::DW_EH_PE_absptr;
 
   TextSection // .text
     = Ctx->getMachOSection("__TEXT", "__text",

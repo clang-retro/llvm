@@ -72,6 +72,9 @@ X86MCAsmInfoDarwin::X86MCAsmInfoDarwin(const Triple &T,
 
   SupportsDebugInformation = true;
   UseDataRegionDirectives = X86_MC::getCLOpts(Options).mark_data_regions;
+  // ld_classic, the linker of NeXTSTEP, does not know LC_DATA_IN_CODE.
+  if (T.isOSNeXTSTEP())
+    UseDataRegionDirectives = false;
 
   // old assembler lacks some directives
   // FIXME: this should really be a check on the assembler characteristics
