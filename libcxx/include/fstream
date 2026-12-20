@@ -456,6 +456,9 @@ private:
 
   _LIBCPP_HIDE_FROM_ABI static int __fseek(FILE* __file, pos_type __offset, int __whence);
   _LIBCPP_HIDE_FROM_ABI static pos_type __ftell(FILE* __file);
+  // The bytes that a text-mode file had beyond the characters in [__b, __e):
+  // one CR for each LF, where the C library reads CR LF as LF.
+  _LIBCPP_HIDE_FROM_ABI static off_type __text_extra(FILE* __file, const char_type* __b, const char_type* __e);
   _LIBCPP_HIDE_FROM_ABI static FILE* __fopen(const char* __name, const char* __mode);
 
   _LIBCPP_EXPORTED_FROM_ABI friend FILE* __get_ostream_file(ostream&);
@@ -1097,6 +1100,46 @@ basic_filebuf<_CharT, _Traits>::seekoff(off_type __off, ios_base::seekdir __way,
   return __r;
 }
 
+#    if _LIBCPP_LIBC_PICOLIBC && (defined(__MSDOS__) || defined(__OS2__) || defined(__CPM86__))
+// picolibc on DOS, OS/2 and CP/M-86: whether a file descriptor is in text
+// mode, where CR LF in the file reads as LF.
+extern "C" int
+#      if defined(__MSDOS__)
+__msdos_is_text
+#      elif defined(__OS2__)
+__os2_is_text
+#      else
+__cpm_is_text
+#      endif
+    (int) _NOEXCEPT;
+#      if defined(__MSDOS__)
+#        define _LIBCPP_FILEBUF_TEXT_MODE(__fd) __msdos_is_text(__fd)
+#      elif defined(__OS2__)
+#        define _LIBCPP_FILEBUF_TEXT_MODE(__fd) __os2_is_text(__fd)
+#      else
+#        define _LIBCPP_FILEBUF_TEXT_MODE(__fd) __cpm_is_text(__fd)
+#      endif
+#    endif
+
+template <class _CharT, class _Traits>
+typename basic_filebuf<_CharT, _Traits>::off_type
+basic_filebuf<_CharT, _Traits>::__text_extra(FILE* __file, const char_type* __b, const char_type* __e) {
+#    ifdef _LIBCPP_FILEBUF_TEXT_MODE
+  if (!_LIBCPP_FILEBUF_TEXT_MODE(fileno(__file)))
+    return 0;
+  off_type __n = 0;
+  for (; __b != __e; ++__b)
+    if (traits_type::eq(*__b, char_type('\n')))
+      ++__n;
+  return __n;
+#    else
+  (void)__file;
+  (void)__b;
+  (void)__e;
+  return 0;
+#    endif
+}
+
 template <class _CharT, class _Traits>
 int basic_filebuf<_CharT, _Traits>::__fseek(FILE* __file, pos_type __offset, int __whence) {
 #    if _LIBCPP_WIN32_CRT && defined(__MINGW32__) && __MSVCRT_VERSION__ == 0
@@ -1180,7 +1223,7 @@ int basic_filebuf<_CharT, _Traits>::sync() {
     state_type __state = __st_last_;
     bool __update_st   = false;
     if (__always_noconv_)
-      __c = this->egptr() - this->gptr();
+      __c = this->egptr() - this->gptr() + __text_extra(__file_, this->gptr(), this->egptr());
     else {
       int __width = __cv_->encoding();
       __c         = __extbufend_ - __extbufnext_;
