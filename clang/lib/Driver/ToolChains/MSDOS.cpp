@@ -357,9 +357,14 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // Default libraries are linked when the sysroot has them.
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
     // C++ programs also get libc++, libc++abi and its unwinder.
-    SmallVector<StringRef, 5> Names;
-    if (TC.ShouldLinkCXXStdlib(Args))
+    SmallVector<StringRef, 6> Names;
+    if (TC.ShouldLinkCXXStdlib(Args)) {
+      // -fexperimental-library: the time zone database and the other
+      // experimental parts of libc++.
+      if (Args.hasArg(options::OPT_fexperimental_library))
+        Names.push_back("c++experimental");
       Names.append({"c++", "c++abi", "unwind"});
+    }
     Names.append({"c", "clang_rt.builtins"});
     for (StringRef Name : Names)
       if (std::optional<std::string> Path = findLibrary(TC, Args, Name)) {
