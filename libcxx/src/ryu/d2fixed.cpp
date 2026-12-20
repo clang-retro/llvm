@@ -52,45 +52,21 @@
 
 // Ryu's tables for fixed and exponent notation with a precision are over
 // 64 KiB, more than a 16-bit target can hold (on i8086, even with a 32-bit
-// size_t, static data goes in one 64 KiB group). Use the C library instead.
-#include <cstdio>
-#include <cstdlib>
+// size_t, static data goes in one 64 KiB group). Use exact big integers
+// instead. The C library is not an option: its printf can have no floating
+// point support.
+#include "include/ryu/small_float.h"
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 
-static to_chars_result __d2_snprintf(char* _First, char* const _Last, const double __d,
-  const uint32_t __precision, const char* __format) {
-  const size_t __size = static_cast<size_t>(_Last - _First);
-  if (__precision > 0x7000) {
-    return { _Last, errc::value_too_large };
-  }
-  const int __p = static_cast<int>(__precision);
-  const int __n = std::snprintf(_First, __size, __format, __p, __d);
-  if (__n < 0 || static_cast<size_t>(__n) > __size) {
-    return { _Last, errc::value_too_large };
-  }
-  if (static_cast<size_t>(__n) == __size) {
-    // An exact fit: snprintf left out the last character to make room for
-    // the NUL, which to_chars does not write.
-    char* __tmp = static_cast<char*>(std::malloc(__size + 1));
-    if (__tmp == nullptr) {
-      return { _Last, errc::value_too_large };
-    }
-    std::snprintf(__tmp, __size + 1, __format, __p, __d);
-    std::memcpy(_First, __tmp, __size);
-    std::free(__tmp);
-  }
-  return { _First + __n, errc{} };
-}
-
 [[nodiscard]] to_chars_result __d2fixed_buffered_n(char* _First, char* const _Last, const double __d,
   const uint32_t __precision) {
-  return __d2_snprintf(_First, _Last, __d, __precision, "%.*f");
+  return __small_float::__fixed(_First, _Last, __d, __precision);
 }
 
 [[nodiscard]] to_chars_result __d2exp_buffered_n(char* _First, char* const _Last, const double __d,
   uint32_t __precision) {
-  return __d2_snprintf(_First, _Last, __d, __precision, "%.*e");
+  return __small_float::__exponent(_First, _Last, __d, __precision);
 }
 
 _LIBCPP_END_NAMESPACE_STD

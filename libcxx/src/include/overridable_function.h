@@ -61,7 +61,11 @@
 // want to be defining special sections inside user's executables which use our headers.
 //
 
-#if defined(_LIBCPP_OBJECT_FORMAT_MACHO) || (defined(_LIBCPP_OBJECT_FORMAT_ELF) && !defined(__NVPTX__))
+// The MOS (6502) target is left out: its inline assembly takes no "X" operands,
+// and the library is LTO bitcode there, so a weak definition and its local
+// alias do not stay separate symbols.
+#if defined(_LIBCPP_OBJECT_FORMAT_MACHO) ||                                                                            \
+    (defined(_LIBCPP_OBJECT_FORMAT_ELF) && !defined(__NVPTX__) && !defined(__mos__))
 
 #  define _LIBCPP_CAN_DETECT_OVERRIDDEN_FUNCTION 1
 

@@ -211,6 +211,11 @@ basic_format_arg<_Context> __create_format_arg(_Tp& __value) noexcept {
     return basic_format_arg<_Context>{__arg, static_cast<const void*>(__value)};
   else if constexpr (__arg == __arg_t::__handle)
     return basic_format_arg<_Context>{__arg, typename __basic_format_arg_value<_Context>::__handle{__value}};
+#  if _LIBCPP_FORMAT_FLOATING_POINT_AS_HANDLE
+  else if constexpr (__arg == __arg_t::__float || __arg == __arg_t::__double || __arg == __arg_t::__long_double)
+    return basic_format_arg<_Context>{
+        __arg_t::__handle, typename __basic_format_arg_value<_Context>::__handle{__value}};
+#  endif
   else
     return basic_format_arg<_Context>{__arg, __value};
 }
