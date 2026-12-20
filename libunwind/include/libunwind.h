@@ -948,6 +948,18 @@ enum {
   UNW_M68K_PC = 24, // the return address column
 };
 
+// Alpha registers (the DWARF numbers of GCC and LLVM)
+enum {
+  UNW_ALPHA_R0 = 0,
+  UNW_ALPHA_R16 = 16, // a0: the exception pointer at a landing pad
+  UNW_ALPHA_R17 = 17, // a1: the exception selector at a landing pad
+  UNW_ALPHA_R26 = 26, // ra: the return address column
+  UNW_ALPHA_R30 = 30, // sp
+  UNW_ALPHA_R31 = 31, // always zero
+  UNW_ALPHA_F0 = 32,
+  UNW_ALPHA_F31 = 63,
+};
+
 // SuperH registers (the DWARF numbers of GCC and LLVM)
 enum {
   UNW_SH_R0 = 0,

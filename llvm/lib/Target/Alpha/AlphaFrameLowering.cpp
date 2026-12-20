@@ -95,9 +95,21 @@ static void emitStackProbes(MachineBasicBlock &MBB,
   }
 }
 
+/// Add the CFI instruction Inst before MBBI, as part of the prologue.
+static void emitCFI(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
+                    const DebugLoc &DL, const AlphaInstrInfo &TII,
+                    const MCCFIInstruction &Inst) {
+  unsigned Index = MBB.getParent()->addFrameInst(Inst);
+  BuildMI(MBB, MBBI, DL, TII.get(TargetOpcode::CFI_INSTRUCTION))
+      .addCFIIndex(Index)
+      .setMIFlag(MachineInstr::FrameSetup);
+}
+
 /// Probe the pages of a large frame, allocate the frame (in two steps for
 /// a split frame), mark the saves of the callee-saved registers as part of
-/// the prologue, then set fp.
+/// the prologue, then set fp. When the function needs unwind tables, CFI
+/// instructions follow each step: the CFA is sp plus the allocated size, and
+/// then fp plus the frame size.
 void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
                                       MachineBasicBlock &MBB) const {
   MachineFrameInfo &MFI = MF.getFrameInfo();
@@ -110,23 +122,44 @@ void AlphaFrameLowering::emitPrologue(MachineFunction &MF,
   if (StackSize == 0 && !hasFP(MF))
     return;
 
+  const MCRegisterInfo *MRI = MF.getContext().getRegisterInfo();
+  bool NeedsCFI = MF.needsFrameMoves();
   emitStackProbes(MBB, MBBI, DL, TII, StackSize);
   bool Split = isSplitFrame(MF);
   uint64_t First = Split ? getCalleeSavedAreaSize(MF) : StackSize;
-  if (First != 0)
+  if (First != 0) {
     TII.addImmediate(MBB, MBBI, DL, Alpha::R30, Alpha::R30, -int64_t(First),
                      MachineInstr::FrameSetup);
+    if (NeedsCFI)
+      emitCFI(MBB, MBBI, DL, TII,
+              MCCFIInstruction::cfiDefCfaOffset(nullptr, First));
+  }
   MBBI = markInstructions(MBBI, MFI.getCalleeSavedInfo().size(),
                           MachineInstr::FrameSetup);
-  if (Split)
+  if (NeedsCFI)
+    for (const CalleeSavedInfo &I : MFI.getCalleeSavedInfo())
+      emitCFI(MBB, MBBI, DL, TII,
+              MCCFIInstruction::createOffset(
+                  nullptr, MRI->getDwarfRegNum(I.getReg(), true),
+                  MFI.getObjectOffset(I.getFrameIdx())));
+  if (Split) {
     TII.addImmediate(MBB, MBBI, DL, Alpha::R30, Alpha::R30,
                      -int64_t(StackSize - First), MachineInstr::FrameSetup);
+    if (NeedsCFI)
+      emitCFI(MBB, MBBI, DL, TII,
+              MCCFIInstruction::cfiDefCfaOffset(nullptr, StackSize));
+  }
 
-  if (hasFP(MF))
+  if (hasFP(MF)) {
     BuildMI(MBB, MBBI, DL, TII.get(Alpha::BISr), Alpha::R15)
         .addReg(Alpha::R30)
         .addReg(Alpha::R30)
         .setMIFlag(MachineInstr::FrameSetup);
+    if (NeedsCFI)
+      emitCFI(MBB, MBBI, DL, TII,
+              MCCFIInstruction::createDefCfaRegister(
+                  nullptr, MRI->getDwarfRegNum(Alpha::R15, true)));
+  }
 }
 
 /// Set sp from fp, release the part of a split frame below the save area,

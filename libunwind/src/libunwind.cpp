@@ -113,6 +113,8 @@ _LIBUNWIND_HIDDEN int __unw_init_local(unw_cursor_t *cursor,
 # define REGISTER_KIND Registers_or1k
 #elif defined(__m68k__)
 # define REGISTER_KIND Registers_m68k
+#elif defined(__alpha__)
+# define REGISTER_KIND Registers_alpha
 #elif defined(__sh__)
 # define REGISTER_KIND Registers_sh
 #elif defined(__hexagon__)

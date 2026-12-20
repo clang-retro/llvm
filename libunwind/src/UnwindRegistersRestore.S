@@ -1411,6 +1411,81 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind19Registers_loongarch6jumptoEv)
 
   jr      $ra
 
+#elif defined(__alpha__)
+
+/*
+ * extern "C" void __libunwind_Registers_alpha_jumpto(Registers_alpha *);
+ *
+ * On entry, a0 ($16) points to the register state. The new program counter
+ * goes to at ($28), the assembler temporary, which the jump uses. Thus at
+ * does not get the value of the state. a0 is loaded last, because it
+ * points to the state. f31 and r31 are always zero.
+ */
+DEFINE_LIBUNWIND_FUNCTION(__libunwind_Registers_alpha_jumpto)
+  ldt     $f0, 256($16)
+  ldt     $f1, 264($16)
+  ldt     $f2, 272($16)
+  ldt     $f3, 280($16)
+  ldt     $f4, 288($16)
+  ldt     $f5, 296($16)
+  ldt     $f6, 304($16)
+  ldt     $f7, 312($16)
+  ldt     $f8, 320($16)
+  ldt     $f9, 328($16)
+  ldt     $f10, 336($16)
+  ldt     $f11, 344($16)
+  ldt     $f12, 352($16)
+  ldt     $f13, 360($16)
+  ldt     $f14, 368($16)
+  ldt     $f15, 376($16)
+  ldt     $f16, 384($16)
+  ldt     $f17, 392($16)
+  ldt     $f18, 400($16)
+  ldt     $f19, 408($16)
+  ldt     $f20, 416($16)
+  ldt     $f21, 424($16)
+  ldt     $f22, 432($16)
+  ldt     $f23, 440($16)
+  ldt     $f24, 448($16)
+  ldt     $f25, 456($16)
+  ldt     $f26, 464($16)
+  ldt     $f27, 472($16)
+  ldt     $f28, 480($16)
+  ldt     $f29, 488($16)
+  ldt     $f30, 496($16)
+  ldq     $0, 0($16)
+  ldq     $1, 8($16)
+  ldq     $2, 16($16)
+  ldq     $3, 24($16)
+  ldq     $4, 32($16)
+  ldq     $5, 40($16)
+  ldq     $6, 48($16)
+  ldq     $7, 56($16)
+  ldq     $8, 64($16)
+  ldq     $9, 72($16)
+  ldq     $10, 80($16)
+  ldq     $11, 88($16)
+  ldq     $12, 96($16)
+  ldq     $13, 104($16)
+  ldq     $14, 112($16)
+  ldq     $15, 120($16)
+  ldq     $17, 136($16)
+  ldq     $18, 144($16)
+  ldq     $19, 152($16)
+  ldq     $20, 160($16)
+  ldq     $21, 168($16)
+  ldq     $22, 176($16)
+  ldq     $23, 184($16)
+  ldq     $24, 192($16)
+  ldq     $25, 200($16)
+  ldq     $26, 208($16)
+  ldq     $27, 216($16)
+  ldq     $29, 232($16)
+  ldq     $30, 240($16)
+  ldq     $28, 512($16)     # the program counter
+  ldq     $16, 128($16)
+  jmp     $31, ($28), 0
+
 #elif defined(__sh__)
 
 /*
