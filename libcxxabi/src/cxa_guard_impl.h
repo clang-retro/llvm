@@ -414,7 +414,8 @@ private:
 //                         Futex Implementation
 //===----------------------------------------------------------------------===//
 
-#if defined(__OpenBSD__)
+// Not without threads: OpenBSD with picolibc (clang-retro's SDK) has no futex.
+#if defined(__OpenBSD__) && !defined(_LIBCXXABI_HAS_NO_THREADS)
 void PlatformFutexWait(int* addr, int expect) {
   constexpr int WAIT = 0;
   futex(reinterpret_cast<volatile uint32_t*>(addr), WAIT, expect, NULL, NULL);
