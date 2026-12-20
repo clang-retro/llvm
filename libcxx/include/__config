@@ -152,6 +152,17 @@ typedef __char32_t char32_t;
 #    define _LIBCPP_HAS_INT128 1
 #  endif
 
+// clang-retro: in the 8086 memory models with near code (tiny, small and
+// compact), all code must fit in 64 KiB. The floating-point formatters of
+// std::format take about 45 KiB. There, a floating-point argument is a
+// handle, as a user type is, so that a program links the formatter of a
+// floating-point type only if it formats a value of that type.
+#  if defined(__I86__) && (defined(__TINY__) || defined(__SMALL__) || defined(__COMPACT__))
+#    define _LIBCPP_FORMAT_FLOAT_AS_HANDLE 1
+#  else
+#    define _LIBCPP_FORMAT_FLOAT_AS_HANDLE 0
+#  endif
+
 #  ifdef _LIBCPP_CXX03_LANG
 #    define _LIBCPP_DECLARE_STRONG_ENUM(x)                                                                             \
       struct _LIBCPP_EXPORTED_FROM_ABI x {                                                                             \
