@@ -42,6 +42,7 @@ enum {
   REGISTERS_ARM,
   REGISTERS_OR1K,
   REGISTERS_M68K,
+  REGISTERS_SH,
   REGISTERS_MIPS_O32,
   REGISTERS_MIPS_NEWABI,
   REGISTERS_SPARC,
@@ -3037,6 +3038,164 @@ inline const char *Registers_m68k::getRegisterName(int regNum) {
   return "unknown register";
 }
 #endif // _LIBUNWIND_TARGET_M68K
+
+#if defined(_LIBUNWIND_TARGET_SH)
+class _LIBUNWIND_HIDDEN Registers_sh;
+extern "C" void __libunwind_Registers_sh_jumpto(Registers_sh *);
+
+/// Registers_sh holds the register state of a thread on a SuperH processor
+/// (SH-3 or SH-4): the general registers r0 to r15 (r15 is the stack
+/// pointer), the program counter, PR (the return address) and the
+/// floating-point registers fr0 to fr15 of the SH-4. The floating-point
+/// registers are 32 bits. They are kept as integer registers, because the
+/// unwind tables save and restore them as 32-bit words.
+class _LIBUNWIND_HIDDEN Registers_sh {
+public:
+  Registers_sh();
+  Registers_sh(const void *registers);
+
+  typedef uint32_t reg_t;
+  typedef uint32_t link_reg_t;
+  typedef const link_reg_t &link_hardened_reg_arg_t;
+
+  bool        validRegister(int num) const;
+  uint32_t    getRegister(int num) const;
+  void        setRegister(int num, uint32_t value);
+  bool        validFloatRegister(int) const { return false; }
+  double      getFloatRegister(int num) const;
+  void        setFloatRegister(int num, double value);
+  bool        validVectorRegister(int) const { return false; }
+  v128        getVectorRegister(int num) const;
+  void        setVectorRegister(int num, v128 value);
+  static const char *getRegisterName(int num);
+  /// Restore all the registers and continue at the program counter.
+  void        jumpto() { __libunwind_Registers_sh_jumpto(this); }
+  static constexpr int lastDwarfRegNum() {
+    return _LIBUNWIND_HIGHEST_DWARF_REGISTER_SH;
+  }
+  static int  getArch() { return REGISTERS_SH; }
+
+  uint32_t  getSP() const         { return _registers.__r[15]; }
+  void      setSP(uint32_t value) { _registers.__r[15] = value; }
+  uint32_t  getIP() const         { return _registers.__pc; }
+  void      setIP(uint32_t value) { _registers.__pc = value; }
+
+private:
+  // The layout is known to __unw_getcontext and to
+  // __libunwind_Registers_sh_jumpto.
+  struct sh_thread_state_t {
+    uint32_t __r[16];  // r0 to r15, at offset 0
+    uint32_t __pc;     // program counter, at offset 64
+    uint32_t __pr;     // PR, at offset 68
+    uint32_t __fr[16]; // fr0 to fr15, at offset 72
+  };
+
+  sh_thread_state_t _registers;
+};
+
+/// Make the register state from a context that __unw_getcontext filled.
+inline Registers_sh::Registers_sh(const void *registers) {
+  static_assert((check_fit<Registers_sh, unw_context_t>::does_fit),
+                "sh registers do not fit into unw_context_t");
+  memcpy(&_registers, static_cast<const uint8_t *>(registers),
+         sizeof(_registers));
+}
+
+/// Make an empty register state.
+inline Registers_sh::Registers_sh() {
+  memset(&_registers, 0, sizeof(_registers));
+}
+
+/// Tell if the register number is a register that this state holds.
+inline bool Registers_sh::validRegister(int regNum) const {
+  if (regNum == UNW_REG_IP || regNum == UNW_REG_SP)
+    return true;
+  return (regNum >= UNW_SH_R0 && regNum <= UNW_SH_PR) ||
+         (regNum >= UNW_SH_FR0 && regNum <= UNW_SH_FR15);
+}
+
+/// Get the value of a register.
+inline uint32_t Registers_sh::getRegister(int regNum) const {
+  if (regNum >= UNW_SH_R0 && regNum <= UNW_SH_R15)
+    return _registers.__r[regNum - UNW_SH_R0];
+  if (regNum >= UNW_SH_FR0 && regNum <= UNW_SH_FR15)
+    return _registers.__fr[regNum - UNW_SH_FR0];
+  switch (regNum) {
+  case UNW_REG_IP:
+  case UNW_SH_PC:
+    return _registers.__pc;
+  case UNW_SH_PR:
+    return _registers.__pr;
+  case UNW_REG_SP:
+    return _registers.__r[15];
+  }
+  _LIBUNWIND_ABORT("unsupported sh register");
+}
+
+/// Set the value of a register.
+inline void Registers_sh::setRegister(int regNum, uint32_t value) {
+  if (regNum >= UNW_SH_R0 && regNum <= UNW_SH_R15) {
+    _registers.__r[regNum - UNW_SH_R0] = value;
+    return;
+  }
+  if (regNum >= UNW_SH_FR0 && regNum <= UNW_SH_FR15) {
+    _registers.__fr[regNum - UNW_SH_FR0] = value;
+    return;
+  }
+  switch (regNum) {
+  case UNW_REG_IP:
+  case UNW_SH_PC:
+    _registers.__pc = value;
+    return;
+  case UNW_SH_PR:
+    _registers.__pr = value;
+    return;
+  case UNW_REG_SP:
+    _registers.__r[15] = value;
+    return;
+  }
+  _LIBUNWIND_ABORT("unsupported sh register");
+}
+
+/// Stop: the floating-point registers are integer registers here.
+inline double Registers_sh::getFloatRegister(int) const {
+  _LIBUNWIND_ABORT("sh float registers are kept as integer registers");
+}
+
+/// Stop: the floating-point registers are integer registers here.
+inline void Registers_sh::setFloatRegister(int, double) {
+  _LIBUNWIND_ABORT("sh float registers are kept as integer registers");
+}
+
+/// Stop: the processor has no vector registers.
+inline v128 Registers_sh::getVectorRegister(int) const {
+  _LIBUNWIND_ABORT("sh vector support not implemented");
+}
+
+/// Stop: the processor has no vector registers.
+inline void Registers_sh::setVectorRegister(int, v128) {
+  _LIBUNWIND_ABORT("sh vector support not implemented");
+}
+
+/// Get the assembler name of a register.
+inline const char *Registers_sh::getRegisterName(int regNum) {
+  static const char *const names[] = {
+      "r0", "r1", "r2",  "r3",  "r4",  "r5",  "r6",  "r7", "r8",
+      "r9", "r10", "r11", "r12", "r13", "r14", "r15", "pc", "pr"};
+  static const char *const fnames[] = {
+      "fr0", "fr1", "fr2",  "fr3",  "fr4",  "fr5",  "fr6",  "fr7",
+      "fr8", "fr9", "fr10", "fr11", "fr12", "fr13", "fr14", "fr15"};
+  if (regNum >= UNW_SH_R0 && regNum <= UNW_SH_PR)
+    return names[regNum];
+  if (regNum >= UNW_SH_FR0 && regNum <= UNW_SH_FR15)
+    return fnames[regNum - UNW_SH_FR0];
+  if (regNum == UNW_REG_IP)
+    return "pc";
+  if (regNum == UNW_REG_SP)
+    return "r15";
+  return "unknown register";
+}
+#endif // _LIBUNWIND_TARGET_SH
 
 #if defined(_LIBUNWIND_TARGET_OR1K)
 /// Registers_or1k holds the register state of a thread in an OpenRISC1000

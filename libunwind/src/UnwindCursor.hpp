@@ -17,7 +17,9 @@
 #include <stdlib.h>
 #include <unwind.h>
 
-#ifdef _WIN32
+// A Windows target without a module list (the original Xbox, Windows CE)
+// uses the bare-metal unwind tables and needs no Windows header.
+#if defined(_WIN32) && !defined(_LIBUNWIND_IS_BAREMETAL)
   #include <windows.h>
   #include <ntverp.h>
 #endif
@@ -1330,6 +1332,12 @@ private:
 
 #if defined(_LIBUNWIND_TARGET_M68K)
   compact_unwind_encoding_t dwarfEncoding(Registers_m68k &) const {
+    return 0;
+  }
+#endif
+
+#if defined(_LIBUNWIND_TARGET_SH)
+  compact_unwind_encoding_t dwarfEncoding(Registers_sh &) const {
     return 0;
   }
 #endif

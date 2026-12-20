@@ -1411,6 +1411,59 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind19Registers_loongarch6jumptoEv)
 
   jr      $ra
 
+#elif defined(__sh__)
+
+/*
+ * extern "C" void __libunwind_Registers_sh_jumpto(Registers_sh *);
+ *
+ * On entry, r4 points to the register state. The new program counter goes
+ * to PR, and RTS jumps to it. Thus PR does not get the value of the state:
+ * at a landing pad its value is not used. r4 is loaded last, in the delay
+ * slot of RTS, because it points to the state.
+ */
+DEFINE_LIBUNWIND_FUNCTION(__libunwind_Registers_sh_jumpto)
+#if defined(__SH_FPU_ANY__)
+  mov     r4, r1
+  add     #72, r1
+  fmov.s  @r1+, fr0
+  fmov.s  @r1+, fr1
+  fmov.s  @r1+, fr2
+  fmov.s  @r1+, fr3
+  fmov.s  @r1+, fr4
+  fmov.s  @r1+, fr5
+  fmov.s  @r1+, fr6
+  fmov.s  @r1+, fr7
+  fmov.s  @r1+, fr8
+  fmov.s  @r1+, fr9
+  fmov.s  @r1+, fr10
+  fmov.s  @r1+, fr11
+  fmov.s  @r1+, fr12
+  fmov.s  @r1+, fr13
+  fmov.s  @r1+, fr14
+  fmov.s  @r1+, fr15
+#endif
+  mov     r4, r1
+  add     #64, r1
+  mov.l   @r1, r0       ! the program counter
+  lds     r0, pr
+  mov.l   @r4, r0
+  mov.l   @(4,r4), r1
+  mov.l   @(8,r4), r2
+  mov.l   @(12,r4), r3
+  mov.l   @(20,r4), r5
+  mov.l   @(24,r4), r6
+  mov.l   @(28,r4), r7
+  mov.l   @(32,r4), r8
+  mov.l   @(36,r4), r9
+  mov.l   @(40,r4), r10
+  mov.l   @(44,r4), r11
+  mov.l   @(48,r4), r12
+  mov.l   @(52,r4), r13
+  mov.l   @(56,r4), r14
+  mov.l   @(60,r4), r15
+  rts
+  mov.l   @(16,r4), r4
+
 #endif
 
 #endif /* !defined(__USING_SJLJ_EXCEPTIONS__) */

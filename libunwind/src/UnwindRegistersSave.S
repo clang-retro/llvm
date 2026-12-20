@@ -1481,6 +1481,58 @@ DEFINE_LIBUNWIND_FUNCTION(__unw_getcontext)
   move     $a0, $zero  // UNW_ESUCCESS
   jr       $ra
 
+#elif defined(__sh__)
+
+/*
+ * extern int __unw_getcontext(unw_context_t* thread_state)
+ *
+ * On entry, r4 points to the thread state. The state gets r0 to r15, the
+ * return address as the program counter, PR, and on an SH-4 fr0 to fr15.
+ * The layout is that of Registers_sh.
+ */
+DEFINE_LIBUNWIND_FUNCTION(__unw_getcontext)
+  mov.l   r0, @r4
+  mov.l   r1, @(4,r4)
+  mov.l   r2, @(8,r4)
+  mov.l   r3, @(12,r4)
+  mov.l   r4, @(16,r4)
+  mov.l   r5, @(20,r4)
+  mov.l   r6, @(24,r4)
+  mov.l   r7, @(28,r4)
+  mov.l   r8, @(32,r4)
+  mov.l   r9, @(36,r4)
+  mov.l   r10, @(40,r4)
+  mov.l   r11, @(44,r4)
+  mov.l   r12, @(48,r4)
+  mov.l   r13, @(52,r4)
+  mov.l   r14, @(56,r4)
+  mov.l   r15, @(60,r4)
+  mov     r4, r1
+  add     #64, r1
+  sts     pr, r0
+  mov.l   r0, @r1       ! the program counter: the return address
+  mov.l   r0, @(4,r1)   ! PR
+#if defined(__SH_FPU_ANY__)
+  add     #72, r1       ! the end of fr0 to fr15
+  fmov.s  fr15, @-r1
+  fmov.s  fr14, @-r1
+  fmov.s  fr13, @-r1
+  fmov.s  fr12, @-r1
+  fmov.s  fr11, @-r1
+  fmov.s  fr10, @-r1
+  fmov.s  fr9, @-r1
+  fmov.s  fr8, @-r1
+  fmov.s  fr7, @-r1
+  fmov.s  fr6, @-r1
+  fmov.s  fr5, @-r1
+  fmov.s  fr4, @-r1
+  fmov.s  fr3, @-r1
+  fmov.s  fr2, @-r1
+  fmov.s  fr1, @-r1
+  fmov.s  fr0, @-r1
+#endif
+  rts
+  mov     #0, r0
 #endif
 
 #ifdef __arm64ec__

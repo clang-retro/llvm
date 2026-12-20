@@ -948,6 +948,30 @@ enum {
   UNW_M68K_PC = 24, // the return address column
 };
 
+// SuperH registers (the DWARF numbers of GCC and LLVM)
+enum {
+  UNW_SH_R0 = 0,
+  UNW_SH_R1 = 1,
+  UNW_SH_R2 = 2,
+  UNW_SH_R3 = 3,
+  UNW_SH_R4 = 4,
+  UNW_SH_R5 = 5,
+  UNW_SH_R6 = 6,
+  UNW_SH_R7 = 7,
+  UNW_SH_R8 = 8,
+  UNW_SH_R9 = 9,
+  UNW_SH_R10 = 10,
+  UNW_SH_R11 = 11,
+  UNW_SH_R12 = 12,
+  UNW_SH_R13 = 13,
+  UNW_SH_R14 = 14,
+  UNW_SH_R15 = 15, // the stack pointer
+  UNW_SH_PC = 16,
+  UNW_SH_PR = 17, // the return address column
+  UNW_SH_FR0 = 25,
+  UNW_SH_FR15 = 40,
+};
+
 // MIPS registers
 enum {
   UNW_MIPS_R0  = 0,
