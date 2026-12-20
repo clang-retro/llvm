@@ -27,7 +27,7 @@
 #ifdef _LIBUNWIND_XCOFF
 #include "xcoff_tbtable.h"
 #endif
-#ifdef _AIX
+#if defined(_AIX) && !defined(__ELF__) && !defined(_LIBUNWIND_IS_BAREMETAL)
 #include <dlfcn.h>
 #include <sys/pseg.h>
 #endif
@@ -2346,7 +2346,7 @@ typedef _Unwind_Reason_Code __xlcxx_personality_v0_t(int, _Unwind_Action,
                                                      struct _Unwind_Context *);
 }
 
-#if defined(_AIX)
+#if defined(_AIX) && !defined(__ELF__) && !defined(_LIBUNWIND_IS_BAREMETAL)
 static __xlcxx_personality_v0_t *xlcPersonalityV0;
 static RWMutex xlcPersonalityV0InitLock;
 #endif
@@ -2441,7 +2441,7 @@ bool UnwindCursor<A, R>::getInfoFromTBTable(pint_t pc, R &registers) {
     // is resolved dynamically using dlopen() to avoid a hard dependency of
     // libunwind on libc++abi in cases such as non-C++ applications.
 
-#if defined(_AIX)
+#if defined(_AIX) && !defined(__ELF__) && !defined(_LIBUNWIND_IS_BAREMETAL)
     // Resolve the function pointer to the state table personality if it has
     // not already been done.
     if (xlcPersonalityV0 == NULL) {
@@ -2689,7 +2689,7 @@ int UnwindCursor<A, R>::stepWithTBTable(pint_t pc, tbtable *TBTable,
   // Return address is the address after call site instruction.
   pint_t returnAddress;
 
-#if defined(_AIX)
+#if defined(_AIX) && !defined(__ELF__) && !defined(_LIBUNWIND_IS_BAREMETAL)
   if (isSignalFrame) {
     _LIBUNWIND_TRACE_UNWINDING("Possible signal handler frame: lastStack=%p",
                                reinterpret_cast<void *>(lastStack));
@@ -2761,7 +2761,7 @@ int UnwindCursor<A, R>::stepWithTBTable(pint_t pc, tbtable *TBTable,
       }
     }
   } else
-#endif // defined(_AIX)
+#endif // (defined(_AIX) && !defined(__ELF__))
   {
     // Step up a normal frame.
 
@@ -2775,7 +2775,7 @@ int UnwindCursor<A, R>::stepWithTBTable(pint_t pc, tbtable *TBTable,
       // Otherwise, use the LR value in the stack link area.
       returnAddress = reinterpret_cast<pint_t *>(lastStack)[2];
 
-#if defined(_AIX)
+#if defined(_AIX) && !defined(__ELF__) && !defined(_LIBUNWIND_IS_BAREMETAL)
       if (vapi_glue_addr_begin <= returnAddress &&
           returnAddress < vapi_glue_addr_end) {
         _LIBUNWIND_TRACE_UNWINDING(
@@ -2786,7 +2786,7 @@ int UnwindCursor<A, R>::stepWithTBTable(pint_t pc, tbtable *TBTable,
         _LIBUNWIND_TRACE_UNWINDING("return address=%p from VAPI\n",
                                    reinterpret_cast<void *>(returnAddress));
       }
-#endif // defined(_AIX)
+#endif // (defined(_AIX) && !defined(__ELF__))
     }
 
     // Reset LR in the current context.
@@ -2911,7 +2911,7 @@ int UnwindCursor<A, R>::stepWithTBTable(pint_t pc, tbtable *TBTable,
   // Simulate the step by replacing the register set with the new ones.
   registers = newRegisters;
 
-#if defined(_AIX)
+#if defined(_AIX) && !defined(__ELF__) && !defined(_LIBUNWIND_IS_BAREMETAL)
   // Check if the next frame is a signal frame.
   pint_t nextStack = *(reinterpret_cast<pint_t *>(registers.getSP()));
 
@@ -2940,7 +2940,7 @@ int UnwindCursor<A, R>::stepWithTBTable(pint_t pc, tbtable *TBTable,
 #else
   // Only AIX has signal handler frames.
   isSignalFrame = false;
-#endif // defined(_AIX)
+#endif // (defined(_AIX) && !defined(__ELF__))
   return UNW_STEP_SUCCESS;
 }
 #endif // defined(_LIBUNWIND_SUPPORT_TBTAB_UNWIND)

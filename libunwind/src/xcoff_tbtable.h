@@ -14,7 +14,7 @@
 #ifndef __XCOFF_TBTABLE_H__
 #define __XCOFF_TBTABLE_H__
 
-#if defined(_AIX)
+#if defined(_AIX) && !defined(__ELF__) && __has_include(<sys/debug.h>)
 #include <sys/debug.h>
 #else
 
@@ -75,5 +75,5 @@ struct tbtable {
 /// The value of the lang field for C++.
 #define TB_CPLUSPLUS 9
 
-#endif // defined(_AIX)
+#endif // (defined(_AIX) && !defined(__ELF__))
 #endif // __XCOFF_TBTABLE_H__

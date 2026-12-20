@@ -146,12 +146,28 @@ namespace libunwind {
 //   __eh_frame_hdr_start = SIZEOF(.eh_frame_hdr) > 0 ? ADDR(.eh_frame_hdr) : 0;
 //   __eh_frame_hdr_end = SIZEOF(.eh_frame_hdr) > 0 ? . : 0;
 
+#if defined(__ELF__) && !defined(__OS9__)
+// A static ELF program linked without such a linker script, as on the BSDs,
+// Solaris, IRIX and SCO with picolibc, has none of these symbols. The
+// symbols are weak, and the program's own ELF header (__ehdr_start, which
+// GNU ld and lld define) gives the PT_GNU_EH_FRAME segment in their place.
+// The linker writes that segment for --eh-frame-hdr.
+#define _LIBUNWIND_BAREMETAL_ELF_PHDR 1
+extern char __eh_frame_start __attribute__((weak));
+extern char __eh_frame_end __attribute__((weak));
+#if defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
+extern char __eh_frame_hdr_start __attribute__((weak));
+extern char __eh_frame_hdr_end __attribute__((weak));
+#endif
+extern char __ehdr_start __attribute__((weak));
+#else
 extern char __eh_frame_start;
 extern char __eh_frame_end;
 
 #if defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
 extern char __eh_frame_hdr_start;
 extern char __eh_frame_hdr_end;
+#endif
 #endif
 
 #if defined(__OS9__)
@@ -682,6 +698,69 @@ static inline int findUnwindSectionsByPhdr(struct dl_phdr_info *pinfo,
 
 #endif  // defined(_LIBUNWIND_USE_DL_ITERATE_PHDR)
 
+#if defined(_LIBUNWIND_SUPPORT_DWARF_UNWIND) && defined(_LIBUNWIND_IS_BAREMETAL) &&    \
+    defined(_LIBUNWIND_BAREMETAL_ELF_PHDR) && defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
+/// Finds .eh_frame and .eh_frame_hdr of a static ELF program from the
+/// PT_GNU_EH_FRAME program header, which the program's own ELF header
+/// (__ehdr_start) points to. Returns false if there is no such segment
+/// (the program was linked without --eh-frame-hdr).
+static bool findUnwindSectionsInElfHeader(UnwindInfoSections &info) {
+  // The parts of the ELF header and of the program headers used here. The
+  // C library need not have <elf.h>.
+  const uint32_t ptLoad = 1, ptGnuEhFrame = 0x6474e550;
+  const uint8_t *ehdr = reinterpret_cast<const uint8_t *>(&__ehdr_start);
+#if __SIZEOF_POINTER__ == 8
+  struct Phdr {
+    uint32_t p_type, p_flags;
+    uint64_t p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align;
+  };
+  uint64_t phoff;
+  memcpy(&phoff, ehdr + 32, sizeof(phoff));
+  uint16_t phnum;
+  memcpy(&phnum, ehdr + 56, sizeof(phnum));
+#else
+  struct Phdr {
+    uint32_t p_type, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_flags,
+        p_align;
+  };
+  uint32_t phoff;
+  memcpy(&phoff, ehdr + 28, sizeof(phoff));
+  uint16_t phnum;
+  memcpy(&phnum, ehdr + 44, sizeof(phnum));
+#endif
+  const Phdr *phdrs = reinterpret_cast<const Phdr *>(ehdr + phoff);
+  // The load bias: zero for a fixed-address program, and the distance it
+  // was moved for a static PIE. The ELF header is at file offset 0, in the
+  // first PT_LOAD segment.
+  uintptr_t bias = 0;
+  for (uint16_t i = 0; i < phnum; ++i) {
+    if (phdrs[i].p_type == ptLoad && phdrs[i].p_offset == 0) {
+      bias = reinterpret_cast<uintptr_t>(ehdr) - (uintptr_t)phdrs[i].p_vaddr;
+      break;
+    }
+  }
+  for (uint16_t i = 0; i < phnum; ++i) {
+    if (phdrs[i].p_type != ptGnuEhFrame)
+      continue;
+    uintptr_t hdr = bias + (uintptr_t)phdrs[i].p_vaddr;
+    EHHeaderParser<LocalAddressSpace>::EHHeaderInfo hdrInfo;
+    if (!EHHeaderParser<LocalAddressSpace>::decodeEHHdr(
+            LocalAddressSpace::sThisAddressSpace, hdr,
+            hdr + (uintptr_t)phdrs[i].p_memsz, hdrInfo))
+      return false;
+    info.dso_base = 0;
+    info.dwarf_index_section = hdr;
+    info.dwarf_index_section_length = (size_t)phdrs[i].p_memsz;
+    // .eh_frame_hdr records the start of .eh_frame, but not its size. A
+    // zero terminator ends the section.
+    info.dwarf_section = hdrInfo.eh_frame_ptr;
+    info.dwarf_section_length = SIZE_MAX;
+    return true;
+  }
+  return false;
+}
+#endif
+
 template <typename R>
 inline bool LocalAddressSpace::findUnwindSections(
     typename R::link_hardened_reg_arg_t targetAddr, UnwindInfoSections &info) {
@@ -716,6 +795,10 @@ inline bool LocalAddressSpace::findUnwindSections(
 #elif defined(_LIBUNWIND_SUPPORT_DWARF_UNWIND) && defined(_LIBUNWIND_IS_BAREMETAL)
 #if defined(__OS9__)
   os9RelocateEHFrame();
+#endif
+#if defined(_LIBUNWIND_BAREMETAL_ELF_PHDR) && defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
+  if (&__eh_frame_start == nullptr && &__ehdr_start != nullptr)
+    return findUnwindSectionsInElfHeader(info);
 #endif
   info.dso_base = 0;
   // Bare metal is statically linked, so no need to ask the dynamic loader
