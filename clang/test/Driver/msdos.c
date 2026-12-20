@@ -152,3 +152,12 @@ int main(void) { return 0; }
 // RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=wlink -g -g0 -### %s 2>&1 | FileCheck %s --check-prefix=NODEBUG
 // NODEBUG-NOT: "debug"
+
+// DOS programs can have threads (pthread.h), so thread-local variables use
+// emulated TLS. 16-bit Windows programs have one thread.
+// RUN: %clang --target=i8086-pc-msdos -### -c %s 2>&1 | FileCheck %s --check-prefix=EMUTLS
+// EMUTLS: "-cc1"
+// EMUTLS-SAME: "-femulated-tls"
+// RUN: %clang --target=i8086-pc-win16 -### -c %s 2>&1 | FileCheck %s --check-prefix=NOEMUTLS
+// NOEMUTLS: "-cc1"
+// NOEMUTLS-NOT: "-femulated-tls"

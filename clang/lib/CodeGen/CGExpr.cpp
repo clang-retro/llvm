@@ -3830,11 +3830,20 @@ LValue CodeGenFunction::EmitDeclRefLValue(const DeclRefExpr *E) {
       llvm_unreachable("DeclRefExpr for Decl not entered in LocalDeclMap?");
     }
 
-    // Handle threadlocal function locals.
-    if (VD->getTLSKind() != VarDecl::TLS_None)
-      addr = addr.withPointer(
-          emitThreadLocalAddress(Builder, addr.getBasePointer()),
-          NotKnownNonNull);
+    // Handle threadlocal function locals. The address of a thread-local
+    // static local is the global itself, without the addrspacecast that
+    // other static locals get, so the result of llvm.threadlocal.address is
+    // cast to the address space of the language here (the far data pointers
+    // of the i8086 compact, large and huge models).
+    if (VD->getTLSKind() != VarDecl::TLS_None) {
+      llvm::Value *P = emitThreadLocalAddress(Builder, addr.getBasePointer());
+      unsigned AS =
+          getContext().getTargetAddressSpace(VD->getType().getAddressSpace());
+      if (P->getType()->getPointerAddressSpace() != AS)
+        P = Builder.CreateAddrSpaceCast(
+            P, llvm::PointerType::get(getLLVMContext(), AS));
+      addr = addr.withPointer(P, NotKnownNonNull);
+    }
 
     // Check for OpenMP threadprivate variables.
     if (getLangOpts().OpenMP && !getLangOpts().OpenMPSimd &&

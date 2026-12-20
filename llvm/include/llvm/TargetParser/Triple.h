@@ -1480,12 +1480,15 @@ public:
     // variables in dyld; they came with 10.7.
     // The Windows CE loader does not use the TLS directory of a program.
     // The PowerPC back end has no native TLS for Windows NT.
+    // DOS has no thread pointer: the C library keeps the copies of each
+    // thread (16-bit and 32-bit DOS).
     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
            isOSWinCE() || isPPCWindowsNTABI() ||
            (isMacOSX() && (getArch() == ppc || getArch() == x86) &&
             isMacOSXVersionLT(10, 7)) ||
            isWindowsCygwinEnvironment() || isOHOSFamily() || isOSOS2() ||
-           (isOSMSDOS() && getArch() == x86) || isOSMacOSClassic() ||
+           (isOSMSDOS() && (getArch() == x86 || getArch() == i8086)) ||
+           isOSMacOSClassic() ||
            (isWindowsGNUEnvironment() && getOSMajorVersion() != 0 &&
             getOSMajorVersion() < 6);
   }

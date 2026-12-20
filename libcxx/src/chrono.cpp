@@ -40,7 +40,7 @@
 // clock_gettime; it uses gettimeofday.
 #if (defined(__APPLE__) && !defined(__ppc__) && !defined(__i386__)) || defined(__gnu_hurd__) ||                        \
     defined(__OpenBSD__) || defined(__AMDGPU__) || defined(__NVPTX__) || (defined(__OS2__) && defined(__i386__)) ||    \
-    (defined(__MSDOS__) && defined(__i386__)) || (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
+    defined(__MSDOS__) || (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
 #  define _LIBCPP_HAS_CLOCK_GETTIME
 #endif
 

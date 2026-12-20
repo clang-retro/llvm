@@ -443,8 +443,12 @@ void X86PassConfig::addIRPasses() {
     addPass(createX86I8086PrintfVariantsPass());
   if (TM->getTargetTriple().getArch() == Triple::i8086)
     addPass(createX86I8086InterruptArgsLegacyPass());
-  // On i8086, thread-local variables are ordinary ones.
-  if (TM->getTargetTriple().getArch() == Triple::i8086)
+  // On i8086 without emulated TLS (16-bit Windows), thread-local variables
+  // are ordinary ones. With emulated TLS (DOS), LowerEmuTLS has made their
+  // control variables, and instruction selection calls
+  // __emutls_get_address.
+  if (TM->getTargetTriple().getArch() == Triple::i8086 &&
+      !TM->useEmulatedTLS())
     addPass(createX86I8086ThreadLocalPass());
 
   if (TM->getOptLevel() != CodeGenOptLevel::None) {
