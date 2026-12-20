@@ -17,10 +17,11 @@
 // After this pass the code generator treats a huge pointer as the raw pair,
 // the same as a far pointer: loads and stores go through the segment.
 //
-// The pass also marks near pointers to the stack that are cast to far: the
-// cast goes through address space 6 (near stack), and the far pointer gets
-// SS instead of DS. They are the same in a DOS program, but not in a 16-bit
-// Windows DLL, which runs on its caller's stack. For the same reason, on
+// The pass also marks near pointers to the stack that are cast to far or
+// huge: the cast goes through address space 6 (near stack), and the far
+// pointer gets SS instead of DS. They are the same in a DOS program, but not
+// in a thread whose stack is in its own segment, or in a 16-bit Windows DLL,
+// which runs on its caller's stack. For the same reason, on
 // 16-bit Windows a memcpy, memmove or memset of a near stack pointer longer
 // than a few bytes is expanded into a loop through a far pointer, as the C
 // library functions would use DS.
@@ -175,14 +176,16 @@ static bool isStackPointer(const Value *P) {
   return true;
 }
 
-/// Route casts of near stack pointers to far through the near stack address
-/// space, whose lowering takes SS as the segment.
+/// Route casts of near stack pointers to far or huge through the near stack
+/// address space, whose lowering takes SS as the segment. A thread or a
+/// coroutine can run on a stack that is not in DGROUP, so SS is not DS.
 static bool markStackCasts(Function &F) {
   SmallVector<AddrSpaceCastInst *, 8> Casts;
   for (Instruction &I : instructions(F))
     if (auto *C = dyn_cast<AddrSpaceCastInst>(&I))
       if (C->getSrcAddressSpace() == 0 &&
-          C->getDestAddressSpace() == X86AS::FAR_DATA &&
+          (C->getDestAddressSpace() == X86AS::FAR_DATA ||
+           C->getDestAddressSpace() == X86AS::HUGE_DATA) &&
           isStackPointer(C->getOperand(0)))
         Casts.push_back(C);
   for (AddrSpaceCastInst *C : Casts) {
@@ -364,8 +367,12 @@ bool HugePointers::run(Function &F, const TargetTransformInfo &TTI) {
                        I->getType());
     } else {
       auto *Cmp = cast<ICmpInst>(I);
-      New = B.CreateICmp(Cmp->getPredicate(), linear(B, Cmp->getOperand(0)),
-                         linear(B, Cmp->getOperand(1)));
+      // Two statements: the order of the evaluation of function arguments
+      // is not specified, and the output must not depend on the host
+      // compiler.
+      Value *LHS = linear(B, Cmp->getOperand(0));
+      Value *RHS = linear(B, Cmp->getOperand(1));
+      New = B.CreateICmp(Cmp->getPredicate(), LHS, RHS);
     }
     New->takeName(I);
     I->replaceAllUsesWith(New);
