@@ -1,7 +1,7 @@
 # libc++ tests: results and known limits
 
-This page gives the results of the first full run of the libc++ tests in
-emulators, the fixes that came from it, and the failures that stay. For
+This page gives the results of the full runs of the libc++ tests in
+emulators, the fixes that came from them, and the failures that stay. For
 the job itself, see [libc++ tests in emulators](libcxx-tests.md).
 
 ## First full run
@@ -19,6 +19,33 @@ target has approximately 10,200 tests.
 
 The first full run compiled all targets at `-O0`. The job now compiles the
 `i8086-large` tests with `-Os`.
+
+## Second full run
+
+Run: [clang-retro/llvm run 50861372880](https://github.com/clang-retro/llvm/actions/runs/50861372880),
+on the toolchain of llvm `main` at `12b7d427a6`. This toolchain has the
+fixes in the sections below.
+
+| Target | Pass | Fail | Unsupported | Xfail | Xpass | Pass rate | Change in pass |
+|---|---|---|---|---|---|---|---|
+| `i8086-large` | 8212 | 531 | 1350 | 108 | 6 | 93.9 % | +175 |
+| `m68k-cdi` | 8367 | 370 | 1451 | 13 | 6 | 95.8 % | +60 |
+| `i386-msdos` | 8871 | 221 | 986 | 129 | 0 | 97.6 % | +80 |
+| `ppc-macos9` | 8522 | 219 | 1445 | 19 | 2 | 97.5 % | +1 |
+
+The pass rate is pass divided by pass plus fail.
+
+- `i8086-large`: 190 tests that failed now pass, and 17 tests that passed
+  now fail. Of the 17, 11 have a function that becomes larger than
+  64 KiB at `-Os` because of inlining, and 2 are the `-Os` bugs in
+  [Bugs to examine](#bugs-to-examine).
+- `m68k-cdi`: the atomics tests now link and run. Approximately 45 of
+  them fail on the `static_assert` for the alignment of `int` (see
+  [Limits of the targets](#limits-of-the-targets)). Before, they were
+  expected failures.
+- `i386-msdos`: the 70 unexpected passes are now expected results.
+  `charconv.msvc/test.pass.cpp` failed one time. It uses a random seed,
+  so the result can change from run to run.
 
 ## Fixes from the first sample runs
 
@@ -61,7 +88,8 @@ target. The counts are from the first full run.
   results. A 16-bit target cannot change this.
 - **Program size (`i8086-large`).** One function (a code section) must
   fit in one 64 KiB segment, and the data group (`DGROUP`) and the `CONST`
-  segment must fit in 64 KiB.
+  segment must fit in 64 KiB. At `-Os`, inlining makes some large test
+  functions too large (for example the `string_replace` tests).
 - **Data area of 64 KiB (`m68k-cdi`, 19 tests).** OS-9 programs get to
   their data with a 16-bit offset from `a6`. A test with more than
   64 KiB of data and constants with addresses does not link.
