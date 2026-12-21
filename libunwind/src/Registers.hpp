@@ -51,6 +51,7 @@ enum {
   REGISTERS_VE,
   REGISTERS_S390X,
   REGISTERS_LOONGARCH,
+  REGISTERS_IA64,
 };
 
 #if defined(_LIBUNWIND_TARGET_I386)
@@ -5835,6 +5836,308 @@ inline void Registers_loongarch::setVectorRegister(int, v128) {
   _LIBUNWIND_ABORT("loongarch vector support not implemented");
 }
 #endif //_LIBUNWIND_TARGET_LOONGARCH
+
+
+#if defined(_LIBUNWIND_TARGET_IA64)
+/// Helpers for the IA-64 register stack backing store. Each stacked
+/// register takes one 8-byte slot. The slot at each address whose bits 3
+/// to 8 are all set holds the NaT bits of the 63 slots before it (a NaT
+/// collection), not a register.
+namespace ia64_rse {
+/// Get the number of the slot of \p addr in its group of 64 slots.
+inline uint64_t slotNum(uint64_t addr) { return (addr >> 3) & 0x3f; }
+
+/// Get the address of the slot that is \p num registers after (or before,
+/// if \p num is negative) the slot of \p addr. Skip the NaT collections.
+inline uint64_t skipRegs(uint64_t addr, int64_t num) {
+  int64_t delta = static_cast<int64_t>(slotNum(addr)) + num;
+  if (num < 0)
+    delta -= 0x3e;
+  return addr + static_cast<uint64_t>((num + delta / 0x3f) * 8);
+}
+
+/// Get the address of the NaT collection for the slot of \p addr.
+inline uint64_t rnatAddr(uint64_t addr) { return addr | (0x3fULL << 3); }
+
+/// Get the number of local registers (sol) of frame marker \p pfs.
+inline int64_t sizeOfLocals(uint64_t pfs) {
+  return static_cast<int64_t>((pfs >> 7) & 0x7f);
+}
+} // namespace ia64_rse
+
+class _LIBUNWIND_HIDDEN Registers_ia64;
+extern "C" void __libunwind_Registers_ia64_jumpto(Registers_ia64 *);
+
+/// Registers_ia64 holds the register state of one frame of an IA-64 (Itanium)
+/// process. __unw_getcontext writes it and
+/// __libunwind_Registers_ia64_jumpto reads it, at the word offsets of
+/// ia64_thread_state_t. The stacked registers (r32 to r127) are not in it:
+/// they are in the register stack backing store, which __unw_getcontext
+/// writes with flushrs.
+class _LIBUNWIND_HIDDEN Registers_ia64 {
+public:
+  Registers_ia64();
+  Registers_ia64(const void *registers);
+
+  typedef uint64_t reg_t;
+  typedef uint64_t link_reg_t;
+  typedef const link_reg_t &link_hardened_reg_arg_t;
+
+  bool validRegister(int num) const;
+  uint64_t getRegister(int num) const;
+  void setRegister(int num, uint64_t value);
+  bool validFloatRegister(int) const { return false; }
+  double getFloatRegister(int) const {
+    _LIBUNWIND_ABORT("ia64 float registers are not available as double");
+  }
+  void setFloatRegister(int, double) {
+    _LIBUNWIND_ABORT("ia64 float registers are not available as double");
+  }
+  bool validVectorRegister(int) const { return false; }
+  v128 getVectorRegister(int) const {
+    _LIBUNWIND_ABORT("ia64 has no vector registers");
+  }
+  void setVectorRegister(int, v128) {
+    _LIBUNWIND_ABORT("ia64 has no vector registers");
+  }
+  static const char *getRegisterName(int num);
+  void jumpto() { __libunwind_Registers_ia64_jumpto(this); }
+  static constexpr int lastDwarfRegNum() {
+    return _LIBUNWIND_HIGHEST_DWARF_REGISTER_IA64;
+  }
+  static int getArch() { return REGISTERS_IA64; }
+
+  uint64_t getSP() const { return _registers.__sp; }
+  void setSP(uint64_t value) { _registers.__sp = value; }
+  uint64_t getIP() const { return _registers.__ip; }
+  void setIP(uint64_t value) { _registers.__ip = value; }
+  /// Get the address of the first stacked register (r32) of the frame in
+  /// the backing store. It is the value of ar.bsp in the frame.
+  uint64_t getBSP() const {
+    return ia64_rse::skipRegs(_registers.__bspend,
+                              -ia64_rse::sizeOfLocals(_registers.__pfs));
+  }
+
+  /// The word offsets of ia64_thread_state_t, for the assembly code.
+  enum {
+    kIP = 0,
+    kPFS = 1,
+    kBSPEnd = 2,
+    kRNAT = 3,
+    kUNAT = 4,
+    kLC = 5,
+    kFPSR = 6,
+    kPR = 7,
+    kGP = 8,
+    kSP = 9,
+    kTP = 10,
+    kR4 = 11,
+    kB1 = 15,
+    kRSC = 20,
+    kFR = 21,
+    kEHData = 61,
+    kWords = 68,
+  };
+
+  /// The state of one frame.
+  struct ia64_thread_state_t {
+    uint64_t __ip;  ///< The instruction pointer (a bundle address).
+    /// The frame marker of the frame, in the format of ar.pfs: the size of
+    /// the frame and of its locals (sof, sol) in bits 0 to 13. jumpto puts
+    /// it in ar.pfs and then returns into the frame with br.ret.
+    uint64_t __pfs;
+    /// The address in the backing store just after the locals of the frame.
+    /// jumpto puts it in ar.bspstore.
+    uint64_t __bspend;
+    uint64_t __rnat;
+    uint64_t __unat;
+    uint64_t __lc;
+    uint64_t __fpsr;
+    uint64_t __pr;
+    uint64_t __gp; ///< r1
+    uint64_t __sp; ///< r12
+    uint64_t __tp; ///< r13
+    uint64_t __r[4]; ///< r4 to r7
+    uint64_t __b[5]; ///< b1 to b5
+    uint64_t __rsc;
+    /// f2 to f5 and f16 to f31: the exponent word (getf.exp) and then the
+    /// significand word (getf.sig) of each.
+    uint64_t __f[40];
+    uint64_t __ehdata[4]; ///< r15 to r18
+    uint64_t __pad[3];
+  };
+
+  ia64_thread_state_t _registers;
+};
+
+inline Registers_ia64::Registers_ia64(const void *registers) {
+  static_assert((check_fit<Registers_ia64, unw_context_t>::does_fit),
+                "ia64 registers do not fit into unw_context_t");
+  static_assert(sizeof(ia64_thread_state_t) == kWords * 8,
+                "the ia64 state must have kWords words");
+  static_assert(offsetof(ia64_thread_state_t, __f) == kFR * 8,
+                "the ia64 float registers must be at word kFR");
+  static_assert(offsetof(ia64_thread_state_t, __ehdata) == kEHData * 8,
+                "the ia64 exception data must be at word kEHData");
+  memcpy(&_registers, registers, sizeof(_registers));
+}
+
+inline Registers_ia64::Registers_ia64() {
+  memset(&_registers, 0, sizeof(_registers));
+}
+
+inline bool Registers_ia64::validRegister(int regNum) const {
+  switch (regNum) {
+  case UNW_REG_IP:
+  case UNW_REG_SP:
+  case UNW_IA64_GP:
+  case UNW_IA64_SP:
+  case UNW_IA64_GR13:
+  case UNW_IA64_PR:
+  case UNW_IA64_IP:
+  case UNW_IA64_CFM:
+  case UNW_IA64_AR_BSP:
+  case UNW_IA64_AR_PFS:
+  case UNW_IA64_AR_LC:
+  case UNW_IA64_AR_UNAT:
+  case UNW_IA64_AR_FPSR:
+  case UNW_IA64_AR_RNAT:
+  case UNW_IA64_AR_RSC:
+    return true;
+  default:
+    return (regNum >= UNW_IA64_GR4 && regNum <= UNW_IA64_GR7) ||
+           (regNum >= UNW_IA64_GR15 && regNum <= UNW_IA64_GR18) ||
+           (regNum >= UNW_IA64_BR1 && regNum <= UNW_IA64_BR5);
+  }
+}
+
+/// Get the location of register \p regNum in \p state, or null if the state
+/// does not keep the register.
+static inline uint64_t *
+ia64RegisterSlot(Registers_ia64::ia64_thread_state_t &state, int regNum) {
+  switch (regNum) {
+  case UNW_REG_IP:
+  case UNW_IA64_IP:
+    return &state.__ip;
+  case UNW_REG_SP:
+  case UNW_IA64_SP:
+    return &state.__sp;
+  case UNW_IA64_GP:
+    return &state.__gp;
+  case UNW_IA64_GR13:
+    return &state.__tp;
+  case UNW_IA64_PR:
+    return &state.__pr;
+  case UNW_IA64_CFM:
+  case UNW_IA64_AR_PFS:
+    return &state.__pfs;
+  case UNW_IA64_AR_BSP:
+    return &state.__bspend;
+  case UNW_IA64_AR_LC:
+    return &state.__lc;
+  case UNW_IA64_AR_UNAT:
+    return &state.__unat;
+  case UNW_IA64_AR_FPSR:
+    return &state.__fpsr;
+  case UNW_IA64_AR_RNAT:
+    return &state.__rnat;
+  case UNW_IA64_AR_RSC:
+    return &state.__rsc;
+  default:
+    if (regNum >= UNW_IA64_GR4 && regNum <= UNW_IA64_GR7)
+      return &state.__r[regNum - UNW_IA64_GR4];
+    if (regNum >= UNW_IA64_GR15 && regNum <= UNW_IA64_GR18)
+      return &state.__ehdata[regNum - UNW_IA64_GR15];
+    if (regNum >= UNW_IA64_BR1 && regNum <= UNW_IA64_BR5)
+      return &state.__b[regNum - UNW_IA64_BR1];
+    return nullptr;
+  }
+}
+
+inline uint64_t Registers_ia64::getRegister(int regNum) const {
+  if (regNum == UNW_IA64_AR_BSP)
+    return getBSP();
+  uint64_t *slot = ia64RegisterSlot(
+      const_cast<ia64_thread_state_t &>(_registers), regNum);
+  if (slot == nullptr)
+    _LIBUNWIND_ABORT("unsupported ia64 register");
+  return *slot;
+}
+
+inline void Registers_ia64::setRegister(int regNum, uint64_t value) {
+  if (regNum == UNW_IA64_AR_BSP) {
+    // Keep the size of the locals: move the end of the frame.
+    _registers.__bspend =
+        ia64_rse::skipRegs(value, ia64_rse::sizeOfLocals(_registers.__pfs));
+    return;
+  }
+  uint64_t *slot = ia64RegisterSlot(_registers, regNum);
+  if (slot == nullptr)
+    _LIBUNWIND_ABORT("unsupported ia64 register");
+  *slot = value;
+}
+
+inline const char *Registers_ia64::getRegisterName(int regNum) {
+  switch (regNum) {
+  case UNW_REG_IP:
+  case UNW_IA64_IP:
+    return "ip";
+  case UNW_REG_SP:
+  case UNW_IA64_SP:
+    return "sp";
+  case UNW_IA64_GP:
+    return "gp";
+  case UNW_IA64_GR13:
+    return "tp";
+  case UNW_IA64_PR:
+    return "pr";
+  case UNW_IA64_CFM:
+    return "cfm";
+  case UNW_IA64_AR_BSP:
+    return "ar.bsp";
+  case UNW_IA64_AR_PFS:
+    return "ar.pfs";
+  case UNW_IA64_AR_LC:
+    return "ar.lc";
+  case UNW_IA64_AR_UNAT:
+    return "ar.unat";
+  case UNW_IA64_AR_FPSR:
+    return "ar.fpsr";
+  case UNW_IA64_AR_RNAT:
+    return "ar.rnat";
+  case UNW_IA64_AR_RSC:
+    return "ar.rsc";
+  case UNW_IA64_GR4:
+    return "r4";
+  case UNW_IA64_GR4 + 1:
+    return "r5";
+  case UNW_IA64_GR4 + 2:
+    return "r6";
+  case UNW_IA64_GR7:
+    return "r7";
+  case UNW_IA64_GR15:
+    return "r15";
+  case UNW_IA64_GR16:
+    return "r16";
+  case UNW_IA64_GR17:
+    return "r17";
+  case UNW_IA64_GR18:
+    return "r18";
+  case UNW_IA64_BR1:
+    return "b1";
+  case UNW_IA64_BR1 + 1:
+    return "b2";
+  case UNW_IA64_BR1 + 2:
+    return "b3";
+  case UNW_IA64_BR1 + 3:
+    return "b4";
+  case UNW_IA64_BR5:
+    return "b5";
+  default:
+    return "unknown register";
+  }
+}
+#endif // _LIBUNWIND_TARGET_IA64
 
 } // namespace libunwind
 

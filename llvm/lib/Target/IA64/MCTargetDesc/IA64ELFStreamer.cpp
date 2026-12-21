@@ -302,13 +302,52 @@ void IA64ELFStreamer::beginProc() {
 }
 
 void IA64ELFStreamer::addUnwindEvent(IA64::UnwindProc::EventKind Kind,
-                                     uint64_t Value, IA64::UnwindSaved Saved) {
+                                     uint64_t Value, IA64::UnwindSaved Saved,
+                                     int64_t Offset, bool PSPRel) {
   if (!Proc) {
     getContext().reportError(SMLoc(), "an unwind directive must be between "
                                       ".proc and .endp");
     return;
   }
-  Proc->Unwind.addEvent(Kind, NextSeq, Value, Saved);
+  if (Proc->Info) {
+    getContext().reportError(SMLoc(), "an unwind directive after "
+                                      ".handlerdata");
+    return;
+  }
+  Proc->Unwind.addEvent(Kind, NextSeq, Value, Saved, Offset, PSPRel);
+}
+
+void IA64ELFStreamer::setPersonality(const MCSymbol *Sym) {
+  if (!Proc) {
+    getContext().reportError(SMLoc(), ".personality must be between .proc "
+                                      "and .endp");
+    return;
+  }
+  Proc->Personality = Sym;
+}
+
+void IA64ELFStreamer::beginHandlerData() {
+  MCContext &Ctx = getContext();
+  if (!Proc) {
+    Ctx.reportError(SMLoc(), ".handlerdata must be between .proc and .endp");
+    return;
+  }
+  if (Proc->Info) {
+    Ctx.reportError(SMLoc(), "a second .handlerdata in the procedure");
+    return;
+  }
+  if (Explicit)
+    Ctx.reportError(SMLoc(), ".handlerdata inside a bundle: '}' is missing");
+  // As in GNU as, the procedure ends here, and the data up to .endp goes
+  // into the unwind information section, after the block.
+  flushBundles();
+  MCSymbol *End = Ctx.createTempSymbol();
+  emitLabel(End);
+  MCSymbol *Info = emitUnwindInfo();
+  if (!Info)
+    return;
+  Proc->End = End;
+  Proc->Info = Info;
 }
 
 void IA64ELFStreamer::endProc() {
@@ -317,38 +356,39 @@ void IA64ELFStreamer::endProc() {
     Ctx.reportError(SMLoc(), ".endp without .proc");
     return;
   }
+  if (Proc->Info) {
+    // .handlerdata wrote the information: write the table entry and go back
+    // to the section of the procedure.
+    flushBundles();
+    emitUnwindTableEntry(Proc->End, Proc->Info);
+    switchSection(Proc->Section);
+    Proc.reset();
+    return;
+  }
   if (Explicit)
     Ctx.reportError(SMLoc(), ".endp inside a bundle: '}' is missing");
   flushBundles();
   MCSymbol *End = Ctx.createTempSymbol();
   emitLabel(End);
-  if (Proc->Unwind.hasRegion())
-    emitUnwindEntry(End);
+  // GNU as writes an entry for a procedure with a personality routine also
+  // when it has no unwind regions.
+  if (Proc->Unwind.hasRegion() || Proc->Personality) {
+    pushSection();
+    MCSymbol *Info = emitUnwindInfo();
+    popSection();
+    if (Info)
+      emitUnwindTableEntry(End, Info);
+  }
   Proc.reset();
 }
 
-void IA64ELFStreamer::emitUnwindEntry(MCSymbol *End) {
-  MCContext &Ctx = getContext();
-  if (getCurrentSectionOnly() != Proc->Section) {
-    Ctx.reportError(SMLoc(), ".endp is not in the section of its .proc");
-    return;
-  }
-  if (Proc->OffsetLost || !CurOffset) {
-    Ctx.reportError(SMLoc(), "the unwind information needs the size of the "
-                             "procedure, but it has data of unknown size");
-    return;
-  }
-  SmallVector<uint8_t, 64> Info;
-  std::string Err = Proc->Unwind.encode(procSlot(), Info);
-  if (!Err.empty()) {
-    Ctx.reportError(SMLoc(), Err);
-    return;
-  }
-
-  // The sections of the text section .text.foo are .IA_64.unwind.text.foo
-  // and .IA_64.unwind_info.text.foo, in the same group. For .text the names
-  // have no suffix.
-  auto &Text = static_cast<MCSectionELF &>(*Proc->Section);
+/// The unwind information section and the unwind table section of the text
+/// section \p Text: .IA_64.unwind_info and .IA_64.unwind for .text, and
+/// .IA_64.unwind_info.text.foo and .IA_64.unwind.text.foo, in the same group,
+/// for .text.foo.
+static std::pair<MCSectionELF *, MCSectionELF *>
+getUnwindSections(MCContext &Ctx, MCSection &Sec) {
+  auto &Text = static_cast<MCSectionELF &>(Sec);
   StringRef Suffix = Text.getName() == ".text" ? "" : Text.getName();
   const MCSymbolELF *Group = Text.getGroup();
   unsigned GroupFlag = Group ? ELF::SHF_GROUP : 0;
@@ -361,17 +401,49 @@ void IA64ELFStreamer::emitUnwindEntry(MCSymbol *End) {
       ELF::SHF_ALLOC | ELF::SHF_LINK_ORDER | GroupFlag, 0, Group,
       /*IsComdat=*/true, Text.getUniqueID(),
       static_cast<const MCSymbolELF *>(Text.getBeginSymbol()));
+  return {InfoSec, TableSec};
+}
 
-  pushSection();
-  switchSection(InfoSec);
+MCSymbol *IA64ELFStreamer::emitUnwindInfo() {
+  MCContext &Ctx = getContext();
+  if (getCurrentSectionOnly() != Proc->Section) {
+    Ctx.reportError(SMLoc(), ".endp is not in the section of its .proc");
+    return nullptr;
+  }
+  if (Proc->OffsetLost || !CurOffset) {
+    Ctx.reportError(SMLoc(), "the unwind information needs the size of the "
+                             "procedure, but it has data of unknown size");
+    return nullptr;
+  }
+  SmallVector<uint8_t, 64> Info;
+  std::string Err =
+      Proc->Unwind.encode(procSlot(), Proc->Personality != nullptr, Info);
+  if (!Err.empty()) {
+    Ctx.reportError(SMLoc(), Err);
+    return nullptr;
+  }
+
+  switchSection(getUnwindSections(Ctx, *Proc->Section).first);
   emitValueToAlignment(Align(8));
   MCSymbol *InfoSym = Ctx.createTempSymbol();
   emitLabel(InfoSym);
   emitBytes(toStringRef(Info));
+  // The personality routine: the offset from gp of the linkage table entry
+  // that holds the address of its function descriptor.
+  if (Proc->Personality)
+    emitValue(MCSpecifierExpr::create(
+                  MCSymbolRefExpr::create(Proc->Personality, Ctx),
+                  IA64::S_LTOFF_FPTR, Ctx),
+              8);
+  return InfoSym;
+}
 
+void IA64ELFStreamer::emitUnwindTableEntry(MCSymbol *End, MCSymbol *InfoSym) {
+  MCContext &Ctx = getContext();
   // The entry: the start and the end of the procedure and its information,
   // each relative to the segment base.
-  switchSection(TableSec);
+  pushSection();
+  switchSection(getUnwindSections(Ctx, *Proc->Section).second);
   emitValueToAlignment(Align(8));
   for (MCSymbol *Sym : {Proc->Begin, End, InfoSym})
     emitValue(MCSpecifierExpr::create(MCSymbolRefExpr::create(Sym, Ctx),
@@ -538,6 +610,41 @@ void IA64TargetELFStreamer::emitCopyState(unsigned N) {
 
 void IA64TargetELFStreamer::emitRestoreSP(unsigned ECount) {
   getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::Restore, ECount);
+}
+
+void IA64TargetELFStreamer::emitVFrame(StringRef Reg) {
+  unsigned GR;
+  if (!Reg.consume_front("r") || Reg.getAsInteger(10, GR) || GR > 127) {
+    getContext().reportError(SMLoc(), ".vframe needs a general register");
+    return;
+  }
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::VFrame, GR);
+}
+
+void IA64TargetELFStreamer::emitSpill(StringRef Reg, int64_t Offset,
+                                      bool PSPRel) {
+  unsigned GR;
+  if (!Reg.consume_front("r") || Reg.getAsInteger(10, GR) || GR < 4 ||
+      GR > 7) {
+    getContext().reportError(SMLoc(), "a spill directive needs r4 to r7");
+    return;
+  }
+  getIA64Streamer().addUnwindEvent(UnwindProc::EventKind::Spill, GR,
+                                   UnwindSaved::PFS, Offset, PSPRel);
+}
+
+void IA64TargetELFStreamer::emitPersonality(const MCSymbol *Sym) {
+  getIA64Streamer().setPersonality(Sym);
+}
+
+void IA64TargetELFStreamer::emitHandlerData() {
+  getIA64Streamer().beginHandlerData();
+}
+
+void IA64TargetELFStreamer::emitCodeEnd() {
+  IA64ELFStreamer &S = getIA64Streamer();
+  S.endGroup();
+  S.flushBundles();
 }
 
 void IA64TargetELFStreamer::finish() {

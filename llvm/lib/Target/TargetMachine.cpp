@@ -54,6 +54,8 @@ static bool isExceptionModelSupportedByDefault(const Triple &TT,
     return TT.isOSBinFormatXCOFF();
   case ExceptionHandling::ZOS:
     return TT.isOSBinFormatGOFF();
+  case ExceptionHandling::IA64:
+    return TT.getArch() == Triple::ia64;
   case ExceptionHandling::Wasm:
   case ExceptionHandling::Emscripten:
     return TT.isWasm();
@@ -78,7 +80,8 @@ TargetMachine::TargetMachine(const Target &T, StringRef DataLayoutString,
        {ExceptionHandling::DwarfCFI, ExceptionHandling::SjLj,
         ExceptionHandling::ARM, ExceptionHandling::WinEH,
         ExceptionHandling::Wasm, ExceptionHandling::Emscripten,
-        ExceptionHandling::AIX, ExceptionHandling::ZOS}) {
+        ExceptionHandling::AIX, ExceptionHandling::ZOS,
+        ExceptionHandling::IA64}) {
     setSupportsExceptionModel(Model,
                               isExceptionModelSupportedByDefault(TT, Model));
   }

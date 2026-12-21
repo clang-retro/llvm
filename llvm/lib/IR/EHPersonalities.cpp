@@ -178,3 +178,15 @@ DenseMap<BasicBlock *, ColorVector> llvm::colorEHFunclets(Function &F) {
   }
   return BlockColors;
 }
+
+bool llvm::needsPersonalityInUnwindInfo(const Function &F,
+                                        bool HasLandingPads) {
+  if (HasLandingPads)
+    return true;
+  if (!F.hasPersonalityFn())
+    return false;
+  const auto *Per =
+      dyn_cast<Function>(F.getPersonalityFn()->stripPointerCasts());
+  return !isNoOpWithoutInvoke(classifyEHPersonality(Per)) &&
+         F.needsUnwindTableEntry();
+}

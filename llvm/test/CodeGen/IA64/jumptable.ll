@@ -19,6 +19,7 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    .fframe 32
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    .body
+; CHECK-NEXT:    .label_state 1
 ; CHECK-NEXT:    cmp.ltu p6, p0 = 4, r32
 ; CHECK-NEXT:    shl r3 = r32, 3
 ; CHECK-NEXT:    adds r8 = 99, r0
@@ -62,6 +63,8 @@ define void @jt(i64 %x) {
 ; CHECK-NEXT:    add r12 = 32, r12
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:  .LBB0_9: // %def
+; CHECK-NEXT:    .body
+; CHECK-NEXT:    .copy_state 1
 ; CHECK-NEXT:    mov r32 = r1
 ; CHECK-NEXT:    mov out0 = r8
 ; CHECK-NEXT:    (p0) br.cond.sptk .LBB0_4

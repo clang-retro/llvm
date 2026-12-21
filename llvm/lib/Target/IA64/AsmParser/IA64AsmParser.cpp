@@ -1426,13 +1426,56 @@ ParseStatus IA64AsmParser::parseUnwindDirective(StringRef D, SMLoc Loc) {
       TS.emitCopyState(unsigned(Label));
     return ParseStatus::Success;
   }
+  // A general register operand of an unwind directive, as "rN".
+  auto ParseGR = [&](std::string &Reg) {
+    SMLoc RegLoc = P.getTok().getLoc();
+    StringRef RegName;
+    IA64Opnd::KindTy Kind;
+    unsigned Num;
+    if (P.parseIdentifier(RegName) || !lookupRegister(RegName, Kind, Num) ||
+        Kind != IA64Opnd::GR)
+      return Error(RegLoc, "expected a general register");
+    Reg = "r" + std::to_string(Num);
+    return false;
+  };
+  if (D == ".vframe") {
+    std::string Reg;
+    if (ParseGR(Reg) || parseEOL())
+      return ParseStatus::Failure;
+    TS.emitVFrame(Reg);
+    return ParseStatus::Success;
+  }
+  if (D == ".spillsp" || D == ".spillpsp") {
+    std::string Reg;
+    int64_t Offset;
+    if (ParseGR(Reg) || P.parseToken(AsmToken::Comma, "expected ','") ||
+        P.parseAbsoluteExpression(Offset) || parseEOL())
+      return ParseStatus::Failure;
+    TS.emitSpill(Reg, Offset, D == ".spillpsp");
+    return ParseStatus::Success;
+  }
+  if (D == ".personality") {
+    StringRef Name;
+    if (P.parseIdentifier(Name))
+      return Error(P.getTok().getLoc(), "expected a symbol name");
+    if (parseEOL())
+      return ParseStatus::Failure;
+    TS.emitPersonality(getContext().getOrCreateSymbol(Name));
+    return ParseStatus::Success;
+  }
+  if (D == ".handlerdata") {
+    if (parseEOL())
+      return ParseStatus::Failure;
+    TS.emitHandlerData();
+    return ParseStatus::Success;
+  }
   // Unwind directives that this assembler does not write yet. Ignoring them
   // would give wrong unwind information.
   if (StringSwitch<bool>(D)
-          .Cases({".savesp", ".savepsp", ".vframe", ".vframesp", ".vframepsp",
-                  ".restorereg", ".spill", ".spillreg", ".spillsp", ".spillpsp",
-                  ".unwabi", ".unwentry", ".personality", ".handlerdata",
-                  ".save.g", ".save.f", ".save.b", ".save.gf", ".altrp"},
+          .Cases({".savesp", ".savepsp", ".vframesp", ".vframepsp",
+                  ".restorereg", ".spill", ".spillreg", ".unwabi",
+                  ".unwentry", ".save.g", ".save.f", ".save.b", ".save.gf",
+                  ".altrp"},
                  true)
           .Default(false))
     return Error(Loc,

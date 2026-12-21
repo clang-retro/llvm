@@ -7,7 +7,8 @@
 //===----------------------------------------------------------------------===//
 //
 // The unwind information of one procedure. The unwind directives (.prologue,
-// .save, .fframe, .body, .restore, .label_state, .copy_state) become events.
+// .save, .fframe, .vframe, .spillsp, .spillpsp, .body, .restore, .label_state,
+// .copy_state) become events.
 // Each event gets the slot of the instruction that follows it. At .endp the
 // events become the unwind descriptors of the software conventions
 // (prologue and body regions), in the format of GNU as.
@@ -52,15 +53,21 @@ public:
     Restore,
     LabelState,
     CopyState,
+    VFrame,
+    Spill,
   };
 
 private:
   struct Event {
     EventKind Kind;
     UnwindSaved Saved;
-    /// The general register of Save, the size of FFrame, the epilogue count
-    /// of Restore, the label of LabelState and CopyState.
+    /// The general register of Save, VFrame and Spill, the size of FFrame,
+    /// the epilogue count of Restore, the label of LabelState and CopyState.
     uint64_t Value;
+    /// The offset of Spill, as the directive gives it.
+    int64_t Offset;
+    /// Spill: the offset is from psp (.spillpsp), not from sp (.spillsp).
+    bool PSPRel;
     /// The sequence number of the instruction that follows the event.
     uint64_t Seq;
     /// The slot of that instruction, from the start of the procedure.
@@ -76,7 +83,8 @@ public:
   /// Record event \p Kind before the instruction with sequence number
   /// \p Seq.
   void addEvent(EventKind Kind, uint64_t Seq, uint64_t Value = 0,
-                UnwindSaved Saved = UnwindSaved::PFS);
+                UnwindSaved Saved = UnwindSaved::PFS, int64_t Offset = 0,
+                bool PSPRel = false);
 
   /// True if the procedure has a region, so it needs an unwind entry.
   /// GNU as writes no entry for a procedure without unwind directives.
@@ -93,8 +101,11 @@ public:
 
   /// Write the unwind information block of a procedure that is \p EndSlot
   /// slots long: the header, the descriptors and the padding to 8 bytes.
-  /// Return an error message, or an empty string.
-  std::string encode(uint64_t EndSlot, SmallVectorImpl<uint8_t> &Out);
+  /// With \p HasPersonality, the header has the E and U handler flags, and
+  /// the personality routine must follow the block. Return an error
+  /// message, or an empty string.
+  std::string encode(uint64_t EndSlot, bool HasPersonality,
+                     SmallVectorImpl<uint8_t> &Out);
 };
 
 } // namespace IA64

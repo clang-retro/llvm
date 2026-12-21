@@ -22,6 +22,7 @@
 #include "llvm/CodeGen/MachineFrameInfo.h"
 #include "llvm/CodeGen/MachineFunction.h"
 #include "llvm/CodeGen/MachineInstr.h"
+#include "llvm/IR/EHPersonalities.h"
 #include "llvm/IR/Function.h"
 #include "llvm/IR/GlobalAlias.h"
 #include "llvm/MC/MCExpr.h"
@@ -40,9 +41,9 @@ class IA64AsmPrinter : public AsmPrinter {
   // emitInstruction). Reset in emitFunctionBodyStart.
   bool EmittedBody = false;
   bool EmittedFFrame = false;
-  // A framed function with more than one epilogue needs .label_state /
-  // .copy_state around its '.restore sp's; otherwise gas rejects the second
-  // one.
+  // A framed function with code after an epilogue needs .label_state /
+  // .copy_state: each block after a return block starts a new body region
+  // with the state of the frame (see emitBasicBlockStart).
   bool NeedCopyState = false;
   // Set while lowering a GlobalAlias's aliasee: an alias names the aliasee's
   // entry-point symbol directly (`A = B`), so suppress the @fptr descriptor
@@ -67,6 +68,7 @@ public:
   void emitFunctionEntryLabel() override;
   void emitFunctionBodyStart() override;
   void emitFunctionBodyEnd() override;
+  void emitBasicBlockStart(const MachineBasicBlock &MBB) override;
   void emitInstruction(const MachineInstr *MI) override;
   bool PrintAsmOperand(const MachineInstr *MI, unsigned OpNo,
                        const char *ExtraCode, raw_ostream &O) override;
@@ -99,26 +101,100 @@ void IA64AsmPrinter::emitFunctionEntryLabel() {
   AsmPrinter::emitFunctionEntryLabel();
 }
 
+/// Return true if the last instruction of \p MBB (stops and meta
+/// instructions left out) is a return.
+static bool endsWithReturn(const MachineBasicBlock &MBB) {
+  for (const MachineInstr &MI : llvm::reverse(MBB)) {
+    if (MI.isMetaInstruction() || MI.getOpcode() == IA64::STOP)
+      continue;
+    return MI.isReturn();
+  }
+  return false;
+}
+
 void IA64AsmPrinter::emitFunctionBodyStart() {
   EmittedBody = false;
   EmittedFFrame = false;
 
-  // A '.restore sp' closes the unwind region it sits in, so a framed function
-  // with several return blocks needs .label_state/.copy_state to re-open it for
-  // each one. Single-epilogue (or frameless) functions emit a bare '.restore'
-  // (or none), matching gcc. getStackSize() != 0 is exactly the has-a-frame
-  // (and therefore has-a-'.restore sp') condition.
-  unsigned RetBlocks = 0;
-  bool Framed = MF->getFrameInfo().getStackSize() != 0;
-  if (Framed)
+  // A '.restore sp' tells the unwinder that the frame is gone from there to
+  // the end of its region. A framed function with code after a return block
+  // (another return block, or landing pads and cold blocks) must start a new
+  // region after each return block, with the state of the frame (.body and
+  // .copy_state, see emitBasicBlockStart). A function whose only return
+  // block is the last block emits a bare '.restore', as gcc does.
+  // getStackSize() != 0 is exactly the has-a-frame (and therefore
+  // has-a-'.restore sp') condition.
+  NeedCopyState = false;
+  if (MF->getFrameInfo().getStackSize() != 0)
     for (const MachineBasicBlock &MBB : *MF)
-      if (!MBB.empty() && MBB.back().getOpcode() == IA64::RET)
-        ++RetBlocks;
-  NeedCopyState = Framed && RetBlocks > 1;
+      if (endsWithReturn(MBB) && &MBB != &MF->back()) {
+        NeedCopyState = true;
+        break;
+      }
+}
+
+void IA64AsmPrinter::emitBasicBlockStart(const MachineBasicBlock &MBB) {
+  AsmPrinter::emitBasicBlockStart(MBB);
+  // The block after a return block has the frame again: start a new body
+  // region with the state that .label_state 1 kept after the prologue.
+  if (NeedCopyState && EmittedBody && MBB.getIterator() != MF->begin() &&
+      endsWithReturn(*std::prev(MBB.getIterator()))) {
+    IA64TargetStreamer &TS = getTargetStreamer();
+    TS.emitBody();
+    TS.emitCopyState(1);
+  }
 }
 
 void IA64AsmPrinter::emitFunctionBodyEnd() {
-  getTargetStreamer().emitEndP(CurrentFnSym);
+  // With the IA-64 exception tables, IA64Exception ends a procedure that has
+  // a personality routine after the routine and the language-specific data.
+  // The code ends here, so that the end label of the function (for the debug
+  // information) gets its address before that.
+  if (getModuleExceptionModel() == ExceptionHandling::IA64 &&
+      needsPersonalityInUnwindInfo(MF->getFunction(),
+                                   !MF->getLandingPads().empty()))
+    getTargetStreamer().emitCodeEnd();
+  else
+    getTargetStreamer().emitEndP(CurrentFnSym);
+}
+
+/// Get the offset from the stack pointer of the end of the prologue of the
+/// slot that frame-setup store \p MI writes, from the instructions before
+/// it: "adds r22 = off, rB" or "movl r22 = off ;; add r22 = rB, r22", with rB
+/// the stack pointer (r12) or the frame pointer (r5), which holds the same
+/// value at that point. Return false if the address is not of this form.
+static bool getSpillOffset(const MachineInstr &MI, int64_t &Off) {
+  Register Addr = MI.getOperand(0).getReg();
+  const MachineBasicBlock &MBB = *MI.getParent();
+  auto It = MI.getIterator();
+  // Skip the stops between the address and the store.
+  auto Prev = [&]() -> const MachineInstr * {
+    while (It != MBB.begin()) {
+      --It;
+      if (It->getOpcode() != IA64::STOP && !It->isMetaInstruction())
+        return &*It;
+    }
+    return nullptr;
+  };
+  auto IsBase = [](Register R) { return R == IA64::r12 || R == IA64::r5; };
+  const MachineInstr *A = Prev();
+  if (!A || A->getOperand(0).getReg() != Addr)
+    return false;
+  if (A->getOpcode() == IA64::ADDIMM22 && IsBase(A->getOperand(1).getReg()) &&
+      A->getOperand(2).isImm()) {
+    Off = A->getOperand(2).getImm();
+    return true;
+  }
+  if (A->getOpcode() == IA64::ADD && IsBase(A->getOperand(1).getReg()) &&
+      A->getOperand(2).getReg() == Addr) {
+    const MachineInstr *M = Prev();
+    if (M && M->getOpcode() == IA64::MOVLIMM64 &&
+        M->getOperand(0).getReg() == Addr && M->getOperand(1).isImm()) {
+      Off = M->getOperand(1).getImm();
+      return true;
+    }
+  }
+  return false;
 }
 
 void IA64AsmPrinter::emitInstruction(const MachineInstr *MI) {
@@ -138,22 +214,46 @@ void IA64AsmPrinter::emitInstruction(const MachineInstr *MI) {
       TS.emitSaveARPFS(IA64InstPrinter::getRegisterName(
           MI->getOperand(0).getReg().asMCReg()));
       break;
-    case IA64::MOV:
-      // The return-pointer save is 'mov rN = rp'; distinguish it from the
-      // frame-pointer setup 'mov r5 = r12' by its source register.
-      if (MI->getOperand(1).getReg() == IA64::rp)
-        TS.emitSaveRP(IA64InstPrinter::getRegisterName(
-            MI->getOperand(0).getReg().asMCReg()));
+    case IA64::MOV: {
+      // The return-pointer save is 'mov rN = rp'. A frame of variable size
+      // keeps the previous stack pointer in a stacked register: 'mov rN = r12'
+      // before the stack-pointer adjustment (.vframe). The frame-pointer setup
+      // 'mov r5 = r12' comes after the adjustment.
+      Register Dst = MI->getOperand(0).getReg();
+      Register Src = MI->getOperand(1).getReg();
+      if (Src == IA64::rp)
+        TS.emitSaveRP(IA64InstPrinter::getRegisterName(Dst.asMCReg()));
+      else if (Src == IA64::r12 && Dst != IA64::r5 && !EmittedFFrame) {
+        TS.emitVFrame(IA64InstPrinter::getRegisterName(Dst.asMCReg()));
+        EmittedFFrame = true;
+      }
       break;
+    }
     case IA64::ADDIMM22:
     case IA64::ADD:
       // The stack-pointer adjustment writes r12; the .fframe value is the final
-      // frame size frame lowering settled on.
+      // frame size frame lowering settled on. A frame of variable size gave
+      // .vframe before it.
       if (!EmittedFFrame && MI->getOperand(0).getReg() == IA64::r12) {
         TS.emitFFrame(MF->getFrameInfo().getStackSize());
         EmittedFFrame = true;
       }
       break;
+    case IA64::ST8: {
+      // The prologue saves the frame pointer (r5) and the other preserved
+      // registers that the function uses (r4, r6, r7) to the memory stack.
+      // The unwinder restores them from psp - offset: psp is the stack pointer
+      // after the prologue plus the frame size.
+      Register Src = MI->getOperand(1).getReg();
+      int64_t Off;
+      bool Preserved = Src == IA64::r4 || Src == IA64::r5 || Src == IA64::r6 ||
+                       Src == IA64::r7;
+      if (Preserved && getSpillOffset(*MI, Off))
+        TS.emitSpill(IA64InstPrinter::getRegisterName(Src.asMCReg()),
+                     int64_t(MF->getFrameInfo().getStackSize()) - Off,
+                     /*PSPRel=*/true);
+      break;
+    }
     }
   } else if (!EmittedBody && !MI->isMetaInstruction() &&
              MI->getOpcode() != IA64::STOP) {
@@ -170,8 +270,6 @@ void IA64AsmPrinter::emitInstruction(const MachineInstr *MI) {
   if (MI->getFlag(MachineInstr::FrameDestroy) &&
       (MI->getOpcode() == IA64::ADDIMM22 || MI->getOpcode() == IA64::ADD) &&
       MI->getOperand(0).getReg() == IA64::r12) {
-    if (NeedCopyState)
-      TS.emitCopyState(1);
     TS.emitRestoreSP();
   }
 

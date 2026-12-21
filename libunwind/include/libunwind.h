@@ -1438,4 +1438,42 @@ enum {
   UNW_LOONGARCH_F31 = 63,
 };
 
+// IA-64 register numbers. The general, floating-point and branch registers
+// have the numbers that GCC gives them in DWARF; __builtin_eh_return_data_regno
+// gives r15 to r18. The other numbers are for libunwind only.
+enum {
+  UNW_IA64_GR0 = 0,
+  UNW_IA64_GP = 1,
+  UNW_IA64_GR4 = 4,
+  UNW_IA64_GR7 = 7,
+  UNW_IA64_GR12 = 12,
+  UNW_IA64_SP = 12,
+  UNW_IA64_GR13 = 13,
+  UNW_IA64_GR15 = 15,
+  UNW_IA64_GR16 = 16,
+  UNW_IA64_GR17 = 17,
+  UNW_IA64_GR18 = 18,
+  UNW_IA64_GR127 = 127,
+  UNW_IA64_FR0 = 128,
+  UNW_IA64_FR2 = 130,
+  UNW_IA64_FR5 = 133,
+  UNW_IA64_FR16 = 144,
+  UNW_IA64_FR31 = 159,
+  UNW_IA64_FR127 = 255,
+  UNW_IA64_PR = 256,
+  UNW_IA64_BR0 = 320,
+  UNW_IA64_BR1 = 321,
+  UNW_IA64_BR5 = 325,
+  UNW_IA64_BR7 = 327,
+  UNW_IA64_IP = 328,
+  UNW_IA64_CFM = 329,
+  UNW_IA64_AR_BSP = 330,
+  UNW_IA64_AR_PFS = 331,
+  UNW_IA64_AR_LC = 332,
+  UNW_IA64_AR_UNAT = 333,
+  UNW_IA64_AR_FPSR = 334,
+  UNW_IA64_AR_RNAT = 335,
+  UNW_IA64_AR_RSC = 336,
+};
+
 #endif

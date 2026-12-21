@@ -86,9 +86,16 @@ backtraces. The bytes and the relocations are the same as the GNU `as`
 Supported directives: `.proc`, `.endp`, `.prologue` (without operands),
 `.body`, `.save` (`ar.pfs`, `rp`, `pr`, `ar.lc`, `ar.unat` and `ar.fpsr`
 to a general register), `.fframe`, `.restore sp` (with an optional
-epilogue count), `.label_state` and `.copy_state`. The other unwind
-directives (such as `.spill`, `.vframe` and `.personality`) are errors,
+epilogue count), `.label_state`, `.copy_state`, `.vframe` (to a general
+register), `.spillsp` and `.spillpsp` (for `r4`-`r7`), `.personality` and `.handlerdata`. The
+other unwind directives (such as `.spill` and `.unwabi`) are errors,
 because the unwind information would be wrong without them.
+
+`.personality` puts the address of the personality routine after the
+unwind descriptors, with an `R_IA64_LTOFF_FPTR64LSB` relocation, and
+sets the `EHANDLER` and `UHANDLER` flags. The data after `.handlerdata`
+goes into the unwind information section after the personality address,
+until `.endp`. The output is the same as the output of GNU `as`.
 
 ## Syntax
 
@@ -161,8 +168,6 @@ rules and the differences from GNU `as`.
   after each inline assembly statement. The assembler adds a stop before
   `alloc` and after `srlz.i`, `flushrs`, `cover`, `clrrrb` and `rfi`, as
   GNU `as` does.
-- No personality routines or language-specific data (`.personality`
-  and `.handlerdata`). C++ exceptions need them.
 - The unwind information needs the size of each procedure. Data of
   unknown size in a procedure (such as `.skip` with a symbol difference)
   is an error.

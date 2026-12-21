@@ -1381,6 +1381,131 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind15Registers_s390x6jumptoEv)
   // Return to PSWA (was loaded into %r1 above)
   br %r1
 
+#elif defined(__ia64__)
+
+//
+// void libunwind::Registers_ia64::jumpto()
+//
+// On entry:
+//  thread_state pointer is in r32 (in0)
+//
+// Load the preserved registers, put the register stack of the target frame
+// back and return into it. The target frame ends at word 2 of the state:
+// ar.bspstore gets this address, ar.pfs gets the frame marker of word 1, and
+// br.ret then makes the target frame the current frame. The return loads
+// the stacked registers of the frame from the backing store.
+//
+  .p2align 5
+DEFINE_LIBUNWIND_FUNCTION(__libunwind_Registers_ia64_jumpto)
+  mov     r14 = r32               // r14: the state, after the register stack
+  add     r3 = 21 * 8, r32        // 21 to 60: f2 to f5 and f16 to f31
+  ;;
+  .irp f, 2,3,4,5,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+  ld8     r16 = [r3], 8
+  ;;
+  ld8     r17 = [r3], 8
+  ;;
+  setf.exp f\f = r16
+  setf.sig f6 = r17
+  ;;
+  fmerge.se f\f = f\f, f6
+  ;;
+  .endr
+  add     r3 = 15 * 8, r14        // 15 to 19: b1 to b5
+  ;;
+  ld8     r16 = [r3], 8
+  ;;
+  ld8     r17 = [r3], 8
+  mov     b1 = r16
+  ;;
+  ld8     r16 = [r3], 8
+  mov     b2 = r17
+  ;;
+  ld8     r17 = [r3], 8
+  mov     b3 = r16
+  ;;
+  ld8     r16 = [r3], 8
+  mov     b4 = r17
+  ;;
+  mov     b5 = r16
+  add     r3 = 11 * 8, r14        // 11 to 14: r4 to r7
+  ;;
+  ld8     r4 = [r3], 8
+  ;;
+  ld8     r5 = [r3], 8
+  ;;
+  ld8     r6 = [r3], 8
+  ;;
+  ld8     r7 = [r3], 8
+  add     r2 = 61 * 8, r14        // 61 to 64: r15 to r18
+  ;;
+  ld8     r15 = [r2], 8
+  ;;
+  ld8     r16 = [r2], 8
+  ;;
+  ld8     r17 = [r2], 8
+  ;;
+  ld8     r18 = [r2], 8
+  mov     r2 = r14
+  ;;
+  ld8     r19 = [r2], 8           // 0: ip
+  ;;
+  ld8     r20 = [r2], 8           // 1: pfs
+  ;;
+  ld8     r21 = [r2], 16          // 2: the end of the target frame
+  ;;
+  ld8     r23 = [r2], 8           // 4: ar.unat (3, ar.rnat, is computed)
+  ;;
+  ld8     r25 = [r2], 8           // 5: ar.lc
+  ;;
+  ld8     r24 = [r2], 8           // 6: ar.fpsr
+  ;;
+  ld8     r27 = [r2], 8           // 7: pr
+  ;;
+  ld8     r26 = [r2], 8           // 8: gp
+  ;;
+  ld8     r28 = [r2], 8           // 9: sp (10, tp, does not change)
+  ;;
+  // Put the register stack in enforced lazy mode, write and drop the dirty
+  // registers, and move the backing store to the end of the target frame.
+  flushrs
+  ;;
+  mov     r29 = ar.rsc
+  ;;
+  mov     ar.rsc = 0
+  ;;
+  loadrs
+  ;;
+  // The NaT bits of the registers before the end of the target frame are
+  // in their NaT collection slot if flushrs wrote it, else in ar.rnat.
+  mov     r30 = ar.bspstore
+  mov     r31 = 0x1f8
+  ;;
+  or      r31 = r31, r21
+  ;;
+  cmp.ltu p6, p7 = r31, r30
+  ;;
+(p6) ld8  r30 = [r31]
+(p7) mov  r30 = ar.rnat
+  ;;
+  mov     ar.bspstore = r21
+  ;;
+  mov     ar.rnat = r30
+  ;;
+  invala
+  mov     ar.rsc = r29
+  mov     ar.pfs = r20
+  mov     b0 = r19
+  mov     r12 = r28
+  mov     r1 = r26
+  mov     ar.lc = r25
+  mov     ar.fpsr = r24
+  mov     ar.unat = r23
+  mov     pr = r27, -1
+  ;;
+  br.ret.sptk.many b0
+  ;;
+
 #elif defined(__loongarch__) && __loongarch_grlen == 64
 
 //

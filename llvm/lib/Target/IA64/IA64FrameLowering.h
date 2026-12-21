@@ -40,6 +40,13 @@ public:
   eliminateCallFramePseudoInstr(MachineFunction &MF, MachineBasicBlock &MBB,
                                 MachineBasicBlock::iterator I) const override;
 
+  /// Spill the preserved registers that the function uses (r4, r6, r7) as
+  /// frame setup, so that the asm printer writes their unwind descriptors.
+  bool spillCalleeSavedRegisters(MachineBasicBlock &MBB,
+                                 MachineBasicBlock::iterator MI,
+                                 ArrayRef<CalleeSavedInfo> CSI,
+                                 const TargetRegisterInfo *TRI) const override;
+
 protected:
   bool hasFPImpl(const MachineFunction &MF) const override;
 };

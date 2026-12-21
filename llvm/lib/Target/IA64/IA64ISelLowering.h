@@ -38,6 +38,15 @@ public:
   /// entry.
   bool isJumpTableRelative() const override { return false; }
 
+  /// A landing pad gets the exception object in r15 and the selector in r16
+  /// (__builtin_eh_return_data_regno(0) and (1), as with GCC).
+  Register
+  getExceptionPointerRegister(ExceptionHandling EH,
+                               const Constant *PersonalityFn) const override;
+  Register
+  getExceptionSelectorRegister(ExceptionHandling EH,
+                               const Constant *PersonalityFn) const override;
+
   /// IA-64 has a single-rounding fused multiply-add (fma/fms/fnma), so a*b+c
   /// is cheaper (and more accurate) fused. Returning true makes llvm.fmuladd
   /// (clang's default -ffp-contract=on form of a*b+c) lower to ISD::FMA.
