@@ -44,6 +44,7 @@ extern "C" LLVM_EXTERNAL_VISIBILITY void LLVMInitializeM68kTarget() {
   initializeM68kExpandPseudoPass(*PR);
   initializeM68kGlobalBaseRegPass(*PR);
   initializeM68kCollapseMOVEMPass(*PR);
+  initializeM68kSaveCCRPass(*PR);
 }
 
 namespace {
@@ -156,6 +157,7 @@ public:
   bool addRegBankSelect() override;
   bool addGlobalInstructionSelect() override;
   bool addInstSelector() override;
+  void addPreRegAlloc() override;
   void addPreSched2() override;
   void addPreEmitPass() override;
 };
@@ -196,6 +198,9 @@ bool M68kPassConfig::addGlobalInstructionSelect() {
   addPass(new InstructionSelectLegacy(getOptLevel()));
   return false;
 }
+
+/// Adds the passes that run on SSA machine code before register allocation.
+void M68kPassConfig::addPreRegAlloc() { addPass(createM68kSaveCCRPass()); }
 
 void M68kPassConfig::addPreSched2() { addPass(createM68kExpandPseudoPass()); }
 

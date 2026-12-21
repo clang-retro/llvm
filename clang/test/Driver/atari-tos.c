@@ -47,6 +47,7 @@
 // NOSTDLIB: "{{[^"]*}}ld.lld{{(.exe)?}}"
 // NOSTDLIB-NOT: crt0.o
 // NOSTDLIB-NOT: "-lc"
+// NOSTDLIB-NOT: "-s"
 // NOSTDLIB: "{{[^"]*}}llvm-elf2tos{{(.exe)?}}" "{{[^"]*}}.elf" "-o" "hello.prg"{{$}}
 
 // -r stops at a relocatable ELF file.
@@ -54,3 +55,29 @@
 // RUN:   -o part.o 2>&1 | FileCheck %s --check-prefix=RELOC
 // RELOC: "{{[^"]*}}ld.lld{{(.exe)?}}" "-m" "m68kelf" "-r" "-o" "part.o"
 // RELOC-NOT: llvm-elf2tos
+
+// C++: libc++ headers from the sysroot, with exceptions and RTTI by default.
+// The libraries of lib/eh (built with exceptions) come first, and libc++
+// needs libc++abi and libunwind.
+// RUN: %clangxx -### --target=m68k-atari-tos --sysroot=%S/no-such %s -o hello \
+// RUN:   -resource-dir=%S/Inputs/resource_dir 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXX
+// CXX: "-cc1"
+// CXX-SAME: "-internal-isystem" "{{[^"]*}}no-such{{/|\\\\}}include{{/|\\\\}}c++{{/|\\\\}}v1"
+// CXX-NOT: "-fno-rtti"
+// CXX-SAME: "-fcxx-exceptions" "-fexceptions"
+// CXX: "{{[^"]*}}ld.lld{{(.exe)?}}"
+// CXX-SAME: "-L{{[^"]*}}no-such{{/|\\\\}}lib{{/|\\\\}}eh" "-L{{[^"]*}}no-such{{/|\\\\}}lib"
+// CXX-SAME: "-lc++" "-lc++abi" "-lunwind" "--start-group"
+
+// With -fno-exceptions, the libraries of lib (built without exceptions),
+// and no libunwind.
+// RUN: %clangxx -### --target=m68k-atari-tos --sysroot=%S/no-such -fno-exceptions \
+// RUN:   %s -o hello -resource-dir=%S/Inputs/resource_dir 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXXNOEH
+// CXXNOEH: "-cc1"
+// CXXNOEH-NOT: "-fcxx-exceptions"
+// CXXNOEH: "{{[^"]*}}ld.lld{{(.exe)?}}"
+// CXXNOEH-NOT: "-L{{[^"]*}}eh"
+// CXXNOEH-SAME: "-lc++" "-lc++abi" "--start-group"
+// CXXNOEH-NOT: "-lunwind"

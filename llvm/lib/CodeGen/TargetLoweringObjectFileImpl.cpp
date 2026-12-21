@@ -138,6 +138,21 @@ void TargetLoweringObjectFileELF::initialize(MCContext &Ctx,
     // Fallthrough if not using EHABI
     [[fallthrough]];
   case Triple::m68k:
+    // AmigaOS and Atari TOS relocate only 32-bit words at even offsets, and
+    // the pointers in the unwind tables can be at odd offsets. Make the
+    // personality routine and LSDA pointers PC-relative, as the FDE
+    // pointers already are: they then need no relocation. The linker script
+    // keeps the unwind tables, the LSDAs and the code in one block of memory
+    // (one hunk on AmigaOS). The type table entries stay absolute: they are
+    // aligned, so the loader relocates them.
+    if (TgtM.getTargetTriple().isOSAmigaOS() ||
+        TgtM.getTargetTriple().isOSTOS()) {
+      PersonalityEncoding = dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
+      LSDAEncoding = dwarf::DW_EH_PE_pcrel | dwarf::DW_EH_PE_sdata4;
+      TTypeEncoding = dwarf::DW_EH_PE_absptr;
+      break;
+    }
+    [[fallthrough]];
   case Triple::ppc:
   case Triple::ppcle:
   case Triple::x86:
@@ -434,7 +449,10 @@ MCSymbol *TargetLoweringObjectFileELF::getCFIPersonalitySymbol(
   if ((Encoding & 0x80) == DW_EH_PE_indirect)
     return getContext().getOrCreateSymbol(StringRef("DW.ref.") +
                                           TM.getSymbol(GV)->getName());
-  if ((Encoding & 0x70) == DW_EH_PE_absptr)
+  // A direct pointer, absolute or PC-relative (m68k AmigaOS and Atari TOS):
+  // the CFI streamer writes the PC-relative form itself.
+  if ((Encoding & 0x70) == DW_EH_PE_absptr ||
+      (Encoding & 0x70) == DW_EH_PE_pcrel)
     return TM.getSymbol(GV);
   report_fatal_error("We do not support this DWARF encoding yet!");
 }
