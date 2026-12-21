@@ -411,6 +411,32 @@ namespace std::ranges {
 
   namespace views { inline constexpr unspecified as_rvalue ) unspecified; } // C++23
 
+  // [range.chunk], chunk view
+  template<view V>
+    requires input_range<V>
+  class chunk_view;                                                         // C++23
+
+  template<view V>
+    requires forward_range<V>
+  class chunk_view<V>;                                                      // C++23
+
+  template<class V>
+    constexpr bool enable_borrowed_range<chunk_view<V>> =
+      forward_range<V> && enable_borrowed_range<V>;                         // C++23
+
+  namespace views { inline constexpr unspecified chunk = unspecified; }     // C++23
+
+  // [range.slide], slide view
+  template<forward_range V>
+    requires view<V>
+  class slide_view;                                                         // C++23
+
+  template<class V>
+    constexpr bool enable_borrowed_range<slide_view<V>> =
+      enable_borrowed_range<V>;                                             // C++23
+
+  namespace views { inline constexpr unspecified slide = unspecified; }     // C++23
+
   [range.chunk.by]
   template<forward_range V, indirect_binary_predicate<iterator_t<V>, iterator_t<V>> Pred>
     requires view<V> && is_object_v<Pred>
@@ -522,10 +548,12 @@ namespace std {
 #    include <__ranges/as_rvalue_view.h>
 #    include <__ranges/cartesian_product_view.h>
 #    include <__ranges/chunk_by_view.h>
+#    include <__ranges/chunk_view.h>
 #    include <__ranges/enumerate_view.h>
 #    include <__ranges/from_range.h>
 #    include <__ranges/join_with_view.h>
 #    include <__ranges/repeat_view.h>
+#    include <__ranges/slide_view.h>
 #    include <__ranges/stride_view.h>
 #    include <__ranges/to.h>
 #    include <__ranges/zip_transform_view.h>

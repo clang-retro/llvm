@@ -174,7 +174,6 @@ headers_not_available = list(
     map(
         Header,
         [
-            "generator",
             "hazard_pointer",
             "inplace_vector",
             "linalg",
@@ -207,6 +206,7 @@ mandatory_inclusions = {
     "cinttypes": ["cstdint"],
     "complex.h": ["complex"],
     "coroutine": ["compare"],
+    "generator": ["ranges"],
     "deque": ["compare", "initializer_list"],
     "filesystem": ["compare"],
     "flat_map": ["compare", "initializer_list"],

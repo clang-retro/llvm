@@ -211,8 +211,9 @@ const char *CFI_Parser<A>::decodeFDE(A &addressSpace, pint_t fdeStart,
   }
   p += 4;
   // Parse pc begin and range.
-  pint_t pcStart =
-      addressSpace.getEncodedP(p, nextCFI, cieInfo->pointerEncoding);
+  pint_t pcStart = addressSpace.ehTableAddress(
+      addressSpace.getEncodedP(p, nextCFI, cieInfo->pointerEncoding),
+      cieInfo->pointerEncoding);
   pint_t pcRange =
       addressSpace.getEncodedP(p, nextCFI, cieInfo->pointerEncoding & 0x0F);
   // Parse rest of info.
@@ -228,8 +229,9 @@ const char *CFI_Parser<A>::decodeFDE(A &addressSpace, pint_t fdeStart,
           0) {
         // Reset pointer and re-parse LSDA address.
         p = lsdaStart;
-        fdeInfo->lsda =
-            addressSpace.getEncodedP(p, nextCFI, cieInfo->lsdaEncoding);
+        fdeInfo->lsda = addressSpace.ehTableAddress(
+            addressSpace.getEncodedP(p, nextCFI, cieInfo->lsdaEncoding),
+            cieInfo->lsdaEncoding);
       }
     }
     p = endOfAug;
@@ -281,8 +283,9 @@ bool CFI_Parser<A>::findFDE(A &addressSpace,
         if (parseCIE(addressSpace, cieStart, cieInfo) == NULL) {
           p += 4;
           // Parse pc begin and range.
-          pint_t pcStart =
-              addressSpace.getEncodedP(p, nextCFI, cieInfo->pointerEncoding);
+          pint_t pcStart = addressSpace.ehTableAddress(
+              addressSpace.getEncodedP(p, nextCFI, cieInfo->pointerEncoding),
+              cieInfo->pointerEncoding);
           pint_t pcRange = addressSpace.getEncodedP(
               p, nextCFI, cieInfo->pointerEncoding & 0x0F);
           // Test if pc is within the function this FDE covers.
@@ -300,8 +303,10 @@ bool CFI_Parser<A>::findFDE(A &addressSpace,
                         p, nextCFI, cieInfo->lsdaEncoding & 0x0F) != 0) {
                   // Reset pointer and re-parse LSDA address.
                   p = lsdaStart;
-                  fdeInfo->lsda = addressSpace
-                      .getEncodedP(p, nextCFI, cieInfo->lsdaEncoding);
+                  fdeInfo->lsda = addressSpace.ehTableAddress(
+                      addressSpace.getEncodedP(p, nextCFI,
+                                               cieInfo->lsdaEncoding),
+                      cieInfo->lsdaEncoding);
                 }
               }
               p = endOfAug;
@@ -396,9 +401,11 @@ const char *CFI_Parser<A>::parseCIE(A &addressSpace, pint_t cie,
         cieInfo->personalityEncoding = addressSpace.get8(p);
         ++p;
         cieInfo->personalityOffsetInCIE = (uint8_t)(p - cie);
-        pint_t personality = addressSpace.getEncodedP(
-            p, cieContentEnd, cieInfo->personalityEncoding,
-            /*datarelBase=*/0, &resultAddr);
+        pint_t personality = addressSpace.ehTableAddress(
+            addressSpace.getEncodedP(p, cieContentEnd,
+                                     cieInfo->personalityEncoding,
+                                     /*datarelBase=*/0, &resultAddr),
+            cieInfo->personalityEncoding);
 #if defined(_LIBUNWIND_TARGET_AARCH64_AUTHENTICATED_UNWINDING)
         if (personality) {
           // The GOT for the personality function was signed address
@@ -514,8 +521,10 @@ bool CFI_Parser<A>::parseFDEInstructions(
         _LIBUNWIND_TRACE_DWARF("DW_CFA_nop\n");
         break;
       case DW_CFA_set_loc:
-        codeOffset = addressSpace.getEncodedP(p, instructionsEnd,
-                                              cieInfo.pointerEncoding);
+        codeOffset = addressSpace.ehTableAddress(
+            addressSpace.getEncodedP(p, instructionsEnd,
+                                     cieInfo.pointerEncoding),
+            cieInfo.pointerEncoding);
         _LIBUNWIND_TRACE_DWARF("DW_CFA_set_loc\n");
         break;
       case DW_CFA_advance_loc1:

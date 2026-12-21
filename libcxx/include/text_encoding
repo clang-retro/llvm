@@ -80,6 +80,11 @@ struct text_encoding
 #    include <string_view>
 #    include <version>
 
+// Compilers for the classic Mac OS predefine the macro Macintosh, which is
+// also the name of an enumerator of text_encoding::id.
+#    pragma push_macro("Macintosh")
+#    undef Macintosh
+
 _LIBCPP_BEGIN_NAMESPACE_STD
 struct text_encoding;
 
@@ -825,6 +830,8 @@ template <>
 inline constexpr bool ranges::enable_borrowed_range<text_encoding::aliases_view> = true;
 
 _LIBCPP_END_NAMESPACE_STD
+
+#    pragma pop_macro("Macintosh")
 
 #  endif // _LIBCPP_STD_VER >= 26
 
