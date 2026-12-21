@@ -24,7 +24,7 @@
 #  pragma weak pthread_create // Do not create libpthread dependency
 #endif
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  include <windows.h>
 #endif
 
@@ -74,9 +74,12 @@ unsigned thread::hardware_concurrency() noexcept {
   if (result < 0)
     return 0;
   return static_cast<unsigned>(result);
-#elif defined(_WIN32) && _WIN32_WINNT >= 0x0601
+#elif _LIBCPP_HAS_WIN32_API && _WIN32_WINNT >= 0x0601
   return static_cast<unsigned>(GetActiveProcessorCount(ALL_PROCESSOR_GROUPS));
-#elif defined(_WIN32)
+#elif defined(_XBOX)
+  // The original Xbox has one processor (a Pentium III).
+  return 1;
+#elif _LIBCPP_HAS_WIN32_API
   // Processor groups and GetActiveProcessorCount are from Windows 7.
   SYSTEM_INFO __info;
   GetSystemInfo(&__info);
