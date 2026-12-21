@@ -763,8 +763,9 @@ void __permissions(const path& p, perms prms, perm_options opts, error_code* ec)
   }
   const auto real_perms = static_cast<detail::ModeT>(prms & perms::mask);
 
-// newlib and picolibc declare fchmodat, but have it on few systems.
-#if defined(AT_SYMLINK_NOFOLLOW) && defined(AT_FDCWD) && !_LIBCPP_LIBC_NEWLIB
+// newlib and picolibc declare fchmodat, but have it on few systems. On
+// Windows, posix_compat.h has its own fchmodat.
+#if defined(AT_SYMLINK_NOFOLLOW) && defined(AT_FDCWD) && (!_LIBCPP_LIBC_NEWLIB || defined(_WIN32))
   const int flags = set_sym_perms ? AT_SYMLINK_NOFOLLOW : 0;
   if (detail::fchmodat(AT_FDCWD, p.c_str(), real_perms, flags) == -1) {
     return err.report(detail::get_last_error());
