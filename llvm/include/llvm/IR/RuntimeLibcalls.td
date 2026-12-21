@@ -5253,7 +5253,7 @@ def isAlpha : RuntimeLibcallAvailability<(all_of IsAlpha)>;
 def AlphaSystemLibrary
     : SystemRuntimeLibrary<isAlpha,
                            ["compiler-rt", "libatomic", "llvm-client-runtime",
-                            "libm", "libc"]>;
+                            "libm", "libc", "unwind"]>;
 
 //===----------------------------------------------------------------------===//
 // SPIRV Runtime Libcalls

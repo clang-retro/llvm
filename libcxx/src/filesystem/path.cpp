@@ -417,14 +417,26 @@ path::iterator& path::iterator::__decrement() {
   return *this;
 }
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 ////////////////////////////////////////////////////////////////////////////
 // Windows path conversions
+
+// The code page of the narrow names of the file functions. Windows CE has
+// no OEM file functions and no AreFileApisANSI: it always uses the ANSI code
+// page.
+static UINT file_api_codepage() {
+#  if defined(_WIN32_WCE)
+  return CP_ACP;
+#  else
+  return AreFileApisANSI() ? CP_ACP : CP_OEMCP;
+#  endif
+}
+
 size_t __wide_to_char(const wstring& str, char* out, size_t outlen) {
   if (str.empty())
     return 0;
   ErrorHandler<size_t> err("__wide_to_char", nullptr);
-  UINT codepage     = AreFileApisANSI() ? CP_ACP : CP_OEMCP;
+  UINT codepage     = file_api_codepage();
   BOOL used_default = FALSE;
   int ret           = WideCharToMultiByte(codepage, 0, str.data(), str.size(), out, outlen, nullptr, &used_default);
   if (ret <= 0 || used_default)
@@ -436,7 +448,7 @@ size_t __char_to_wide(const string& str, wchar_t* out, size_t outlen) {
   if (str.empty())
     return 0;
   ErrorHandler<size_t> err("__char_to_wide", nullptr);
-  UINT codepage = AreFileApisANSI() ? CP_ACP : CP_OEMCP;
+  UINT codepage = file_api_codepage();
   int ret       = MultiByteToWideChar(codepage, MB_ERR_INVALID_CHARS, str.data(), str.size(), out, outlen);
   if (ret <= 0)
     return err.report(errc::illegal_byte_sequence);

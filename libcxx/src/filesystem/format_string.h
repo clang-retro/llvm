@@ -18,7 +18,7 @@
 #include <cstdio>
 #include <string>
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  define PATHSTR(x) (L##x)
 #  define PATH_CSTR_FMT "\"%ls\""
 #else

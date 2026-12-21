@@ -65,7 +65,7 @@
 // OpenBSD has no indirect syscalls
 #  define _LIBCPP_FUTEX(...) futex(__VA_ARGS__)
 
-#elif defined(_WIN32)
+#elif _LIBCPP_HAS_WIN32_API
 
 #  include <memory>
 #  include <windows.h>
@@ -252,9 +252,13 @@ static void __platform_wake_by_address(void const* __ptr, bool __notify_one) {
   _umtx_op(const_cast<void*>(__ptr), UMTX_OP_WAKE, __notify_one ? 1 : INT_MAX, nullptr, nullptr);
 }
 
-#elif defined(_WIN32)
+#elif _LIBCPP_HAS_WIN32_API
 
-static void* win32_get_synch_api_function(const char* function_name) {
+static void* win32_get_synch_api_function([[maybe_unused]] const char* function_name) {
+#  if defined(_WIN32_WCE)
+  // Windows CE has no WaitOnAddress and no API sets: the waits poll.
+  return nullptr;
+#  else
   // Attempt to load the API set. Note that as per the Microsoft STL implementation, we assume this API is already
   // loaded and accessible. While this isn't explicitly guaranteed by publicly available Win32 API documentation, it is
   // true in practice, and may be guaranteed by internal documentation not released publicly. In any case the fact that
@@ -276,6 +280,7 @@ static void* win32_get_synch_api_function(const char* function_name) {
   // method is documented as being interchangeable with nullptr.
   // https://devblogs.microsoft.com/oldnewthing/20180307-00/?p=98175
   return reinterpret_cast<void*>(GetProcAddress(module_handle, function_name));
+#  endif
 }
 
 template <std::size_t _Size, class MaybeTimeout>

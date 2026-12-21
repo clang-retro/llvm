@@ -14,6 +14,12 @@
 // names to the ANSI code page and call the A function. They also stand in for
 // the few functions that Windows NT 4.0 and earlier lack: SetFilePointerEx
 // (2000) and GetSystemTimeAsFileTime (NT 3.5).
+//
+// Windows CE has the Unicode functions, but no current directory, no
+// directory handles and only some of the functions. There the replacements
+// (support/win32/wince_files.cpp) give the names the current directory of
+// the C library (picolibc), and the filesystem library operates as on 9x:
+// it finds the information of a file from its name.
 
 #ifndef _LIBCPP_SRC_INCLUDE_WIN32_ANSI_FILES_H
 #define _LIBCPP_SRC_INCLUDE_WIN32_ANSI_FILES_H
@@ -32,7 +38,7 @@
 #  include <windows.h>
 #endif
 
-#if defined(_WIN32) && defined(__MINGW32__) && _WIN32_WINNT < 0x0500
+#if defined(_WIN32) && defined(__MINGW32__) && (_WIN32_WINNT < 0x0500 || defined(_WIN32_WCE))
 #  define _LIBCPP_WIN32_ANSI_FILES 1
 
 extern "C" {
@@ -57,7 +63,8 @@ void WINAPI __libcpp_GetSystemTimeAsFileTime(LPFILETIME);
 int __cdecl __libcpp_wopen(const wchar_t*, int, ...);
 FILE* __cdecl __libcpp_wfopen(const wchar_t*, const wchar_t*);
 #  endif
-// True on Windows 95, 98, ME and Win32s.
+// True on Windows 95, 98, ME, Win32s and CE: the system can't open a
+// directory and has no ntdll.dll functions for files.
 bool __libcpp_win32_ansi_only();
 }
 

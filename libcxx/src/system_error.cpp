@@ -21,7 +21,7 @@
 
 #include "include/config_elast.h"
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  include <windows.h>
 #  include <winerror.h>
 #endif
@@ -29,7 +29,7 @@
 _LIBCPP_BEGIN_NAMESPACE_STD
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 
 namespace {
 std::optional<errc> __win_err_to_errc(int err) {
@@ -279,7 +279,33 @@ public:
 const char* __system_error_category::name() const noexcept { return "system"; }
 
 string __system_error_category::message(int ev) const {
-#ifdef _WIN32
+#if defined(_WIN32_WCE)
+  // Windows CE has only FormatMessageW. The message is converted to the
+  // ANSI code page.
+  wchar_t* wstr           = nullptr;
+  unsigned long num_chars = ::FormatMessageW(
+      FORMAT_MESSAGE_ALLOCATE_BUFFER | FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS,
+      nullptr,
+      ev,
+      0,
+      reinterpret_cast<wchar_t*>(&wstr),
+      0,
+      nullptr);
+  while (num_chars > 0 && (wstr[num_chars - 1] == L'\n' || wstr[num_chars - 1] == L'\r' || wstr[num_chars - 1] == L' '))
+    --num_chars;
+  std::string result;
+  if (num_chars) {
+    int len = ::WideCharToMultiByte(CP_ACP, 0, wstr, num_chars, nullptr, 0, nullptr, nullptr);
+    if (len > 0) {
+      result.resize(len);
+      ::WideCharToMultiByte(CP_ACP, 0, wstr, num_chars, result.data(), len, nullptr, nullptr);
+    }
+  }
+  if (result.empty())
+    result = "Unknown error";
+  LocalFree(wstr);
+  return result;
+#elif _LIBCPP_HAS_WIN32_API
   std::string result;
   char* str               = nullptr;
   unsigned long num_chars = ::FormatMessageA(
@@ -311,7 +337,7 @@ string __system_error_category::message(int ev) const {
 }
 
 error_condition __system_error_category::default_error_condition(int ev) const noexcept {
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
   // Remap windows error codes to generic error codes if possible.
   if (ev == 0)
     return error_condition(0, generic_category());

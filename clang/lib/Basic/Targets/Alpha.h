@@ -78,6 +78,15 @@ public:
   /// Returns true: _BitInt is supported.
   bool hasBitIntType() const override { return true; }
 
+  /// Returns the DWARF number of the register that holds EH data RegNo for
+  /// a landing pad: a0 (16) for the exception pointer and a1 (17) for the
+  /// selector, as in the back end and in GCC.
+  int getEHDataRegisterNumber(unsigned RegNo) const override {
+    if (RegNo < 2)
+      return 16 + RegNo;
+    return -1;
+  }
+
 private:
   /// The extensions of a CPU.
   struct CPUInfo {

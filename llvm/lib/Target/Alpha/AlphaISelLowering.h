@@ -14,6 +14,7 @@
 #define LLVM_LIB_TARGET_ALPHA_ALPHAISELLOWERING_H
 
 #include "AlphaSelectionDAGInfo.h"
+#include "MCTargetDesc/AlphaMCTargetDesc.h"
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/TargetLowering.h"
 
@@ -33,6 +34,20 @@ public:
 
   /// Lower the operations with the Custom action.
   SDValue LowerOperation(SDValue Op, SelectionDAG &DAG) const override;
+
+  /// A landing pad gets the exception pointer in a0, as with GCC.
+  Register
+  getExceptionPointerRegister(ExceptionHandling EH,
+                              const Constant *PersonalityFn) const override {
+    return Alpha::R16;
+  }
+
+  /// A landing pad gets the exception selector in a1, as with GCC.
+  Register
+  getExceptionSelectorRegister(ExceptionHandling EH,
+                               const Constant *PersonalityFn) const override {
+    return Alpha::R17;
+  }
 
   /// A compare gives 0 or 1 in an i64 register.
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,

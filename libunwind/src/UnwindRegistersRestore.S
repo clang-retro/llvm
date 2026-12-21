@@ -1540,6 +1540,134 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind19Registers_loongarch6jumptoEv)
 
   jr      $ra
 
+#elif defined(__alpha__)
+
+/*
+ * extern "C" void __libunwind_Registers_alpha_jumpto(Registers_alpha *);
+ *
+ * On entry, a0 ($16) points to the register state. The new program counter
+ * goes to at ($28), the assembler temporary, which the jump uses. Thus at
+ * does not get the value of the state. a0 is loaded last, because it
+ * points to the state. f31 and r31 are always zero.
+ */
+DEFINE_LIBUNWIND_FUNCTION(__libunwind_Registers_alpha_jumpto)
+  ldt     $f0, 256($16)
+  ldt     $f1, 264($16)
+  ldt     $f2, 272($16)
+  ldt     $f3, 280($16)
+  ldt     $f4, 288($16)
+  ldt     $f5, 296($16)
+  ldt     $f6, 304($16)
+  ldt     $f7, 312($16)
+  ldt     $f8, 320($16)
+  ldt     $f9, 328($16)
+  ldt     $f10, 336($16)
+  ldt     $f11, 344($16)
+  ldt     $f12, 352($16)
+  ldt     $f13, 360($16)
+  ldt     $f14, 368($16)
+  ldt     $f15, 376($16)
+  ldt     $f16, 384($16)
+  ldt     $f17, 392($16)
+  ldt     $f18, 400($16)
+  ldt     $f19, 408($16)
+  ldt     $f20, 416($16)
+  ldt     $f21, 424($16)
+  ldt     $f22, 432($16)
+  ldt     $f23, 440($16)
+  ldt     $f24, 448($16)
+  ldt     $f25, 456($16)
+  ldt     $f26, 464($16)
+  ldt     $f27, 472($16)
+  ldt     $f28, 480($16)
+  ldt     $f29, 488($16)
+  ldt     $f30, 496($16)
+  ldq     $0, 0($16)
+  ldq     $1, 8($16)
+  ldq     $2, 16($16)
+  ldq     $3, 24($16)
+  ldq     $4, 32($16)
+  ldq     $5, 40($16)
+  ldq     $6, 48($16)
+  ldq     $7, 56($16)
+  ldq     $8, 64($16)
+  ldq     $9, 72($16)
+  ldq     $10, 80($16)
+  ldq     $11, 88($16)
+  ldq     $12, 96($16)
+  ldq     $13, 104($16)
+  ldq     $14, 112($16)
+  ldq     $15, 120($16)
+  ldq     $17, 136($16)
+  ldq     $18, 144($16)
+  ldq     $19, 152($16)
+  ldq     $20, 160($16)
+  ldq     $21, 168($16)
+  ldq     $22, 176($16)
+  ldq     $23, 184($16)
+  ldq     $24, 192($16)
+  ldq     $25, 200($16)
+  ldq     $26, 208($16)
+  ldq     $27, 216($16)
+  ldq     $29, 232($16)
+  ldq     $30, 240($16)
+  ldq     $28, 512($16)     # the program counter
+  ldq     $16, 128($16)
+  jmp     $31, ($28), 0
+
+#elif defined(__sh__)
+
+/*
+ * extern "C" void __libunwind_Registers_sh_jumpto(Registers_sh *);
+ *
+ * On entry, r4 points to the register state. The new program counter goes
+ * to PR, and RTS jumps to it. Thus PR does not get the value of the state:
+ * at a landing pad its value is not used. r4 is loaded last, in the delay
+ * slot of RTS, because it points to the state.
+ */
+DEFINE_LIBUNWIND_FUNCTION(__libunwind_Registers_sh_jumpto)
+#if defined(__SH_FPU_ANY__)
+  mov     r4, r1
+  add     #72, r1
+  fmov.s  @r1+, fr0
+  fmov.s  @r1+, fr1
+  fmov.s  @r1+, fr2
+  fmov.s  @r1+, fr3
+  fmov.s  @r1+, fr4
+  fmov.s  @r1+, fr5
+  fmov.s  @r1+, fr6
+  fmov.s  @r1+, fr7
+  fmov.s  @r1+, fr8
+  fmov.s  @r1+, fr9
+  fmov.s  @r1+, fr10
+  fmov.s  @r1+, fr11
+  fmov.s  @r1+, fr12
+  fmov.s  @r1+, fr13
+  fmov.s  @r1+, fr14
+  fmov.s  @r1+, fr15
+#endif
+  mov     r4, r1
+  add     #64, r1
+  mov.l   @r1, r0       ! the program counter
+  lds     r0, pr
+  mov.l   @r4, r0
+  mov.l   @(4,r4), r1
+  mov.l   @(8,r4), r2
+  mov.l   @(12,r4), r3
+  mov.l   @(20,r4), r5
+  mov.l   @(24,r4), r6
+  mov.l   @(28,r4), r7
+  mov.l   @(32,r4), r8
+  mov.l   @(36,r4), r9
+  mov.l   @(40,r4), r10
+  mov.l   @(44,r4), r11
+  mov.l   @(48,r4), r12
+  mov.l   @(52,r4), r13
+  mov.l   @(56,r4), r14
+  mov.l   @(60,r4), r15
+  rts
+  mov.l   @(16,r4), r4
+
 #endif
 
 #endif /* !defined(__USING_SJLJ_EXCEPTIONS__) */
