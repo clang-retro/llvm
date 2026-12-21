@@ -45,6 +45,7 @@
 #include "llvm/CodeGen/TargetInstrInfo.h"
 #include "llvm/CodeGen/TargetOpcodes.h"
 #include "llvm/CodeGen/TargetRegisterInfo.h"
+#include "llvm/IR/InlineAsm.h"
 #include "llvm/IR/InstrTypes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Intrinsics.h"
@@ -282,7 +283,12 @@ MOSLegalizerInfo::MOSLegalizerInfo(const MOSSubtarget &STI) {
       .widenScalarToNextMultipleOf(0, 8)
       .maxScalar(0, S8)
       .unsupported();
-  getActionDefinitionsBuilder({G_UMULH, G_SMULH}).scalarize(0).lower();
+  // The generic lowering of a 64-bit high multiply makes a 128-bit multiply.
+  // That is many kilobytes of code on the 6502, so S64 has its own lowering.
+  getActionDefinitionsBuilder({G_UMULH, G_SMULH})
+      .customFor({S64})
+      .scalarize(0)
+      .lower();
 
   // WARNING: The default lowering of funnel shifts is terrible. Luckily, they
   // appear to mostly be rotations, which are combined away and handled
@@ -407,6 +413,13 @@ MOSLegalizerInfo::MOSLegalizerInfo(const MOSSubtarget &STI) {
   getActionDefinitionsBuilder(G_JUMP_TABLE).unsupported();
 
   getActionDefinitionsBuilder(G_TRAP).custom();
+
+  // Atomics
+
+  // The 6502 has one core, so a fence only has to stop the compiler from
+  // moving memory accesses across it. Atomic operations are expanded in IR
+  // (see MOSTargetLowering::emitExpandAtomicRMW).
+  getActionDefinitionsBuilder(G_FENCE).custom();
 
   // Variadic Arguments
 
@@ -565,6 +578,9 @@ bool MOSLegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &MI,
     return legalizeSelect(Helper, MRI, MI);
   case G_ABS:
     return legalizeAbs(Helper, MRI, MI);
+  case G_UMULH:
+  case G_SMULH:
+    return legalizeMulH(Helper, MRI, MI);
   case G_PTR_ADD:
     return legalizePtrAdd(Helper, MRI, MI);
   case G_PTRMASK:
@@ -600,6 +616,8 @@ bool MOSLegalizerInfo::legalizeCustom(LegalizerHelper &Helper, MachineInstr &MI,
     return legalizeBrJt(Helper, MRI, MI);
   case G_TRAP:
     return legalizeTrap(Helper, MRI, MI);
+  case G_FENCE:
+    return legalizeFence(Helper, MRI, MI);
 
   // Variadic Arguments
   case G_VAARG:
@@ -1504,6 +1522,59 @@ bool MOSLegalizerInfo::legalizeAbs(LegalizerHelper &Helper,
   return true;
 }
 
+// Lower a 64-bit high multiply with four 32x32->64 multiplies (calls of the
+// 64-bit multiply in the runtime library) and three 64-bit additions. This is
+// schoolbook multiplication with 32-bit digits; it never overflows:
+//
+//   Mid1 = A1*B0 + hi(A0*B0)
+//   Mid2 = A0*B1 + lo(Mid1)
+//   High = A1*B1 + hi(Mid1) + hi(Mid2)
+//
+// A signed high multiply is the unsigned one minus a correction for each
+// negative operand.
+bool MOSLegalizerInfo::legalizeMulH(LegalizerHelper &Helper,
+                                    MachineRegisterInfo &MRI,
+                                    MachineInstr &MI) const {
+  MachineIRBuilder &Builder = Helper.MIRBuilder;
+  auto [Dst, A, B] = MI.getFirst3Regs();
+  LLT S32 = LLT::scalar(32);
+  LLT S64 = LLT::scalar(64);
+  assert(MRI.getType(Dst) == S64 && "only S64 has a custom lowering");
+
+  if (MI.getOpcode() == G_SMULH) {
+    // smulh(A, B) = umulh(A, B) - (A < 0 ? B : 0) - (B < 0 ? A : 0)
+    auto Unsigned = Builder.buildInstr(G_UMULH, {S64}, {A, B});
+    auto SignShift = Builder.buildConstant(S64, 63);
+    auto ASign = Builder.buildAShr(S64, A, SignShift);
+    auto BSign = Builder.buildAShr(S64, B, SignShift);
+    auto Fix = Builder.buildAdd(S64, Builder.buildAnd(S64, ASign, B),
+                                Builder.buildAnd(S64, BSign, A));
+    Builder.buildSub(Dst, Unsigned, Fix);
+    MI.eraseFromParent();
+    return true;
+  }
+
+  auto AParts = Builder.buildUnmerge(S32, A);
+  auto BParts = Builder.buildUnmerge(S32, B);
+  Register A0 = Builder.buildZExt(S64, AParts.getReg(0)).getReg(0);
+  Register A1 = Builder.buildZExt(S64, AParts.getReg(1)).getReg(0);
+  Register B0 = Builder.buildZExt(S64, BParts.getReg(0)).getReg(0);
+  Register B1 = Builder.buildZExt(S64, BParts.getReg(1)).getReg(0);
+
+  auto Shift = Builder.buildConstant(S64, 32);
+  auto Low32 = Builder.buildConstant(S64, 0xffffffffULL);
+  auto P00 = Builder.buildMul(S64, A0, B0);
+  auto Mid1 = Builder.buildAdd(S64, Builder.buildMul(S64, A1, B0),
+                               Builder.buildLShr(S64, P00, Shift));
+  auto Mid2 = Builder.buildAdd(S64, Builder.buildMul(S64, A0, B1),
+                               Builder.buildAnd(S64, Mid1, Low32));
+  auto High = Builder.buildAdd(S64, Builder.buildMul(S64, A1, B1),
+                               Builder.buildLShr(S64, Mid1, Shift));
+  Builder.buildAdd(Dst, High, Builder.buildLShr(S64, Mid2, Shift));
+  MI.eraseFromParent();
+  return true;
+}
+
 bool MOSLegalizerInfo::legalizePtrAdd(LegalizerHelper &Helper,
                                       MachineRegisterInfo &MRI,
                                       MachineInstr &MI) const {
@@ -2360,6 +2431,21 @@ bool MOSLegalizerInfo::legalizeTrap(LegalizerHelper &Helper,
   if (Helper.createLibcall(RTLIB::ABORT, {{}, RetTy, 0}, {}, LocObserver) !=
       LegalizerHelper::LegalizeResult::Legalized)
     return false;
+  MI.eraseFromParent();
+  return true;
+}
+
+// Replace a fence with an empty inline assembly statement. The statement has
+// side effects, so the compiler does not move memory accesses across it. The
+// 6502 needs no instruction: it has one core and does not reorder accesses.
+bool MOSLegalizerInfo::legalizeFence(LegalizerHelper &Helper,
+                                     MachineRegisterInfo &MRI,
+                                     MachineInstr &MI) const {
+  MachineIRBuilder &Builder = Helper.MIRBuilder;
+  Builder.buildInstr(TargetOpcode::INLINEASM)
+      .addExternalSymbol("")
+      .addImm(InlineAsm::Extra_HasSideEffects | InlineAsm::Extra_MayLoad |
+              InlineAsm::Extra_MayStore);
   MI.eraseFromParent();
   return true;
 }

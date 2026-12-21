@@ -27,6 +27,11 @@ MOSToolChain::MOSToolChain(const Driver &D, const llvm::Triple &Triple,
 
 Tool *MOSToolChain::buildLinker() const { return new tools::mos::Linker(*this); }
 
+/// Adds clang's own headers and, with --sysroot, SYSROOT/include, which
+/// holds the C headers.
+///
+/// The SDK's configuration files give the C headers of each platform with
+/// -idirafter instead, so that they come after these and after libc++.
 void MOSToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
                                              ArgStringList &CC1Args) const {
   if (DriverArgs.hasArg(options::OPT_nostdinc))
@@ -37,6 +42,39 @@ void MOSToolChain::AddClangSystemIncludeArgs(const ArgList &DriverArgs,
     llvm::sys::path::append(Dir, "include");
     addSystemInclude(DriverArgs, CC1Args, Dir.str());
   }
+
+  if (!DriverArgs.hasArg(options::OPT_nostdlibinc) &&
+      !getDriver().SysRoot.empty()) {
+    SmallString<128> Dir(getDriver().SysRoot);
+    llvm::sys::path::append(Dir, "include");
+    addSystemInclude(DriverArgs, CC1Args, Dir.str());
+  }
+}
+
+/// Adds the libc++ headers of the sysroot, SYSROOT/include/c++/v1. They
+/// come before clang's own headers and the C headers, because they wrap the
+/// C headers with #include_next.
+///
+/// The SDK's configuration files give the libc++ headers with
+/// -stdlib++-isystem, which replaces this function.
+void MOSToolChain::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
+                                                ArgStringList &CC1Args) const {
+  if (DriverArgs.hasArg(options::OPT_nostdinc, options::OPT_nostdlibinc,
+                        options::OPT_nostdincxx) ||
+      getDriver().SysRoot.empty())
+    return;
+  SmallString<128> Dir(getDriver().SysRoot);
+  llvm::sys::path::append(Dir, "include", "c++", "v1");
+  addSystemInclude(DriverArgs, CC1Args, Dir.str());
+}
+
+/// Adds libc++ and libc++abi, the C++ ABI library (operator new and delete,
+/// RTTI, guard variables and std::terminate), to a C++ link.
+void MOSToolChain::AddCXXStdlibLibArgs(const ArgList &Args,
+                                       ArgStringList &CmdArgs) const {
+  ToolChain::AddCXXStdlibLibArgs(Args, CmdArgs);
+  if (GetCXXStdlibType(Args) == ToolChain::CST_Libcxx)
+    CmdArgs.push_back("-lc++abi");
 }
 
 void MOSToolChain::addClangTargetOptions(const ArgList &DriverArgs,
@@ -104,6 +142,11 @@ void mos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     // referenced.
     CmdArgs.push_back("-lcrt0");
   }
+
+  // The C++ libraries come before the C library and the runtime, which they
+  // use.
+  if (TC.ShouldLinkCXXStdlib(Args))
+    TC.AddCXXStdlibLibArgs(Args, CmdArgs);
 
   if (!Args.hasArg(options::OPT_nodefaultlibs, options::OPT_nostdlib))
     CmdArgs.push_back("-lcrt");

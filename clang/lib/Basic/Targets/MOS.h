@@ -49,6 +49,16 @@ public:
 
   std::string_view getClobbers() const override { return ""; }
 
+  /// Return true for atomics of up to 64 bits whatever their alignment: the
+  /// 6502 has no alignment rules, and the backend expands each atomic
+  /// operation inline with IRQs masked.
+  bool hasBuiltinAtomic(uint64_t AtomicSizeInBits,
+                        uint64_t AlignmentInBits) const override {
+    return AtomicSizeInBits <= getMaxAtomicInlineWidth() &&
+           (AtomicSizeInBits <= getCharWidth() ||
+            llvm::isPowerOf2_64(AtomicSizeInBits / getCharWidth()));
+  }
+
   StringRef getConstraintRegister(StringRef Constraint,
                                   StringRef Expression) const override;
 

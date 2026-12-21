@@ -63,6 +63,8 @@ private:
                       MachineInstr &MI) const;
   bool legalizeAbs(LegalizerHelper &Helper, MachineRegisterInfo &MRI,
                    MachineInstr &MI) const;
+  bool legalizeMulH(LegalizerHelper &Helper, MachineRegisterInfo &MRI,
+                    MachineInstr &MI) const;
   bool legalizePtrAdd(LegalizerHelper &Helper, MachineRegisterInfo &MRI,
                       MachineInstr &MI) const;
   bool legalizePtrMask(LegalizerHelper &Helper, MachineRegisterInfo &MRI,
@@ -107,6 +109,10 @@ private:
 
   bool legalizeTrap(LegalizerHelper &Helper, MachineRegisterInfo &MRI,
                     MachineInstr &MI) const;
+
+  // Atomics
+  bool legalizeFence(LegalizerHelper &Helper, MachineRegisterInfo &MRI,
+                     MachineInstr &MI) const;
 
   // Variadic Arguments
   bool legalizeVAArg(LegalizerHelper &Helper, MachineRegisterInfo &MRI,

@@ -52,12 +52,17 @@
 #include "include/ryu/digit_table.h"
 #include "include/ryu/f2s.h"
 #include "include/ryu/ryu.h"
+#if _LIBCPP_SMALL_TARGET
+#include "include/ryu/small_float.h"
+#endif
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 
 inline constexpr int __FLOAT_MANTISSA_BITS = 23;
 inline constexpr int __FLOAT_EXPONENT_BITS = 8;
 inline constexpr int __FLOAT_BIAS = 127;
+
+#if !_LIBCPP_SMALL_TARGET
 
 inline constexpr int __FLOAT_POW5_INV_BITCOUNT = 59;
 inline constexpr uint64_t __FLOAT_POW5_INV_SPLIT[31] = {
@@ -150,11 +155,15 @@ inline constexpr uint64_t __FLOAT_POW5_SPLIT[47] = {
   return __mulShift(__m, __FLOAT_POW5_SPLIT[__i], __j);
 }
 
+#endif // !_LIBCPP_SMALL_TARGET
+
 // A floating decimal representing m * 10^e.
 struct __floating_decimal_32 {
   uint32_t __mantissa;
   int32_t __exponent;
 };
+
+#if !_LIBCPP_SMALL_TARGET
 
 [[nodiscard]] inline __floating_decimal_32 __f2d(const uint32_t __ieeeMantissa, const uint32_t __ieeeExponent) {
   int32_t __e2;
@@ -294,6 +303,8 @@ struct __floating_decimal_32 {
   __fd.__mantissa = _Output;
   return __fd;
 }
+
+#endif // !_LIBCPP_SMALL_TARGET
 
 [[nodiscard]] inline to_chars_result _Large_integer_to_chars(char* const _First, char* const _Last,
   const uint32_t _Mantissa2, const int32_t _Exponent2) {
@@ -705,12 +716,28 @@ struct __floating_decimal_32 {
     // (Subnormals are different, but they'll be rejected by the _Exponent2 test here, so they can be ignored.)
 
     if (_Exponent2 > 0) {
+#if _LIBCPP_SMALL_TARGET
+      (void) _Mantissa2;
+      return __d2fixed_buffered_n(_First, _Last, __f, 0);
+#else
       return _Large_integer_to_chars(_First, _Last, _Mantissa2, _Exponent2);
+#endif
     }
   }
 
+#if _LIBCPP_SMALL_TARGET
+  // Small targets do not have room for the tables of Ryu: refer to small_float.h.
+  const bool __subnormal = __ieeeExponent == 0;
+  const uint32_t __m2 = __subnormal ? __ieeeMantissa : ((uint32_t{1} << __FLOAT_MANTISSA_BITS) | __ieeeMantissa);
+  const int32_t __e2 = (__subnormal ? 1 : static_cast<int32_t>(__ieeeExponent)) - __FLOAT_BIAS - __FLOAT_MANTISSA_BITS;
+  char __digits[17];
+  const __small_float::__decimal __d =
+    __small_float::__shortest(__m2, __e2, __ieeeMantissa == 0 && __ieeeExponent > 1, __digits);
+  return __small_float::__to_chars_shortest(_First, _Last, __digits, __d.__length, __d.__exponent, _Fmt, __f);
+#else // ^^^ _LIBCPP_SMALL_TARGET ^^^ / vvv !_LIBCPP_SMALL_TARGET vvv
   const __floating_decimal_32 __v = __f2d(__ieeeMantissa, __ieeeExponent);
   return __to_chars(_First, _Last, __v, _Fmt, __ieeeMantissa, __ieeeExponent);
+#endif // ^^^ !_LIBCPP_SMALL_TARGET ^^^
 }
 
 _LIBCPP_END_NAMESPACE_STD

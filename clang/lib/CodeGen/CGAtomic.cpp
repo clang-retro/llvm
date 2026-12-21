@@ -975,7 +975,12 @@ RValue CodeGenFunction::EmitAtomicExpr(AtomicExpr *E) {
   CharUnits MaxInlineWidth =
       getContext().toCharUnitsFromBits(MaxInlineWidthInBits);
   DiagnosticsEngine &Diags = CGM.getDiags();
-  bool Misaligned = !Ptr.getAlignment().isMultipleOf(TInfo.Width);
+  // A target can do atomics at any alignment (the MOS 6502): then there is no
+  // penalty to warn about.
+  bool Misaligned = !Ptr.getAlignment().isMultipleOf(TInfo.Width) &&
+                    !getTarget().hasBuiltinAtomic(
+                        getContext().toBits(TInfo.Width),
+                        getContext().toBits(Ptr.getAlignment()));
   bool Oversized = getContext().toBits(TInfo.Width) > MaxInlineWidthInBits;
   if (Misaligned) {
     Diags.Report(E->getBeginLoc(), diag::warn_atomic_op_misaligned)

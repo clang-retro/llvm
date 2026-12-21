@@ -880,6 +880,7 @@ to_chars_result _Floating_to_chars_general_precision(
     // /8: "Finally, [...] any trailing zeros are removed from the fractional portion of the result
     // and the decimal-point character is removed if there is no fractional portion remaining."
 
+#if !_LIBCPP_SMALL_TARGET
     using _Tables = _General_precision_tables<_Floating>;
 
     const _Uint_type* _Table_begin;
@@ -908,6 +909,7 @@ to_chars_result _Floating_to_chars_general_precision(
     const ptrdiff_t _Table_index     = _Table_lower_bound - _Table_begin;
     const int _Scientific_exponent_X = static_cast<int>(_Table_index - 5);
     const bool _Use_fixed_notation   = _Precision > _Scientific_exponent_X && _Scientific_exponent_X >= -4;
+#endif // !_LIBCPP_SMALL_TARGET
 
     // Performance note: it might (or might not) be faster to modify Ryu Printf to perform zero-trimming.
     // Such modifications would involve a fairly complicated state machine (notably, both '0' and '9' digits would
@@ -934,6 +936,23 @@ to_chars_result _Floating_to_chars_general_precision(
     const char* _Exponent_last           = nullptr;
     int _Effective_precision; // number of digits printed after the decimal point, before trimming
 
+#if _LIBCPP_SMALL_TARGET
+    // Small targets have no room for the tables above (about 4 KB). Find X as C does: from the conversion with
+    // style e itself. Keep that conversion when style e is the result.
+    const to_chars_result _Sci_result = _Floating_to_chars_scientific_precision(
+        _Buffer, std::end(_Buffer), _Value, std::min(_Precision - 1, _Max_scientific_precision));
+    _LIBCPP_ASSERT_INTERNAL(_Sci_result.ec == errc{}, "");
+    const char* const _Sci_exponent = std::find(_Buffer, _Sci_result.ptr, 'e');
+    int _Scientific_exponent_X      = 0;
+    for (const char* _Ch = _Sci_exponent + 2; _Ch != _Sci_result.ptr; ++_Ch) {
+        _Scientific_exponent_X = _Scientific_exponent_X * 10 + (*_Ch - '0');
+    }
+    if (_Sci_exponent[1] == '-') {
+        _Scientific_exponent_X = -_Scientific_exponent_X;
+    }
+    const bool _Use_fixed_notation = _Precision > _Scientific_exponent_X && _Scientific_exponent_X >= -4;
+#endif // _LIBCPP_SMALL_TARGET
+
     // Write into the local buffer.
     // Clamping _Effective_precision allows _Buffer to be as small as possible, and increases efficiency.
     if (_Use_fixed_notation) {
@@ -944,8 +963,12 @@ to_chars_result _Floating_to_chars_general_precision(
         _Significand_last = _Buf_result.ptr;
     } else {
         _Effective_precision = std::min(_Precision - 1, _Max_scientific_precision);
+#if _LIBCPP_SMALL_TARGET
+        const to_chars_result _Buf_result = _Sci_result;
+#else
         const to_chars_result _Buf_result =
             _Floating_to_chars_scientific_precision(_Buffer, std::end(_Buffer), _Value, _Effective_precision);
+#endif
         _LIBCPP_ASSERT_INTERNAL(_Buf_result.ec == errc{}, "");
         _Significand_last = std::find(_Buffer, _Buf_result.ptr, 'e');
         _Exponent_first   = _Significand_last;

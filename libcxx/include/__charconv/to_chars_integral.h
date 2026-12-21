@@ -229,9 +229,10 @@ template <typename _Tp>
 _LIBCPP_CONSTEXPR_SINCE_CXX23 int __to_chars_integral_width(_Tp __value, unsigned __base) {
   _LIBCPP_ASSERT_INTERNAL(__value >= 0, "The function requires a non-negative value.");
 
-  unsigned __base_2 = __base * __base;
-  unsigned __base_3 = __base_2 * __base;
-  unsigned __base_4 = __base_2 * __base_2;
+  // The powers need 32 bits: 36^4 does not fit in a 16-bit unsigned.
+  uint32_t __base_2 = static_cast<uint32_t>(__base) * __base;
+  uint32_t __base_3 = __base_2 * __base;
+  uint32_t __base_4 = __base_2 * __base_2;
 
   int __r = 0;
   while (true) {
@@ -254,6 +255,10 @@ _LIBCPP_CONSTEXPR_SINCE_CXX23 int __to_chars_integral_width(_Tp __value, unsigne
 template <class _Tp, __enable_if_t<!is_signed<_Tp>::value, int> >
 inline _LIBCPP_CONSTEXPR_SINCE_CXX23 __to_chars_result
 __to_chars_integral(char* __first, char* __last, _Tp __value, int __base) {
+#if !_LIBCPP_SMALL_TARGET
+  // Small targets use the loop below for all bases: the unrolled conversions
+  // for bases 10, 2, 8 and 16 are about 12 KB of 6502 code for std::format,
+  // which converts with a base that it knows only at run time.
   if (__base == 10) [[likely]]
     return std::__to_chars_itoa(__first, __last, __value, false_type());
 
@@ -265,6 +270,7 @@ __to_chars_integral(char* __first, char* __last, _Tp __value, int __base) {
   case 16:
     return std::__to_chars_integral<16>(__first, __last, __value);
   }
+#endif
 
   ptrdiff_t __cap = __last - __first;
   int __n         = std::__to_chars_integral_width(__value, __base);

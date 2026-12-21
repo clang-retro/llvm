@@ -25,7 +25,9 @@
 #  include <winternl.h>
 #elif __has_include(<unistd.h>)
 #  include <unistd.h>
-#  if defined(_NEWLIB_VERSION)
+#  if defined(__mos__)
+// The MOS (6502) C library has no fileno.
+#  elif defined(_NEWLIB_VERSION)
 #    if defined(_POSIX_C_SOURCE) && __has_include(<stdio.h>)
 #      include <stdio.h>
 #      define HAS_FILENO_AND_ISATTY

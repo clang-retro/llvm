@@ -54,6 +54,15 @@ _LIBCPP_BEGIN_NAMESPACE_STD
 
 namespace __format {
 
+/// \returns floor(1.6 * __capacity), the next capacity of a growing buffer.
+///
+/// The calculation uses no floating-point arithmetic, which on targets
+/// without a floating-point unit (such as the MOS 6502) adds the soft-float
+/// library to every program that uses std::format. It also does not overflow.
+[[nodiscard]] _LIBCPP_HIDE_FROM_ABI inline constexpr size_t __grown_capacity(size_t __capacity) noexcept {
+  return __capacity + __capacity / 5 * 3 + __capacity % 5 * 3 / 5;
+}
+
 // A helper to limit the total size of code units written.
 class __max_output_size {
 public:
@@ -409,7 +418,7 @@ private:
   }
 
   void __prepare_write(size_t __size_hint) {
-    __grow_buffer(std::max<size_t>(this->__capacity() + __size_hint, this->__capacity() * 1.6));
+    __grow_buffer(std::max<size_t>(this->__capacity() + __size_hint, __format::__grown_capacity(this->__capacity())));
   }
 
   static void __prepare_write(__output_buffer<_CharT>& __buffer, size_t __size_hint) {
@@ -677,7 +686,7 @@ public:
   basic_string_view<_CharT> __view() { return {__ptr_, __size_}; }
 
 private:
-  void __grow_buffer() { __grow_buffer(__capacity_ * 1.6); }
+  void __grow_buffer() { __grow_buffer(__format::__grown_capacity(__capacity_)); }
 
   void __grow_buffer(size_t __capacity) {
     _LIBCPP_ASSERT_INTERNAL(__capacity > __capacity_, "the buffer must grow");

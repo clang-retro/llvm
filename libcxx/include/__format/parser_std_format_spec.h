@@ -182,7 +182,7 @@ inline constexpr uint32_t __create_type_mask(__type __t) {
   if (__shift > 31)
     std::__throw_format_error("The type does not fit in the mask");
 
-  return 1 << __shift;
+  return uint32_t{1} << __shift;
 }
 
 inline constexpr uint32_t __type_mask_integer =

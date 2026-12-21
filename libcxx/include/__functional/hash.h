@@ -444,7 +444,7 @@ struct hash : public __hash_impl<_Tp> {};
 
 template <>
 struct hash<nullptr_t> : public __unary_function<nullptr_t, size_t> {
-  [[__nodiscard__]] size_t operator()(nullptr_t) const _NOEXCEPT { return 662607004ull; }
+  [[__nodiscard__]] size_t operator()(nullptr_t) const _NOEXCEPT { return static_cast<size_t>(662607004ull); }
 };
 
 #ifndef _LIBCPP_CXX03_LANG
