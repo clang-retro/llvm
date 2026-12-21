@@ -39,11 +39,12 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    mov r1 = r32
 ; CHECK-NEXT:    mov ar.pfs = r33
 ; CHECK-NEXT:    mov rp = r34
-; CHECK-NEXT:    .copy_state 1
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
 ; CHECK-NEXT:    br.ret.sptk.many rp
 ; CHECK-NEXT:  .LBB0_1: // %a
+; CHECK-NEXT:    .body
+; CHECK-NEXT:    .copy_state 1
 ; CHECK-NEXT:    mov out0 = r8
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    br.call.sptk rp = ext1#
@@ -51,7 +52,6 @@ define void @multi_epilogue(i32 %x) {
 ; CHECK-NEXT:    mov r1 = r32
 ; CHECK-NEXT:    mov ar.pfs = r33
 ; CHECK-NEXT:    mov rp = r34
-; CHECK-NEXT:    .copy_state 1
 ; CHECK-NEXT:    .restore sp
 ; CHECK-NEXT:    add r12 = 32, r12
 ; CHECK-NEXT:    br.ret.sptk.many rp

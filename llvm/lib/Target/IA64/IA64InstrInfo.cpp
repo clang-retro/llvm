@@ -901,6 +901,9 @@ public:
     return true;
   }
 
+  /// The generic expanders cannot make a while loop (br.wtop).
+  bool canUseGenericExpander() override { return !IsWhile; }
+
   /// br.cexit in each prologue already took its iteration from ar.lc.
   void adjustTripCount(int TripCountAdjust) override {}
 

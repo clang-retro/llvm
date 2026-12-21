@@ -1462,6 +1462,96 @@ DEFINE_LIBUNWIND_FUNCTION(__unw_getcontext)
   lghi %r2, 0
   br %r14
 
+#elif defined(__ia64__)
+
+//
+// extern int __unw_getcontext(unw_context_t* thread_state)
+//
+// On entry:
+//  thread_state pointer is in r32 (in0)
+//
+// The function allocates no register frame. Thus on entry ar.pfs is the
+// frame marker of the caller, b0 is the return address in the caller and
+// ar.bsp is the address just after the locals of the caller in the backing
+// store. flushrs writes the stacked registers of all frames to the backing
+// store, where the unwinder reads them. The word offsets are those of
+// Registers_ia64::ia64_thread_state_t. The floating-point registers are
+// stored as the exponent (getf.exp) and the significand (getf.sig), so the
+// state needs 8-byte alignment only.
+//
+  .p2align 5
+DEFINE_LIBUNWIND_FUNCTION(__unw_getcontext)
+  mov     r2 = r32                // r2: the even words
+  add     r3 = 8, r32             // r3: the odd words
+  mov     r16 = b0
+  mov     r17 = ar.pfs
+  ;;
+  st8     [r2] = r16, 16          // 0: ip
+  st8     [r3] = r17, 16          // 1: pfs
+  ;;
+  flushrs
+  ;;
+  mov     r18 = ar.rsc
+  ;;
+  mov     ar.rsc = 0              // enforced lazy mode, to read ar.rnat
+  ;;
+  mov     r19 = ar.bsp
+  mov     r20 = ar.rnat
+  ;;
+  mov     ar.rsc = r18
+  mov     r21 = ar.unat
+  mov     r22 = ar.lc
+  ;;
+  st8     [r2] = r19, 16          // 2: the end of the locals of the caller
+  st8     [r3] = r20, 16          // 3: ar.rnat
+  mov     r23 = ar.fpsr
+  mov     r24 = pr
+  ;;
+  st8     [r2] = r21, 16          // 4: ar.unat
+  st8     [r3] = r22, 16          // 5: ar.lc
+  ;;
+  st8     [r2] = r23, 16          // 6: ar.fpsr
+  st8     [r3] = r24, 16          // 7: pr
+  ;;
+  st8     [r2] = r1, 16           // 8: gp
+  st8     [r3] = r12, 16          // 9: sp
+  ;;
+  st8     [r2] = r13, 16          // 10: tp
+  st8     [r3] = r4, 16           // 11: r4
+  mov     r16 = b1
+  mov     r17 = b2
+  ;;
+  st8     [r2] = r5, 16           // 12: r5
+  st8     [r3] = r6, 16           // 13: r6
+  mov     r19 = b3
+  mov     r20 = b4
+  ;;
+  st8     [r2] = r7, 16           // 14: r7
+  st8     [r3] = r16, 16          // 15: b1
+  mov     r21 = b5
+  ;;
+  st8     [r2] = r17, 16          // 16: b2
+  st8     [r3] = r19, 16          // 17: b3
+  ;;
+  st8     [r2] = r20, 16          // 18: b4
+  st8     [r3] = r21, 16          // 19: b5
+  ;;
+  st8     [r2] = r18, 8           // 20: ar.rsc
+  ;;
+  // 21 to 60: f2 to f5 and f16 to f31.
+  .irp f, 2,3,4,5,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31
+  getf.exp r16 = f\f
+  getf.sig r17 = f\f
+  ;;
+  st8     [r2] = r16, 8
+  ;;
+  st8     [r2] = r17, 8
+  ;;
+  .endr
+  mov     r8 = 0                  // UNW_ESUCCESS
+  br.ret.sptk.many b0
+  ;;
+
 #elif defined(__loongarch__) && __loongarch_grlen == 64
 
 #

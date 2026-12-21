@@ -31,6 +31,16 @@
 #include "shadow_stack_unwind.h"
 #include "unwind.h"
 
+// The register that tells the frames apart: phase 1 keeps its value for the
+// frame of the handler, and phase 2 stops at the frame that has the same
+// value. On IA-64 a frame that allocates no stack memory has the stack
+// pointer of its caller, but each frame has its own backing store pointer.
+#if defined(__ia64__)
+#define _LIBUNWIND_FRAME_ID_REG UNW_IA64_AR_BSP
+#else
+#define _LIBUNWIND_FRAME_ID_REG UNW_REG_SP
+#endif
+
 #if !defined(_LIBUNWIND_ARM_EHABI) && !defined(__USING_SJLJ_EXCEPTIONS__) &&   \
     !defined(__wasm__)
 
@@ -175,7 +185,7 @@ unwind_phase1(unw_context_t *uc, unw_cursor_t *cursor, _Unwind_Exception *except
       case _URC_HANDLER_FOUND:
         // found a catch clause or locals that need destructing in this frame
         // stop search and remember stack pointer at the frame
-        __unw_get_reg(cursor, UNW_REG_SP, &sp);
+        __unw_get_reg(cursor, _LIBUNWIND_FRAME_ID_REG, &sp);
         exception_object->private_2 = (uintptr_t)sp;
         _LIBUNWIND_TRACE_UNWINDING(
             "unwind_phase1(ex_obj=%p): _URC_HANDLER_FOUND",
@@ -248,7 +258,7 @@ unwind_phase2(unw_context_t *uc, unw_cursor_t *cursor,
     // Get info about this frame.
     unw_word_t sp;
     unw_proc_info_t frameInfo;
-    __unw_get_reg(cursor, UNW_REG_SP, &sp);
+    __unw_get_reg(cursor, _LIBUNWIND_FRAME_ID_REG, &sp);
     if (__unw_get_proc_info(cursor, &frameInfo) != UNW_ESUCCESS) {
       _LIBUNWIND_TRACE_UNWINDING(
           "unwind_phase2(ex_obj=%p): __unw_get_proc_info "

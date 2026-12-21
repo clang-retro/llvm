@@ -1,6 +1,6 @@
 # Build llc, opt, clang and lld with only the IA-64 back end and run the IA-64
 # tests: llvm/test/CodeGen/IA64, llvm/test/MC/IA64, clang/test/CodeGen/ia64-*.c,
-# clang/test/Driver/ia64-*.c and lld/test/ELF/ia64-*.s.
+# clang/test/Driver/ia64-*, clang/test/CodeGenCXX/ia64-*.cpp and lld/test/ELF/ia64-*.s.
 #
 # A pull request runs this workflow only when it changes the IA-64 back end,
 # the IA-64 linker, their tests or the shared files that they depend on. A push to main
@@ -21,6 +21,13 @@ on:
       - 'llvm/lib/TargetParser/TargetDataLayout.cpp'
       - 'llvm/lib/CodeGen/SelectionDAG/**'
       - 'llvm/lib/CodeGen/AtomicExpandPass.cpp'
+      - 'llvm/lib/CodeGen/AsmPrinter/IA64Exception.cpp'
+      - 'llvm/lib/CodeGen/AsmPrinter/EHStreamer.cpp'
+      - 'llvm/lib/CodeGen/MachinePipeliner.cpp'
+      - 'llvm/lib/CodeGen/WindowScheduler.cpp'
+      - 'llvm/include/llvm/CodeGen/TargetInstrInfo.h'
+      - 'llvm/lib/IR/EHPersonalities.cpp'
+      - 'llvm/include/llvm/MC/MCStreamer.h'
       - 'llvm/include/llvm/BinaryFormat/ELF.h'
       - 'llvm/include/llvm/BinaryFormat/ELFRelocs/IA64.def'
       - 'llvm/include/llvm/BinaryFormat/IA64.h'
@@ -32,6 +39,7 @@ on:
       - 'clang/lib/CodeGen/Targets/IA64.cpp'
       - 'clang/test/CodeGen/ia64-*'
       - 'clang/test/Driver/ia64-*'
+      - 'clang/test/CodeGenCXX/ia64-*'
       - 'clang/lib/Driver/ToolChains/Linux.cpp'
       - 'clang/lib/Driver/ToolChains/Gnu.cpp'
       - 'lld/ELF/**'
@@ -93,7 +101,8 @@ jobs:
       - name: Test
         run: |
           build/bin/llvm-lit -sv llvm/test/CodeGen/IA64 llvm/test/MC/IA64
-          build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c clang/test/Driver/ia64-*.c
+          build/bin/llvm-lit -sv clang/test/CodeGen/ia64-*.c clang/test/Driver/ia64-*.c \
+            clang/test/Driver/ia64-*.cpp clang/test/CodeGenCXX/ia64-*.cpp
           build/bin/llvm-lit -sv lld/test/ELF/ia64-*.s
       - run: ccache -s
         if: always()

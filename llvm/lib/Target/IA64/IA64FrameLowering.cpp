@@ -104,6 +104,15 @@ void IA64FrameLowering::emitPrologue(MachineFunction &MF,
   }
   preserveFrameSavesAcrossReturnsTwice(MF, SavedPFSReg, SavedRPReg);
 
+  // A frame of variable size (alloca) keeps the previous stack pointer (psp)
+  // in a stacked local for the whole function: the unwinder cannot get psp
+  // from sp, which the allocas move (.vframe, emitted in IA64AsmPrinter).
+  Register PSPReg;
+  if (FP) {
+    PSPReg = getIA64StackedGPR(NumStackedGPRsUsed);
+    ++NumStackedGPRsUsed;
+  }
+
   // The whole stacked frame - locals (the allocator's plus our ar.pfs/rp saves)
   // and the outputs (out0-out7, placed by gas above the locals) - must fit in
   // the 96-register window. getReservedRegs guarantees this by capping the
@@ -151,8 +160,12 @@ void IA64FrameLowering::emitPrologue(MachineFunction &MF,
   // Get the number of bytes to allocate from the FrameInfo.
   unsigned NumBytes = MFI.getStackSize();
 
-  if (FP)
+  if (FP) {
     NumBytes += 8; // reserve space for the old FP
+    BuildMI(MBB, MBBI, DL, TII->get(IA64::MOV), PSPReg)
+        .addReg(IA64::r12)
+        .setMIFlag(MachineInstr::FrameSetup);
+  }
 
   // Do we need to allocate space on the stack?
   if (NumBytes == 0)
@@ -297,4 +310,19 @@ MachineBasicBlock::iterator IA64FrameLowering::eliminateCallFramePseudoInstr(
   }
 
   return MBB.erase(I);
+}
+
+bool IA64FrameLowering::spillCalleeSavedRegisters(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+    ArrayRef<CalleeSavedInfo> CSI, const TargetRegisterInfo *TRI) const {
+  const TargetInstrInfo *TII = MBB.getParent()->getSubtarget().getInstrInfo();
+  for (const CalleeSavedInfo &CS : CSI) {
+    MCRegister Reg = CS.getReg();
+    const TargetRegisterClass *RC = TRI->getMinimalPhysRegClass(Reg);
+    TII->storeRegToStackSlot(MBB, MI, Reg, /*isKill=*/true, CS.getFrameIdx(),
+                             RC, Register());
+    // The store is the last instruction before MI: mark it as frame setup.
+    std::prev(MI)->setFlag(MachineInstr::FrameSetup);
+  }
+  return true;
 }

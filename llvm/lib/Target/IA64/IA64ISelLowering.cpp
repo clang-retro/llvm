@@ -1931,3 +1931,15 @@ IA64TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
   }
   return TargetLowering::getRegForInlineAsmConstraint(TRI, Constraint, VT);
 }
+
+/// Get the register that holds the exception object at a landing pad: r15.
+Register IA64TargetLowering::getExceptionPointerRegister(
+    ExceptionHandling /*EH*/, const Constant * /*PersonalityFn*/) const {
+  return IA64::r15;
+}
+
+/// Get the register that holds the selector at a landing pad: r16.
+Register IA64TargetLowering::getExceptionSelectorRegister(
+    ExceptionHandling /*EH*/, const Constant * /*PersonalityFn*/) const {
+  return IA64::r16;
+}

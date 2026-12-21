@@ -93,6 +93,27 @@ public:
   void markFunctionEnd() override;
 };
 
+/// The exception tables of IA-64. The unwind information of each procedure
+/// (.IA_64.unwind_info) holds, after the unwind descriptors, the personality
+/// routine and the language-specific data area (LSDA). The target streamer
+/// writes the descriptors; this class gives it the personality routine and
+/// the LSDA, and then ends the procedure.
+class LLVM_LIBRARY_VISIBILITY IA64Exception : public EHStreamer {
+public:
+  IA64Exception(AsmPrinter *A);
+  ~IA64Exception() override;
+
+  /// Emit all exception information that should come after the content.
+  void endModule() override {}
+
+  /// Gather pre-function exception information. IA-64 needs none.
+  void beginFunction(const MachineFunction *MF) override {}
+
+  /// Emit the personality routine and the LSDA of the function, and end its
+  /// unwind information.
+  void endFunction(const MachineFunction *MF) override;
+};
+
 class LLVM_LIBRARY_VISIBILITY AIXException : public EHStreamer {
   /// This is AIX's compat unwind section, which unwinder would use
   /// to find the location of LSDA area and personality rountine.

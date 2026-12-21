@@ -320,6 +320,16 @@ void TargetLoweringObjectFileELF::initialize(MCContext &Ctx,
     TTypeEncoding = dwarf::DW_EH_PE_indirect | dwarf::DW_EH_PE_pcrel |
                     dwarf::DW_EH_PE_sdata4;
     break;
+  case Triple::ia64:
+    // The LSDA follows the unwind descriptors in .IA_64.unwind_info (see
+    // IA64Exception), not in a section of its own. The type information
+    // pointers are 8-byte absolute addresses.
+    if (M.getExceptionModel() == ExceptionHandling::IA64)
+      LSDASection = nullptr;
+    PersonalityEncoding = dwarf::DW_EH_PE_absptr;
+    LSDAEncoding = dwarf::DW_EH_PE_absptr;
+    TTypeEncoding = dwarf::DW_EH_PE_absptr;
+    break;
   default:
     break;
   }

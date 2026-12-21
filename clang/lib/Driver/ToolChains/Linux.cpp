@@ -389,6 +389,9 @@ unsigned Linux::GetDefaultDwarfVersion() const {
 ToolChain::CXXStdlibType Linux::GetDefaultCXXStdlibType() const {
   if (getTriple().isAndroid())
     return ToolChain::CST_Libcxx;
+  // The IA-64 Linux SDK (clang-retro/unix-sdk) has libc++, not libstdc++.
+  if (getTriple().getArch() == llvm::Triple::ia64)
+    return ToolChain::CST_Libcxx;
   return ToolChain::CST_Libstdcxx;
 }
 
