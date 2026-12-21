@@ -12,12 +12,16 @@
 #include <stddef.h>
 #include "abort_message.h"
 
-#if defined(__I86__)
-// The 8086 formats these messages itself. vfprintf would link the whole
-// floating-point printf (about 13 KB of 8086 code) into every program that
-// can abort. The messages use only %s and %d or %i with an int; anything
-// else is printed as written.
-static void __i86_vprint(const char* __fmt, va_list __ap) {
+// The 8086 and the Classic Mac OS targets format these messages themselves.
+// vfprintf would link the whole floating-point printf (about 13 KB of 8086
+// code, 11 KB of 68000 code) into every program that can abort. The messages
+// use only %s and %d or %i with an int; anything else is printed as written.
+#if defined(__I86__) || defined(macintosh)
+#  define _LIBCXXABI_SMALL_ABORT_MESSAGE
+#endif
+
+#if defined(_LIBCXXABI_SMALL_ABORT_MESSAGE)
+static void __small_vprint(const char* __fmt, va_list __ap) {
   for (;;) {
     const char* __p = __fmt;
     while (*__p && *__p != '%')
@@ -32,7 +36,7 @@ static void __i86_vprint(const char* __fmt, va_list __ap) {
     } else if (__c == 'd' || __c == 'i') {
       int __v = va_arg(__ap, int);
       unsigned __u = __v < 0 ? 0U - (unsigned)__v : (unsigned)__v;
-      char __buf[8];
+      char __buf[sizeof(int) * 3 + 2];
       char* __d = __buf + sizeof(__buf);
       *--__d = '\0';
       do {
@@ -73,9 +77,9 @@ void __abort_message(const char* format, ...)
     {
         va_list list;
         va_start(list, format);
-#if defined(__I86__)
+#if defined(_LIBCXXABI_SMALL_ABORT_MESSAGE)
         fputs("libc++abi: ", stderr);
-        __i86_vprint(format, list);
+        __small_vprint(format, list);
         fputc('\n', stderr);
 #else
         fprintf(stderr, "libc++abi: ");

@@ -23,7 +23,12 @@
 #include <stdlib.h>
 
 #if defined(_LIBCPP_USING_GETENTROPY)
-#  include <sys/random.h>
+// POSIX declares getentropy in <unistd.h>; some systems have only that.
+#  if __has_include(<sys/random.h>)
+#    include <sys/random.h>
+#  else
+#    include <unistd.h>
+#  endif
 #elif defined(_LIBCPP_USING_DEV_RANDOM)
 #  include <fcntl.h>
 #  include <unistd.h>

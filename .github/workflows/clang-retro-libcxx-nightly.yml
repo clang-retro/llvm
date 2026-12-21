@@ -1,0 +1,202 @@
+# Run the libc++ test suite with -std=c++26 against the libc++ of the
+# clang-retro toolchain package, with each test program in an emulator:
+#
+#   i8086-large  16-bit DOS, large memory model, in emu2
+#   m68k-cdi     Philips CD-i (OS-9/68K, 68000), in os9run.py (unicorn)
+#   i386-msdos   32-bit DOS (DOS/32A), in DOSBox
+#   ppc-macos9   classic Mac OS on PowerPC, in simppc.py (unicorn); the
+#                job builds libc++ for mac-sdk's sysroot, which has none
+#
+# The package is the clang-retro-linux-x86_64 artifact of the latest
+# successful "clang-retro toolchain" run on main, and for ppc-macos9 the
+# sysroots-macos-classic artifact of the same run. The tests are not built
+# per pull request: the schedule runs the full suite each night. A pull
+# request runs a small part of the suite only when it changes this
+# workflow or libcxx/utils/clang-retro. A manual run can select a part of
+# the suite (lit paths) and a standard.
+#
+# A failed test does not fail the job. The job summary and the
+# libcxx-results-* artifacts give the counts and the failed tests. The job
+# fails only when lit gives no results.
+name: clang-retro libc++ nightly
+
+on:
+  schedule:
+    - cron: '17 6 * * *'
+  pull_request:
+    paths:
+      - '.github/workflows/clang-retro-libcxx-nightly.yml'
+      - 'libcxx/utils/clang-retro/**'
+  workflow_dispatch:
+    inputs:
+      paths:
+        description: Test paths under libcxx/test (empty for std and libcxx)
+        default: ''
+      std:
+        description: C++ standard
+        default: c++26
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  EMU2_REPO: https://github.com/dmsc/emu2
+  EMU2_SHA: 9d8698d06e67359bc8b230c2d19d5b1503e60819
+  # The part of the suite that a pull request runs.
+  PR_PATHS: std/containers/sequences/vector std/utilities/optional
+
+jobs:
+  libcxx:
+    name: libc++ (${{ matrix.target }})
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    strategy:
+      fail-fast: false
+      matrix:
+        target: [i8086-large, m68k-cdi, i386-msdos, ppc-macos9]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          # The tests, lit, and what the libc++ build of ppc-macos9 needs.
+          sparse-checkout: |
+            cmake
+            libc
+            libcxx
+            libcxxabi
+            llvm/cmake
+            llvm/utils/lit
+            llvm/utils/llvm-lit
+            runtimes
+            third-party
+      - name: Find the toolchain package
+        id: package
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/clang-retro-toolchain.yml/runs?branch=main&event=push&status=success&per_page=1" \
+            --jq '.workflow_runs[0].id')
+          [ -n "$run" ] && [ "$run" != null ] || { echo "no successful toolchain run on main"; exit 1; }
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+          echo "Toolchain package: https://github.com/$GITHUB_REPOSITORY/actions/runs/$run"
+      - uses: actions/download-artifact@v8
+        with:
+          name: clang-retro-linux-x86_64
+          run-id: ${{ steps.package.outputs.run }}
+          github-token: ${{ github.token }}
+          path: dist
+      - uses: actions/download-artifact@v8
+        if: matrix.target == 'ppc-macos9'
+        with:
+          name: sysroots-macos-classic
+          run-id: ${{ steps.package.outputs.run }}
+          github-token: ${{ github.token }}
+          path: dist
+      - name: Unpack the package
+        run: |
+          tar -xJf dist/clang-retro-linux-x86_64.tar.xz
+          if [ -f dist/sysroot-macos-classic.tar ]; then
+            mkdir -p clang-retro-linux-x86_64/sysroots/macos-classic
+            tar -xf dist/sysroot-macos-classic.tar --strip-components=1 \
+              -C clang-retro-linux-x86_64/sysroots/macos-classic
+          fi
+          rm -rf dist
+          sed -n '/^clang-retro\/llvm /p;/^clang-retro\/mac-sdk /p' clang-retro-linux-x86_64/BRANCHES.txt
+      - name: Install DOSBox
+        if: matrix.target == 'i386-msdos'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q dosbox
+      - name: Install unicorn
+        if: matrix.target == 'm68k-cdi' || matrix.target == 'ppc-macos9'
+        run: python3 -m pip install --user --break-system-packages unicorn
+      - name: Install the libc++ build tools
+        if: matrix.target == 'ppc-macos9'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build
+          pip install --user 'cmake>=3.31'
+
+      - name: Get emu2
+        if: matrix.target == 'i8086-large'
+        id: emu2
+        uses: actions/cache@v6
+        with:
+          path: emu2/emu2
+          key: emu2-${{ env.EMU2_SHA }}
+      - name: Build emu2
+        if: matrix.target == 'i8086-large' && steps.emu2.outputs.cache-hit != 'true'
+        run: |
+          git init -q emu2
+          git -C emu2 fetch -q --depth 1 "$EMU2_REPO" "$EMU2_SHA"
+          git -C emu2 checkout -q FETCH_HEAD
+          make -C emu2 -j"$(nproc)"
+      - name: Run the libc++ tests
+        env:
+          TARGET: ${{ matrix.target }}
+          STD: ${{ inputs.std || 'c++26' }}
+          INPUT_PATHS: ${{ inputs.paths }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          [ -x emu2/emu2 ] && export EMU2=$PWD/emu2/emu2
+          paths=
+          if [ "$EVENT" = pull_request ]; then
+            sel=$PR_PATHS
+          else
+            sel=$INPUT_PATHS
+          fi
+          for p in $sel; do paths="$paths $PWD/libcxx/test/$p"; done
+          # Stop starting tests after 5 h 20 min, so that the job can
+          # still write the summary within its time limit.
+          python3 libcxx/utils/clang-retro/run-libcxx-tests.py run \
+            --target "$TARGET" --package "$PWD/clang-retro-linux-x86_64" \
+            --work "$PWD/work" --std "$STD" --jobs "$(nproc)" \
+            --max-time 19200 $paths > run.log 2>&1 || status=$?
+          tail -n 60 run.log
+          cat work/summary.md >> "$GITHUB_STEP_SUMMARY"
+          exit ${status:-0}
+      - name: Pack the results
+        if: always()
+        run: |
+          mkdir -p results
+          cp work/summary.json work/summary.md work/failures.txt results/ 2>/dev/null || true
+          [ -f work/results.json ] && xz -T0 -c work/results.json > results/results.json.xz
+          [ -f work/lit.log ] && xz -T0 -c work/lit.log > results/lit.log.xz
+          true
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: libcxx-results-${{ matrix.target }}
+          path: results/
+          retention-days: 30
+
+  report:
+    name: Report
+    needs: libcxx
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: libcxx/utils/clang-retro
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: libcxx-results-*
+          path: results
+      - name: Write the table
+        run: |
+          set -- results/*/summary.json
+          [ -f "$1" ] || { echo "No results." >> "$GITHUB_STEP_SUMMARY"; exit 0; }
+          {
+            echo "## libc++ tests in emulators"
+            echo
+            python3 libcxx/utils/clang-retro/run-libcxx-tests.py report "$@"
+          } >> "$GITHUB_STEP_SUMMARY"
