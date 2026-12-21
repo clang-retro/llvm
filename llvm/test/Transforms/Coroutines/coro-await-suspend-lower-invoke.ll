@@ -161,7 +161,7 @@ declare void @free(ptr)
 ; CHECK-NEXT:    [[TMP3:%.*]] = invoke ptr @await_suspend_wrapper_handle(ptr [[AWAITER_RELOAD_ADDR]], ptr [[HDL]])
 ; CHECK-NEXT:            to label %[[STEP2_CONTINUE:.*]] unwind label %[[PAD]]
 ; CHECK:       [[STEP2_CONTINUE]]:
-; CHECK-NEXT:    [[TMP4:%.*]] = call ptr @llvm.coro.subfn.addr.p0(ptr [[TMP3]], i8 0)
+; CHECK-NEXT:    [[TMP4:%.*]] = call ptr @llvm.coro.subfn.addr.p0.p0(ptr [[TMP3]], i8 0)
 ; CHECK-NEXT:    musttail call void [[TMP4]](ptr [[TMP3]])
 ; CHECK-NEXT:    ret void
 ; CHECK:       [[PAD]]:

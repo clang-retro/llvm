@@ -73,7 +73,7 @@ Task await_bool_veto() {
   // OGCG:   %[[READY_RES:.*]] = call noundef zeroext i1 @_ZN11BoolAwaiter11await_readyEv(ptr {{.*}})
   // OGCG:   br i1 %[[READY_RES]], label %[[AWAIT_READY_DEST:.*]], label %[[AWAIT_SUSPEND:.*]]
   // OGCG: [[AWAIT_SUSPEND]]:
-  // OGCG:   %[[SUSP_RET:.*]] = call i1 @llvm.coro.await.suspend.bool.p0.p0(ptr {{.*}}, ptr {{.*}}, ptr {{.*}})
+  // OGCG:   %[[SUSP_RET:.*]] = call i1 @llvm.coro.await.suspend.bool.p0.p0.p0(ptr {{.*}}, ptr {{.*}}, ptr {{.*}})
   // OGCG:   br i1 %[[SUSP_RET]], label %{{.*}}, label %[[AWAIT_READY_DEST]]
   co_await BoolAwaiter{};
 }

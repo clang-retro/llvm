@@ -2072,22 +2072,24 @@ def int_coro_promise : Intrinsic<[llvm_anyptr_ty],
                                  [LLVMMatchType<0>, llvm_i32_ty, llvm_i1_ty],
                                  [IntrNoMem, NoCapture<ArgIndex<0>>]>;
 
+// The third operand is the wrapper function, in the program address space.
 def int_coro_await_suspend_void : Intrinsic<[],
-                                       [llvm_anyptr_ty, llvm_anyptr_ty, llvm_ptr_ty],
+                                       [llvm_anyptr_ty, llvm_anyptr_ty, llvm_anyptr_ty],
                                        [Throws]>;
 
 def int_coro_await_suspend_bool : Intrinsic<[llvm_i1_ty],
-                                    [llvm_anyptr_ty, llvm_anyptr_ty, llvm_ptr_ty],
+                                    [llvm_anyptr_ty, llvm_anyptr_ty, llvm_anyptr_ty],
                                     [Throws]>;
 
 def int_coro_await_suspend_handle : Intrinsic<[],
-                                      [llvm_anyptr_ty, llvm_anyptr_ty, llvm_ptr_ty],
+                                      [llvm_anyptr_ty, llvm_anyptr_ty, llvm_anyptr_ty],
                                       [Throws]>;
 
 // Coroutine Lowering Intrinsics. Used internally by coroutine passes.
 
+// The result is a function pointer, in the program address space.
 def int_coro_subfn_addr : DefaultAttrsIntrinsic<
-    [llvm_ptr_ty], [llvm_anyptr_ty, llvm_i8_ty],
+    [llvm_anyptr_ty], [llvm_anyptr_ty, llvm_i8_ty],
     [IntrReadMem, IntrArgMemOnly, ReadOnly<ArgIndex<0>>,
      NoCapture<ArgIndex<0>>]>;
 

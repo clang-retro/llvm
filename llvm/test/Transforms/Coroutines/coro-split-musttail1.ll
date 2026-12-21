@@ -53,7 +53,7 @@ unreach:
 
 ; Verify that in the initial function resume is not marked with musttail.
 ; CHECK-LABEL: @f(
-; CHECK: %[[addr1:.+]] = call ptr @llvm.coro.subfn.addr.p0(ptr null, i8 0)
+; CHECK: %[[addr1:.+]] = call ptr @llvm.coro.subfn.addr.p0.p0(ptr null, i8 0)
 ; CHECK-NOT: musttail call void %[[addr1]](ptr null)
 
 ; Verify that in the resume part resume call is marked with musttail.
