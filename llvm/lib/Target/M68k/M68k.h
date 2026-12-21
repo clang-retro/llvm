@@ -42,6 +42,11 @@ FunctionPass *createM68kGlobalBaseRegPass();
 /// emission so that all possible MOVEM are already in place.
 FunctionPass *createM68kCollapseMOVEMPass();
 
+/// On the 68000, replaces saves of CCR (MOVE from SR, which is privileged on
+/// the 68010 and later) with Scc where the users are Bcc or Scc. This pass
+/// runs on SSA machine code, before register allocation.
+FunctionPass *createM68kSaveCCRPass();
+
 InstructionSelector *
 createM68kInstructionSelector(const M68kTargetMachine &, const M68kSubtarget &,
                               const M68kRegisterBankInfo &);
@@ -51,6 +56,7 @@ void initializeM68kDAGToDAGISelLegacyPass(PassRegistry &);
 void initializeM68kExpandPseudoPass(PassRegistry &);
 void initializeM68kGlobalBaseRegPass(PassRegistry &);
 void initializeM68kCollapseMOVEMPass(PassRegistry &);
+void initializeM68kSaveCCRPass(PassRegistry &);
 
 } // namespace llvm
 

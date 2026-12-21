@@ -48,41 +48,6 @@ M68kInstrInfo::M68kInstrInfo(const M68kSubtarget &STI)
                        M68k::RET),
       Subtarget(STI), RI(STI) {}
 
-static M68k::CondCode getCondFromBranchOpc(unsigned BrOpc) {
-  switch (BrOpc) {
-  default:
-    return M68k::COND_INVALID;
-  case M68k::Beq8:
-    return M68k::COND_EQ;
-  case M68k::Bne8:
-    return M68k::COND_NE;
-  case M68k::Blt8:
-    return M68k::COND_LT;
-  case M68k::Ble8:
-    return M68k::COND_LE;
-  case M68k::Bgt8:
-    return M68k::COND_GT;
-  case M68k::Bge8:
-    return M68k::COND_GE;
-  case M68k::Bcs8:
-    return M68k::COND_CS;
-  case M68k::Bls8:
-    return M68k::COND_LS;
-  case M68k::Bhi8:
-    return M68k::COND_HI;
-  case M68k::Bcc8:
-    return M68k::COND_CC;
-  case M68k::Bmi8:
-    return M68k::COND_MI;
-  case M68k::Bpl8:
-    return M68k::COND_PL;
-  case M68k::Bvs8:
-    return M68k::COND_VS;
-  case M68k::Bvc8:
-    return M68k::COND_VC;
-  }
-}
-
 bool M68kInstrInfo::AnalyzeBranchImpl(MachineBasicBlock &MBB,
                                       MachineBasicBlock *&TBB,
                                       MachineBasicBlock *&FBB,
@@ -269,7 +234,7 @@ unsigned M68kInstrInfo::removeBranch(MachineBasicBlock &MBB,
     if (I->isDebugValue())
       continue;
     if (I->getOpcode() != M68k::BRA8 &&
-        getCondFromBranchOpc(I->getOpcode()) == M68k::COND_INVALID)
+        M68k::getCondFromBranchOpc(I->getOpcode()) == M68k::COND_INVALID)
       break;
     // Remove the branch.
     I->eraseFromParent();

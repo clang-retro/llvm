@@ -39,14 +39,6 @@ _LIBCPP_BEGIN_NAMESPACE_STD
 
 #if _LIBCPP_STD_VER >= 20
 
-// On small targets the floating-point formatters (to_chars with its Ryu
-// tables) are larger than the rest of std::format. There, a floating-point
-// argument is stored as a handle, as for a user-defined type. Thus the
-// visitors below do not refer to the floating-point formatters, and only a
-// program that formats a floating-point value contains them. The
-// compile-time checks of the format string do not change.
-#  define _LIBCPP_FORMAT_FLOATING_POINT_AS_HANDLE _LIBCPP_SMALL_TARGET
-
 namespace __format {
 /// The type stored in @ref basic_format_arg.
 ///
@@ -135,7 +127,9 @@ decltype(auto) __visit_format_arg(_Visitor&& __vis, basic_format_arg<_Context> _
 #  else
     __libcpp_unreachable();
 #  endif
-#  if _LIBCPP_FORMAT_FLOATING_POINT_AS_HANDLE
+#  if _LIBCPP_FORMAT_FLOAT_AS_HANDLE
+  // Floating-point values are handles (see <__config>): no visitor is made
+  // for them.
   case __format::__arg_t::__float:
   case __format::__arg_t::__double:
   case __format::__arg_t::__long_double:
@@ -193,7 +187,9 @@ _Rp __visit_format_arg(_Visitor&& __vis, basic_format_arg<_Context> __arg) {
 #    else
     __libcpp_unreachable();
 #    endif
-#    if _LIBCPP_FORMAT_FLOATING_POINT_AS_HANDLE
+#    if _LIBCPP_FORMAT_FLOAT_AS_HANDLE
+  // Floating-point values are handles (see <__config>): no visitor is made
+  // for them.
   case __format::__arg_t::__float:
   case __format::__arg_t::__double:
   case __format::__arg_t::__long_double:
