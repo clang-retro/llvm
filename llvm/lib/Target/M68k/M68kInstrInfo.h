@@ -94,6 +94,42 @@ static inline M68k::CondCode GetOppositeBranchCondition(M68k::CondCode CC) {
   }
 }
 
+/// Returns the condition that the branch opcode BROPC tests, or COND_INVALID.
+static inline M68k::CondCode getCondFromBranchOpc(unsigned BrOpc) {
+  switch (BrOpc) {
+  default:
+    return COND_INVALID;
+  case M68k::Beq8:
+    return COND_EQ;
+  case M68k::Bne8:
+    return COND_NE;
+  case M68k::Blt8:
+    return COND_LT;
+  case M68k::Ble8:
+    return COND_LE;
+  case M68k::Bgt8:
+    return COND_GT;
+  case M68k::Bge8:
+    return COND_GE;
+  case M68k::Bcs8:
+    return COND_CS;
+  case M68k::Bls8:
+    return COND_LS;
+  case M68k::Bhi8:
+    return COND_HI;
+  case M68k::Bcc8:
+    return COND_CC;
+  case M68k::Bmi8:
+    return COND_MI;
+  case M68k::Bpl8:
+    return COND_PL;
+  case M68k::Bvs8:
+    return COND_VS;
+  case M68k::Bvc8:
+    return COND_VC;
+  }
+}
+
 static inline unsigned GetCondBranchFromCond(M68k::CondCode CC) {
   switch (CC) {
   default:
