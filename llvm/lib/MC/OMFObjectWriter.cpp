@@ -547,10 +547,15 @@ void OMFObjectWriter::findComdats() {
     }
     // A group section is any one of identical copies. So is a C++ type_info
     // object or its name: code built without RTTI has its own copy, in a
-    // group, of one that the C++ runtime defines.
+    // group, of one that the C++ runtime defines. OMF has no weak
+    // definitions, so a weak symbol is a "pick any" COMDAT too: the linker
+    // keeps a strong definition of the name and drops this one (for
+    // example, a program's own operator new replaces libc++abi's).
     StringRef Name = Sym->getName();
     Name.consume_front("_");
-    bool PickAny = !Local && (Sec.getGroup() != nullptr ||
+    bool Weak = static_cast<const MCSymbolELF *>(Sym)->getBinding() ==
+                ELF::STB_WEAK;
+    bool PickAny = !Local && (Sec.getGroup() != nullptr || Weak ||
                               Name.starts_with("_ZTI") ||
                               Name.starts_with("_ZTS"));
     if (Local)
@@ -563,6 +568,14 @@ void OMFObjectWriter::findComdats() {
   }
 }
 
+// The room that a COMDAT of Size bytes and alignment A can take in its
+// segment. The linker drops the COMDATs of which it keeps another copy, and
+// that moves the ones after them, so the padding before each one can be up
+// to A - 1 bytes in any order.
+static uint64_t comdatRoom(uint64_t Size, Align A) {
+  return Size + A.value() - 1;
+}
+
 static StringRef farSuffix(unsigned Kind) {
   static const char *const Suffixes[] = {"_DATA", "_CONST", "_BSS", "_END"};
   return Suffixes[Kind];
@@ -570,7 +583,7 @@ static StringRef farSuffix(unsigned Kind) {
 
 SegIdx OMFObjectWriter::getFarPool(FarKind Kind, uint64_t Size, Align A) {
   SegIdx &K = FarPools[Kind];
-  if (K && alignTo(Segs[K].Size + Segs[K].Reserved, A) + Size <= 0x10000)
+  if (K && Segs[K].Size + Segs[K].Reserved + comdatRoom(Size, A) <= 0x10000)
     return K;
   K = Segs.size();
   Segment &Seg = Segs.emplace_back();
@@ -588,7 +601,7 @@ SegIdx OMFObjectWriter::getCodePool(uint64_t Size, Align A) {
   // fits in 64 KiB.
   SegIdx &K = CodePool;
   if (!TargetObjectWriter->hasFarCode() ||
-      alignTo(Segs[K].Size + Segs[K].Reserved, A) + Size <= 0x10000 ||
+      Segs[K].Size + Segs[K].Reserved + comdatRoom(Size, A) <= 0x10000 ||
       (Segs[K].Size == 0 && Segs[K].Reserved == 0))
     return K;
   // Far calls load CS, so a function can be in any code segment of the
@@ -737,8 +750,7 @@ void OMFObjectWriter::executePostLayoutBinding() {
       C.Base = getCodePool(Size, C.Sec->getAlign());
     else
       continue;
-    Segs[C.Base].Reserved =
-        alignTo(Segs[C.Base].Reserved, C.Sec->getAlign()) + Size;
+    Segs[C.Base].Reserved += comdatRoom(Size, C.Sec->getAlign());
   }
 
   // Linkers order segments by class in the order they first see them, so

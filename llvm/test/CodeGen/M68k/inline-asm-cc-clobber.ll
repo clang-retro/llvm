@@ -6,13 +6,15 @@
 
 define void @f(ptr %q, ptr %p) {
 ; CHECK-LABEL: f:
+; The 68000 saves the condition with Scc (MOVE from SR is privileged on
+; the 68010 and later) and tests it again after the asm statement.
 ; CHECK:       cmpi.l #0, (%a0)
-; CHECK-NEXT:  move.w %sr, [[SAVE:%d[0-7]]]
-; CHECK-NOT:   b{{le|gt}}
+; CHECK-NEXT:  sgt [[SAVE:%d[0-7]]]
+; CHECK-NOT:   b{{le|gt|eq|ne}}
 ; CHECK:       moveq #0, %d0
-; CHECK-NOT:   b{{le|gt}}
-; CHECK:       move.w [[SAVE]], %ccr
-; CHECK-NEXT:  ble
+; CHECK-NOT:   b{{le|gt|eq|ne}}
+; CHECK:       cmpi.b #0, [[SAVE]]
+; CHECK-NEXT:  beq
 entry:
   %x = load volatile i32, ptr %q
   %cmp = icmp slt i32 %x, 1

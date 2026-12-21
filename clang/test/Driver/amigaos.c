@@ -22,17 +22,18 @@
 // RUN:   -resource-dir=%S/Inputs/resource_dir 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=LINK
 // LINK: "{{[^"]*}}ld.lld{{(.exe)?}}" "-m" "m68kelf" "-static" "--emit-relocs"
-// LINK-SAME: "-e" "_start" "-o" "[[ELF:[^"]*\.elf]]" "{{[^"]*}}crt0.o"
+// LINK-SAME: "--gc-sections" "-e" "_start" "-o" "[[ELF:[^"]*\.elf]]" "{{[^"]*}}crt0.o"
 // LINK-SAME: "-L{{[^"]*}}no-such{{/|\\\\}}lib" "{{[^"]*}}.o"
 // LINK-SAME: "--start-group" "-lc" "--end-group"
 // LINK-NEXT: "{{[^"]*}}llvm-elf2hunk{{(.exe)?}}" "[[ELF]]" "-o" "hello" "--symbols"
 
-// With the NDK's OS call stubs (libamiga.a) and the builtins in the
-// sysroot, as the clang-retro package has them, both are linked.
+// With amiga.ld, the NDK's OS call stubs (libamiga.a) and the builtins in
+// the sysroot, as the clang-retro package has them, all are used.
 // RUN: %clang -### --target=m68k-amigaos --sysroot=%S/Inputs/amigaos_tree \
 // RUN:   -resource-dir=%S/Inputs/resource_dir %s -o hello 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=TREE
-// TREE: "{{[^"]*}}amigaos_tree{{/|\\\\}}lib{{/|\\\\}}crt0.o"
+// TREE: "-T" "{{[^"]*}}amigaos_tree{{/|\\\\}}lib{{/|\\\\}}amiga.ld"
+// TREE-SAME: "{{[^"]*}}amigaos_tree{{/|\\\\}}lib{{/|\\\\}}crt0.o"
 // TREE-SAME: "--start-group" "-lc" "-lamiga"
 // TREE-SAME: "{{[^"]*}}amigaos_tree{{/|\\\\}}lib{{/|\\\\}}libclang_rt.builtins.a"
 // TREE-SAME: "--end-group"
@@ -42,4 +43,31 @@
 // NOSTDLIB: "{{[^"]*}}ld.lld{{(.exe)?}}"
 // NOSTDLIB-NOT: crt0.o
 // NOSTDLIB-NOT: "-lc"
+// NOSTDLIB-NOT: "-s"
 // NOSTDLIB: "{{[^"]*}}llvm-elf2hunk{{(.exe)?}}" "{{[^"]*}}.elf" "-o" "hello"{{$}}
+
+// C++: libc++ headers from the sysroot, with exceptions and RTTI by default.
+// The libraries of lib/eh (built with exceptions) come first, and libc++
+// needs libc++abi and libunwind.
+// RUN: %clangxx -### --target=m68k-amigaos --sysroot=%S/no-such %s -o hello \
+// RUN:   -resource-dir=%S/Inputs/resource_dir 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXX
+// CXX: "-cc1"
+// CXX-SAME: "-internal-isystem" "{{[^"]*}}no-such{{/|\\\\}}include{{/|\\\\}}c++{{/|\\\\}}v1"
+// CXX-NOT: "-fno-rtti"
+// CXX-SAME: "-fcxx-exceptions" "-fexceptions"
+// CXX: "{{[^"]*}}ld.lld{{(.exe)?}}"
+// CXX-SAME: "-L{{[^"]*}}no-such{{/|\\\\}}lib{{/|\\\\}}eh" "-L{{[^"]*}}no-such{{/|\\\\}}lib"
+// CXX-SAME: "-lc++" "-lc++abi" "-lunwind" "--start-group"
+
+// With -fno-exceptions, the libraries of lib (built without exceptions),
+// and no libunwind.
+// RUN: %clangxx -### --target=m68k-amigaos --sysroot=%S/no-such -fno-exceptions \
+// RUN:   %s -o hello -resource-dir=%S/Inputs/resource_dir 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXXNOEH
+// CXXNOEH: "-cc1"
+// CXXNOEH-NOT: "-fcxx-exceptions"
+// CXXNOEH: "{{[^"]*}}ld.lld{{(.exe)?}}"
+// CXXNOEH-NOT: "-L{{[^"]*}}eh"
+// CXXNOEH-SAME: "-lc++" "-lc++abi" "--start-group"
+// CXXNOEH-NOT: "-lunwind"

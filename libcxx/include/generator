@@ -1,0 +1,437 @@
+// -*- C++ -*-
+//===----------------------------------------------------------------------===//
+//
+// Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
+// See https://llvm.org/LICENSE.txt for license information.
+// SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+//
+//===----------------------------------------------------------------------===//
+
+#ifndef _LIBCPP_GENERATOR
+#define _LIBCPP_GENERATOR
+
+/*
+    generator synopsis
+
+namespace std {
+  template<class Ref, class V = void, class Allocator = void>
+  class generator;                                          // C++23
+
+  namespace pmr {
+    template<class R, class V = void>
+    using generator = std::generator<R, V, polymorphic_allocator<>>;
+  }
+}
+*/
+
+#if __cplusplus < 201103L && defined(_LIBCPP_USE_FROZEN_CXX03_HEADERS)
+#  include <__cxx03/__config>
+#else
+#  include <__config>
+
+#  if !defined(_LIBCPP_HAS_NO_PRAGMA_SYSTEM_HEADER)
+#    pragma GCC system_header
+#  endif
+
+#  if _LIBCPP_STD_VER >= 23
+
+#    include <__concepts/common_reference_with.h>
+#    include <__concepts/constructible.h>
+#    include <__concepts/convertible_to.h>
+#    include <__concepts/same_as.h>
+#    include <__coroutine/coroutine_handle.h>
+#    include <__coroutine/coroutine_traits.h>
+#    include <__coroutine/noop_coroutine_handle.h>
+#    include <__coroutine/trivial_awaitables.h>
+#    include <__cstddef/byte.h>
+#    include <__cstddef/ptrdiff_t.h>
+#    include <__cstddef/size_t.h>
+#    include <__exception/exception_ptr.h>
+#    include <__iterator/default_sentinel.h>
+#    include <__memory/addressof.h>
+#    include <__memory/allocator.h>
+#    include <__memory/allocator_arg_t.h>
+#    include <__memory/allocator_traits.h>
+#    include <__memory/construct_at.h>
+#    include <__memory/pointer_traits.h>
+#    include <__memory_resource/polymorphic_allocator.h>
+#    include <__ranges/access.h>
+#    include <__ranges/concepts.h>
+#    include <__ranges/elements_of.h>
+#    include <__ranges/view_interface.h>
+#    include <__type_traits/add_pointer.h>
+#    include <__type_traits/conditional.h>
+#    include <__type_traits/is_nothrow_constructible.h>
+#    include <__type_traits/is_object.h>
+#    include <__type_traits/is_reference.h>
+#    include <__type_traits/is_void.h>
+#    include <__type_traits/remove_cvref.h>
+#    include <__type_traits/remove_reference.h>
+#    include <__utility/exchange.h>
+#    include <__utility/move.h>
+#    include <__utility/swap.h>
+
+_LIBCPP_PUSH_MACROS
+#    include <__undef_macros>
+
+_LIBCPP_BEGIN_NAMESPACE_STD
+
+template <class _Ref, class _Val = void, class _Alloc = void>
+class generator;
+
+namespace __gen {
+
+// The part of the promise that depends only on the yielded type. A
+// generator can yield the elements of another generator with the same
+// yielded type (co_yield ranges::elements_of(g)). The generators then make
+// a chain: the iterator resumes the innermost one (__top_ of the root),
+// and each yielded value goes to the root, where the iterator reads it.
+template <class _Yielded>
+class __promise_base {
+  template <class, class, class>
+  friend class std::generator;
+
+  add_pointer_t<_Yielded> __value_ = nullptr;
+  __promise_base* __root_          = this;
+  coroutine_handle<> __top_;
+  coroutine_handle<> __parent_;
+  exception_ptr __except_;
+
+  // Resumes the next generator of a nested one when the nested one ends.
+  struct __final_awaiter {
+    _LIBCPP_HIDE_FROM_ABI bool await_ready() noexcept { return false; }
+
+    template <class _Promise>
+    _LIBCPP_HIDE_FROM_ABI coroutine_handle<> await_suspend(coroutine_handle<_Promise> __h) noexcept {
+      __promise_base& __p = __h.promise();
+      if (!__p.__parent_)
+        return noop_coroutine();
+      __p.__root_->__top_ = __p.__parent_;
+      return __p.__parent_;
+    }
+
+    _LIBCPP_HIDE_FROM_ABI void await_resume() noexcept {}
+  };
+
+  // Keeps a copy of an lvalue that the coroutine yields as an rvalue.
+  struct __copy_awaiter {
+    remove_cvref_t<_Yielded> __copy_;
+
+    _LIBCPP_HIDE_FROM_ABI bool await_ready() noexcept { return false; }
+
+    template <class _Promise>
+    _LIBCPP_HIDE_FROM_ABI void await_suspend(coroutine_handle<_Promise> __h) noexcept {
+      __promise_base& __p   = __h.promise();
+      __p.__root_->__value_ = std::addressof(__copy_);
+    }
+
+    _LIBCPP_HIDE_FROM_ABI void await_resume() noexcept {}
+  };
+
+  // Runs a nested generator until it ends, then gives its exception.
+  template <class _Gen>
+  struct __nested_awaiter {
+    _Gen __gen_;
+
+    _LIBCPP_HIDE_FROM_ABI bool await_ready() noexcept { return !__gen_.__coroutine_; }
+
+    template <class _Promise>
+    _LIBCPP_HIDE_FROM_ABI coroutine_handle<> await_suspend(coroutine_handle<_Promise> __h) noexcept {
+      __promise_base& __current = __h.promise();
+      __promise_base& __nested  = __gen_.__coroutine_.promise();
+      __nested.__root_          = __current.__root_;
+      __nested.__parent_        = __h;
+      __current.__root_->__top_ = __gen_.__coroutine_;
+      return __gen_.__coroutine_;
+    }
+
+    _LIBCPP_HIDE_FROM_ABI void await_resume() {
+      if (__gen_.__coroutine_) {
+        __promise_base& __nested = __gen_.__coroutine_.promise();
+        if (__nested.__except_)
+          std::rethrow_exception(std::move(__nested.__except_));
+      }
+    }
+  };
+
+public:
+  _LIBCPP_HIDE_FROM_ABI suspend_always initial_suspend() const noexcept { return {}; }
+
+  _LIBCPP_HIDE_FROM_ABI __final_awaiter final_suspend() noexcept { return {}; }
+
+  _LIBCPP_HIDE_FROM_ABI suspend_always yield_value(_Yielded __val) noexcept {
+    __root_->__value_ = std::addressof(__val);
+    return {};
+  }
+
+  _LIBCPP_HIDE_FROM_ABI auto yield_value(const remove_reference_t<_Yielded>& __lval)
+    requires is_rvalue_reference_v<_Yielded> &&
+             constructible_from<remove_cvref_t<_Yielded>, const remove_reference_t<_Yielded>&>
+  {
+    return __copy_awaiter{__lval};
+  }
+
+  template <class _Ref2, class _Val2, class _Alloc2, class _Unused>
+    requires same_as<typename generator<_Ref2, _Val2, _Alloc2>::yielded, _Yielded>
+  _LIBCPP_HIDE_FROM_ABI auto
+  yield_value(ranges::elements_of<generator<_Ref2, _Val2, _Alloc2>&&, _Unused> __g) noexcept {
+    return __nested_awaiter<generator<_Ref2, _Val2, _Alloc2>>{std::move(__g.range)};
+  }
+
+  template <ranges::input_range _Range, class _Alloc2>
+    requires convertible_to<ranges::range_reference_t<_Range>, _Yielded>
+  _LIBCPP_HIDE_FROM_ABI auto yield_value(ranges::elements_of<_Range, _Alloc2> __r) {
+    auto __nested = [](allocator_arg_t, _Alloc2, ranges::iterator_t<_Range> __i, ranges::sentinel_t<_Range> __s)
+        -> generator<_Yielded, ranges::range_value_t<_Range>, _Alloc2> {
+      for (; __i != __s; ++__i)
+        co_yield static_cast<_Yielded>(*__i);
+    };
+    return yield_value(
+        ranges::elements_of(__nested(allocator_arg, __r.allocator, ranges::begin(__r.range), ranges::end(__r.range))));
+  }
+
+  // A generator cannot co_await.
+  template <class _Up>
+  void await_transform(_Up&&) = delete;
+
+  _LIBCPP_HIDE_FROM_ABI void return_void() const noexcept {}
+
+  // A nested generator gives its exception to the generator that yields
+  // its elements. The root generator gives it to the caller of the iterator.
+  _LIBCPP_HIDE_FROM_ABI void unhandled_exception() {
+    if (!__parent_)
+      throw;
+    __except_ = std::current_exception();
+  }
+};
+
+// The storage of the coroutine frames. The allocator that made a frame is
+// kept after the frame, aligned, so that operator delete can give the
+// memory back to it. With _Alloc void, a pointer to the function that
+// gives back the memory comes first, before the allocator: any allocator
+// can make the frame.
+struct alignas(__STDCPP_DEFAULT_NEW_ALIGNMENT__) __frame_block {
+  char __bytes_[__STDCPP_DEFAULT_NEW_ALIGNMENT__];
+};
+
+_LIBCPP_HIDE_FROM_ABI constexpr size_t __round_up(size_t __n, size_t __align) noexcept {
+  return (__n + __align - 1) & ~(__align - 1);
+}
+
+using __dealloc_fn _LIBCPP_NODEBUG = void (*)(void*, size_t) noexcept;
+
+// The layout of a frame of __n bytes, with a deallocation function pointer
+// (_Erased) and an allocator of type _Alloc after it.
+template <class _Alloc, bool _Erased>
+struct __frame_layout {
+  using __block_alloc _LIBCPP_NODEBUG = typename allocator_traits<_Alloc>::template rebind_alloc<__frame_block>;
+  using __traits _LIBCPP_NODEBUG      = allocator_traits<__block_alloc>;
+
+  _LIBCPP_HIDE_FROM_ABI static constexpr size_t __fn_offset(size_t __n) noexcept {
+    return __round_up(__n, alignof(__dealloc_fn));
+  }
+
+  _LIBCPP_HIDE_FROM_ABI static constexpr size_t __alloc_offset(size_t __n) noexcept {
+    return __round_up(_Erased ? __fn_offset(__n) + sizeof(__dealloc_fn) : __n, alignof(__block_alloc));
+  }
+
+  _LIBCPP_HIDE_FROM_ABI static constexpr size_t __blocks(size_t __n) noexcept {
+    return (__alloc_offset(__n) + sizeof(__block_alloc) + sizeof(__frame_block) - 1) / sizeof(__frame_block);
+  }
+
+  _LIBCPP_HIDE_FROM_ABI static void* __alloc_frame(const _Alloc& __a, size_t __n) {
+    __block_alloc __ba(__a);
+    void* __p = std::__to_address(__traits::allocate(__ba, __blocks(__n)));
+    std::__construct_at(
+        reinterpret_cast<__block_alloc*>(static_cast<char*>(__p) + __alloc_offset(__n)), std::move(__ba));
+    if constexpr (_Erased)
+      *reinterpret_cast<__dealloc_fn*>(static_cast<char*>(__p) + __fn_offset(__n)) = &__free_frame;
+    return __p;
+  }
+
+  _LIBCPP_HIDE_FROM_ABI static void __free_frame(void* __p, size_t __n) noexcept {
+    auto* __stored = reinterpret_cast<__block_alloc*>(static_cast<char*>(__p) + __alloc_offset(__n));
+    __block_alloc __ba(std::move(*__stored));
+    __stored->~__block_alloc();
+    __traits::deallocate(
+        __ba, pointer_traits<typename __traits::pointer>::pointer_to(*static_cast<__frame_block*>(__p)), __blocks(__n));
+  }
+};
+
+template <class _Alloc>
+class __promise_alloc {
+  using __layout _LIBCPP_NODEBUG = __frame_layout<_Alloc, false>;
+
+public:
+  _LIBCPP_HIDE_FROM_ABI static void* operator new(size_t __n)
+    requires default_initializable<_Alloc>
+  {
+    return __layout::__alloc_frame(_Alloc(), __n);
+  }
+
+  template <class _Alloc2, class... _Args>
+    requires convertible_to<const _Alloc2&, _Alloc>
+  _LIBCPP_HIDE_FROM_ABI static void* operator new(size_t __n, allocator_arg_t, const _Alloc2& __a, const _Args&...) {
+    return __layout::__alloc_frame(static_cast<_Alloc>(__a), __n);
+  }
+
+  template <class _This, class _Alloc2, class... _Args>
+    requires convertible_to<const _Alloc2&, _Alloc>
+  _LIBCPP_HIDE_FROM_ABI static void*
+  operator new(size_t __n, const _This&, allocator_arg_t, const _Alloc2& __a, const _Args&...) {
+    return __layout::__alloc_frame(static_cast<_Alloc>(__a), __n);
+  }
+
+  _LIBCPP_HIDE_FROM_ABI static void operator delete(void* __p, size_t __n) noexcept {
+    __layout::__free_frame(__p, __n);
+  }
+};
+
+template <>
+class __promise_alloc<void> {
+  // The function that gives back a frame of __n bytes at __p.
+  _LIBCPP_HIDE_FROM_ABI static __dealloc_fn& __fn(void* __p, size_t __n) noexcept {
+    return *reinterpret_cast<__dealloc_fn*>(
+        static_cast<char*>(__p) + __frame_layout<allocator<void>, true>::__fn_offset(__n));
+  }
+
+public:
+  _LIBCPP_HIDE_FROM_ABI static void* operator new(size_t __n) {
+    return __frame_layout<allocator<void>, true>::__alloc_frame(allocator<void>(), __n);
+  }
+
+  template <class _Alloc2, class... _Args>
+  _LIBCPP_HIDE_FROM_ABI static void* operator new(size_t __n, allocator_arg_t, const _Alloc2& __a, const _Args&...) {
+    return __frame_layout<_Alloc2, true>::__alloc_frame(__a, __n);
+  }
+
+  template <class _This, class _Alloc2, class... _Args>
+  _LIBCPP_HIDE_FROM_ABI static void*
+  operator new(size_t __n, const _This&, allocator_arg_t, const _Alloc2& __a, const _Args&...) {
+    return __frame_layout<_Alloc2, true>::__alloc_frame(__a, __n);
+  }
+
+  _LIBCPP_HIDE_FROM_ABI static void operator delete(void* __p, size_t __n) noexcept { __fn(__p, __n)(__p, __n); }
+};
+
+} // namespace __gen
+
+// [coro.generator.class]
+template <class _Ref, class _Val, class _Alloc>
+class generator : public ranges::view_interface<generator<_Ref, _Val, _Alloc>> {
+  using __value _LIBCPP_NODEBUG     = conditional_t<is_void_v<_Val>, remove_cvref_t<_Ref>, _Val>;
+  using __reference _LIBCPP_NODEBUG = conditional_t<is_void_v<_Val>, _Ref&&, _Ref>;
+
+  static_assert(same_as<remove_cvref_t<__value>, __value> && is_object_v<__value>,
+                "the value type of a generator must be a cv-unqualified object type");
+  static_assert(is_reference_v<__reference> || (same_as<remove_cvref_t<__reference>, __reference> &&
+                                                is_object_v<__reference> && copy_constructible<__reference>),
+                "the reference type of a generator must be a reference or a copyable cv-unqualified object type");
+  static_assert(common_reference_with<__reference&&, __value&>);
+  static_assert(common_reference_with<__reference&&, const __value&>);
+
+  template <class>
+  friend class __gen::__promise_base;
+
+  class __iterator;
+
+public:
+  using yielded _LIBCPP_NODEBUG = conditional_t<is_reference_v<__reference>, __reference, const __reference&>;
+
+  // [coro.generator.promise]
+  class promise_type : public __gen::__promise_base<yielded>, public __gen::__promise_alloc<_Alloc> {
+  public:
+    _LIBCPP_HIDE_FROM_ABI generator get_return_object() noexcept {
+      return generator(coroutine_handle<promise_type>::from_promise(*this));
+    }
+  };
+
+  _LIBCPP_HIDE_FROM_ABI generator(const generator&) = delete;
+
+  _LIBCPP_HIDE_FROM_ABI generator(generator&& __other) noexcept
+      : __coroutine_(std::exchange(__other.__coroutine_, nullptr)) {}
+
+  _LIBCPP_HIDE_FROM_ABI ~generator() {
+    if (__coroutine_)
+      __coroutine_.destroy();
+  }
+
+  _LIBCPP_HIDE_FROM_ABI generator& operator=(generator __other) noexcept {
+    std::swap(__coroutine_, __other.__coroutine_);
+    return *this;
+  }
+
+  [[nodiscard]] _LIBCPP_HIDE_FROM_ABI __iterator begin() {
+    __gen::__promise_base<yielded>& __p = __coroutine_.promise();
+    __p.__top_                          = __coroutine_;
+    __coroutine_.resume();
+    return __iterator(__coroutine_);
+  }
+
+  [[nodiscard]] _LIBCPP_HIDE_FROM_ABI default_sentinel_t end() const noexcept { return default_sentinel; }
+
+private:
+  _LIBCPP_HIDE_FROM_ABI explicit generator(coroutine_handle<promise_type> __h) noexcept : __coroutine_(__h) {}
+
+  coroutine_handle<promise_type> __coroutine_ = nullptr;
+};
+
+// [coro.generator.iterator]
+template <class _Ref, class _Val, class _Alloc>
+class generator<_Ref, _Val, _Alloc>::__iterator {
+  friend generator;
+
+  coroutine_handle<promise_type> __coroutine_;
+
+  _LIBCPP_HIDE_FROM_ABI explicit __iterator(coroutine_handle<promise_type> __h) noexcept : __coroutine_(__h) {}
+
+public:
+  using value_type      = __value;
+  using difference_type = ptrdiff_t;
+
+  _LIBCPP_HIDE_FROM_ABI __iterator(__iterator&& __other) noexcept
+      : __coroutine_(std::exchange(__other.__coroutine_, nullptr)) {}
+
+  _LIBCPP_HIDE_FROM_ABI __iterator& operator=(__iterator&& __other) noexcept {
+    __coroutine_ = std::exchange(__other.__coroutine_, nullptr);
+    return *this;
+  }
+
+  [[nodiscard]] _LIBCPP_HIDE_FROM_ABI __reference operator*() const
+      noexcept(is_nothrow_copy_constructible_v<__reference>) {
+    __gen::__promise_base<yielded>& __p = __coroutine_.promise();
+    return static_cast<__reference>(*__p.__value_);
+  }
+
+  _LIBCPP_HIDE_FROM_ABI __iterator& operator++() {
+    __gen::__promise_base<yielded>& __p = __coroutine_.promise();
+    __p.__top_.resume();
+    return *this;
+  }
+
+  _LIBCPP_HIDE_FROM_ABI void operator++(int) { ++*this; }
+
+  _LIBCPP_HIDE_FROM_ABI friend bool operator==(const __iterator& __i, default_sentinel_t) {
+    return __i.__coroutine_.done();
+  }
+};
+
+namespace pmr {
+template <class _Ref, class _Val = void>
+using generator _LIBCPP_AVAILABILITY_PMR = std::generator<_Ref, _Val, polymorphic_allocator<>>;
+} // namespace pmr
+
+_LIBCPP_END_NAMESPACE_STD
+
+_LIBCPP_POP_MACROS
+
+#  endif // _LIBCPP_STD_VER >= 23
+
+// standard-mandated includes
+
+// [generator.syn]
+#  include <ranges>
+
+#endif // __cplusplus < 201103L && defined(_LIBCPP_USE_FROZEN_CXX03_HEADERS)
+
+#endif // _LIBCPP_GENERATOR

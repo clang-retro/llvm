@@ -326,21 +326,21 @@ export namespace std {
 
 #endif // _LIBCPP_STD_VER >= 23
 
-#if 0
+#if _LIBCPP_STD_VER >= 23
+    // [range.chunk], chunk view
     using std::ranges::chunk_view;
-
-    using std::ranges::chunk_view<V>;
 
     namespace views {
       using std::ranges::views::chunk;
     }
 
+    // [range.slide], slide view
     using std::ranges::slide_view;
 
     namespace views {
       using std::ranges::views::slide;
     }
-#endif
+#endif // _LIBCPP_STD_VER >= 23
 
 #if _LIBCPP_STD_VER >= 23
     // [range.chunk.by], chunk by view
