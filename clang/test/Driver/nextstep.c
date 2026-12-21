@@ -51,6 +51,20 @@
 // RUN:   | FileCheck %s --check-prefix=CXX-EXP
 // CXX-EXP: "{{[^"]*}}.o" "-lc++experimental" "-lc++" "-lc"
 
+// Thread-local variables are emulated (__emutls_get_address): NeXTSTEP has
+// no thread-local storage.
+// RUN: %clang -### -c --target=m68k-next-nextstep3 %s 2>&1 | FileCheck %s --check-prefix=TLS
+// RUN: %clang -### -c --target=i386-next-nextstep3 %s 2>&1 | FileCheck %s --check-prefix=TLS
+// TLS: "-femulated-tls"
+
+// On the 68020 and later, 32-bit atomic operations are lock-free (CAS).
+// RUN: %clang -E -dM --target=m68k-next-nextstep3 -x c /dev/null \
+// RUN:   | FileCheck %s --check-prefix=ATOMIC
+// ATOMIC: #define __GCC_ATOMIC_INT_LOCK_FREE 2
+// RUN: %clang -E -dM --target=m68k-next-nextstep3 -mcpu=68000 -x c /dev/null \
+// RUN:   | FileCheck %s --check-prefix=ATOMIC-68000
+// ATOMIC-68000: #define __GCC_ATOMIC_INT_LOCK_FREE 1
+
 // -r makes a relocatable object, without the start code or libraries.
 // RUN: %clang -### --target=m68k-next-nextstep3 --sysroot=%S/Inputs/nextstep_tree \
 // RUN:   -r %s -o part.o 2>&1 | FileCheck %s --check-prefix=RELOC
