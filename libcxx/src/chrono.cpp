@@ -49,6 +49,12 @@
 #  define _LIBCPP_HAS_CLOCK_GETTIME
 #endif
 
+// 16-bit DOS and 16-bit OS/2 have clock_gettime and CLOCK_MONOTONIC in
+// picolibc too.
+#if !defined(_LIBCPP_HAS_CLOCK_GETTIME) && (defined(__MSDOS__) || defined(__OS2__))
+#  define _LIBCPP_HAS_CLOCK_GETTIME
+#endif
+
 #if defined(__APPLE__) && (defined(__ppc__) || defined(__i386__))
 #  include <mach/mach_time.h> // mach_absolute_time for steady_clock
 #endif

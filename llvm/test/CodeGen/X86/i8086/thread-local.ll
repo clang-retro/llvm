@@ -1,8 +1,29 @@
-; A DOS program has one thread: thread-local variables are ordinary ones,
-; reached without FS (an 80386 register) and kept out of .tbss and .tdata.
-; RUN: llc -mtriple=i8086-pc-msdos < %s | FileCheck %s
-; RUN: llc -mtriple=i8086-pc-msdos -target-abi=large < %s | FileCheck %s --check-prefix=LARGE
-; RUN: llc -mtriple=i8086-pc-msdos -O0 < %s | FileCheck %s --check-prefix=O0
+; A 16-bit Windows program has one thread: thread-local variables are
+; ordinary ones, reached without FS (an 80386 register) and kept out of .tbss
+; and .tdata. So are they on DOS with -emulated-tls=0.
+; RUN: llc -mtriple=i8086-pc-win16 < %s | FileCheck %s
+; RUN: llc -mtriple=i8086-pc-win16 -target-abi=large < %s | FileCheck %s --check-prefix=LARGE
+; RUN: llc -mtriple=i8086-pc-win16 -O0 < %s | FileCheck %s --check-prefix=O0
+; RUN: llc -mtriple=i8086-pc-msdos -emulated-tls=0 < %s | FileCheck %s
+;
+; DOS programs can have threads (pthread.h in the C library), so there
+; thread-local variables use emulated TLS by default: a call to
+; __emutls_get_address with a near pointer to the control variable, which
+; gives a near pointer to the copy of the thread, in all memory models.
+; RUN: llc -mtriple=i8086-pc-msdos < %s | FileCheck %s --check-prefix=EMU
+; RUN: llc -mtriple=i8086-pc-msdos -target-abi=large < %s | FileCheck %s --check-prefix=EMU-LARGE
+; RUN: llc -mtriple=i8086-pc-msdos -O0 < %s | FileCheck %s --check-prefix=EMU
+
+; EMU-LABEL: _bump:
+; EMU: movw $___emutls_v.counter, %ax
+; EMU-NEXT: pushw %ax
+; EMU-NEXT: callw ___emutls_get_address
+; EMU: retw
+; EMU-LARGE-LABEL: _bump:
+; EMU-LARGE: movw $___emutls_v.counter, %ax
+; EMU-LARGE-NEXT: pushw %ax
+; EMU-LARGE-NEXT: lcallw $___emutls_get_address@SEG, $___emutls_get_address
+; EMU-LARGE: lretw
 
 @counter = thread_local global i16 0
 @table = internal thread_local global [4 x i16] [i16 1, i16 2, i16 3, i16 4]
@@ -44,5 +65,8 @@ define i16 @second() {
 ; CHECK: _counter:
 ; CHECK: .data
 ; CHECK: _table:
+
+; EMU: ___emutls_v.counter:
+; EMU: ___emutls_t.table:
 
 declare ptr @llvm.threadlocal.address.p0(ptr)
