@@ -38,6 +38,13 @@ publishes the LLVM tools in the `llvm-prebuilt` release, where the
 toolchain workflows of dos-sdk, picolibc and JWlink find them instead of
 building LLVM again.
 
+`.github/workflows/clang-retro-libcxx-nightly.yml` runs the libc++ test
+suite with `-std=c++26` each night, against the toolchain package of the
+latest `main`, with the test programs in emulators: 16-bit DOS (large
+model), the CD-i (68000), 32-bit DOS and the classic Mac OS on PowerPC.
+It is not part of the checks of a pull request. See
+[libc++ tests in emulators](libcxx-tests.md).
+
 ## Tests
 
 The fork's changes come with lit tests next to upstream's, under
