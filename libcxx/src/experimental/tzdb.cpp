@@ -55,8 +55,16 @@ _LIBCPP_CLANG_DIAGNOSTIC_IGNORED("-Wmissing-prototypes")
 // This function is weak so it can be overriden in the tests. The
 // declaration is in the test header test/support/test_tzdb.h
 [[gnu::weak]] string_view __libcpp_tzdb_directory() {
-#if defined(__linux__)
+#if defined(__linux__) || defined(__NeXT__)
+  // NeXTSTEP has no tzdata.zi. The clang-retro SDK installs it, with
+  // leap-seconds.list, in this directory.
   return "/usr/share/zoneinfo/";
+#elif defined(__MSDOS__) || (defined(__WINDOWS__) && defined(__I86__))
+  // DOS has no standard place for the database. The TZDIR environment
+  // variable gives the directory; otherwise it is C:\ZONEINFO.
+  if (const char* __dir = std::getenv("TZDIR"); __dir != nullptr && *__dir != '\0')
+    return __dir;
+  return "C:\\ZONEINFO\\";
 #else
 #  error "unknown path to the IANA Time Zone Database"
 #endif
@@ -703,7 +711,12 @@ void __init_tzdb(tzdb& __tzdb, __tz::__rules_storage_type& __rules) {
   // - leap-seconds.list the source data
   // The latter is much easier to parse, it seems Howard shares that
   // opinion.
+#if defined(__MSDOS__) || (defined(__WINDOWS__) && defined(__I86__))
+  // DOS file names are 8.3: DOS itself shortens "leap-seconds.list" to this.
+  chrono::__parse_leap_seconds(__tzdb.leap_seconds, ifstream{__root / "LEAP-SEC.LIS"});
+#else
   chrono::__parse_leap_seconds(__tzdb.leap_seconds, ifstream{__root / "leap-seconds.list"});
+#endif
 }
 
 #ifdef _WIN32
@@ -778,6 +791,13 @@ void __init_tzdb(tzdb& __tzdb, __tz::__rules_storage_type& __rules) {
   if (!__name.empty())
     if (const time_zone* __result = tzdb.__locate_zone(__name))
       return __result;
+
+#  if defined(__MSDOS__) || (defined(__WINDOWS__) && defined(__I86__))
+  // DOS has no /etc. Without TZ, the C library uses UTC, and so does this.
+  if (const time_zone* __result = tzdb.__locate_zone("UTC"))
+    return __result;
+  std::__throw_runtime_error("tzdb: the time zone 'UTC' is not found in the database");
+#  endif
 
   __name = chrono::__current_zone_etc_localtime();
   if (__name.empty())

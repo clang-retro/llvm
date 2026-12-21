@@ -146,6 +146,58 @@ namespace libunwind {
 //   __eh_frame_hdr_start = SIZEOF(.eh_frame_hdr) > 0 ? ADDR(.eh_frame_hdr) : 0;
 //   __eh_frame_hdr_end = SIZEOF(.eh_frame_hdr) > 0 ? . : 0;
 
+#if defined(__NeXT__)
+// NeXTSTEP and OPENSTEP: ld_classic makes no symbols at the ends of a
+// section. The program is a static Mach-O file, and the start of its
+// __TEXT segment is _mh_execute_header, the program's own Mach-O header.
+// The unwind tables are in the section __TEXT,__eh_frame, a regular
+// section with absolute pointers (the compiler uses absptr encodings).
+extern "C" char _mh_execute_header;
+
+/// Finds the section __TEXT,__eh_frame in the load commands of the
+/// program's Mach-O header. Returns false if the program has no such
+/// section.
+static bool nextstepFindEHFrame(uintptr_t &start, size_t &length) {
+  // The 32-bit Mach-O structures, from mach-o/loader.h.
+  struct Header {
+    uint32_t magic, cputype, cpusubtype, filetype, ncmds, sizeofcmds, flags;
+  };
+  struct LoadCommand {
+    uint32_t cmd, cmdsize;
+  };
+  struct Segment {
+    uint32_t cmd, cmdsize;
+    char segname[16];
+    uint32_t vmaddr, vmsize, fileoff, filesize, maxprot, initprot, nsects,
+        flags;
+  };
+  struct Section {
+    char sectname[16], segname[16];
+    uint32_t addr, size, offset, align, reloff, nreloc, flags, reserved1,
+        reserved2;
+  };
+  const uint32_t kSegmentCommand = 1; // LC_SEGMENT
+  const Header *h = (const Header *)&_mh_execute_header;
+  const char *lc = (const char *)(h + 1);
+  for (uint32_t i = 0; i < h->ncmds; ++i) {
+    const LoadCommand *cmd = (const LoadCommand *)lc;
+    if (cmd->cmd == kSegmentCommand) {
+      const Segment *seg = (const Segment *)lc;
+      const Section *sect = (const Section *)(seg + 1);
+      for (uint32_t j = 0; j < seg->nsects; ++j, ++sect) {
+        if (strncmp(sect->segname, "__TEXT", 16) == 0 &&
+            strncmp(sect->sectname, "__eh_frame", 16) == 0) {
+          start = sect->addr;
+          length = sect->size;
+          return length != 0;
+        }
+      }
+    }
+    lc += cmd->cmdsize;
+  }
+  return false;
+}
+#else
 extern char __eh_frame_start;
 extern char __eh_frame_end;
 
@@ -153,6 +205,7 @@ extern char __eh_frame_end;
 extern char __eh_frame_hdr_start;
 extern char __eh_frame_hdr_end;
 #endif
+#endif // __NeXT__
 
 #if defined(__OS9__)
 // OS-9/68K: the program is a module with its code, linked at
@@ -640,6 +693,21 @@ inline bool LocalAddressSpace::findUnwindSections(
     return true;
   }
 
+#elif defined(_LIBUNWIND_SUPPORT_DWARF_UNWIND) &&                             \
+    defined(_LIBUNWIND_IS_BAREMETAL) && defined(__NeXT__)
+  // A static NeXTSTEP program: one section, and no index.
+  (void)targetAddr;
+  info.dso_base = 0;
+#if defined(_LIBUNWIND_SUPPORT_DWARF_INDEX)
+  info.dwarf_index_section = 0;
+  info.dwarf_index_section_length = 0;
+#endif
+  if (nextstepFindEHFrame(info.dwarf_section, info.dwarf_section_length)) {
+    _LIBUNWIND_TRACE_UNWINDING("findUnwindSections: section %p length %p",
+                               (void *)info.dwarf_section,
+                               (void *)info.dwarf_section_length);
+    return true;
+  }
 #elif defined(_LIBUNWIND_SUPPORT_DWARF_UNWIND) && defined(_LIBUNWIND_IS_BAREMETAL)
   info.dso_base = 0;
   // Bare metal is statically linked, so no need to ask the dynamic loader
