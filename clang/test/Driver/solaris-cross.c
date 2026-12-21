@@ -22,3 +22,11 @@
 // DYNAMIC-SAME: "-lc" "{{[^"]*}}libclang_rt.builtins.a"
 // CHECK-NOT: crti.o
 // CHECK-NOT: values-
+
+// C++ uses libc++, which the clang-retro sysroot has, and not libstdc++.
+// RUN: %clangxx -### %s --target=sparc-sun-solaris -mcpu=v8 -static \
+// RUN:     --sysroot=%S/Inputs/solaris_cross_tree 2>&1 \
+// RUN:   | FileCheck --check-prefix=CXX %s
+// CXX:      "{{[^"]*}}ld.lld"
+// CXX-SAME: "-lc++" "-lm"
+// CXX-NOT:  "-lstdc++"

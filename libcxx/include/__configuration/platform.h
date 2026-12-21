@@ -24,10 +24,18 @@
 #  define _LIBCPP_OBJECT_FORMAT_COFF 1
 #elif defined(__wasm__)
 #  define _LIBCPP_OBJECT_FORMAT_WASM 1
-#elif defined(_AIX)
+#elif defined(_AIX) && !defined(__ELF__)
 #  define _LIBCPP_OBJECT_FORMAT_XCOFF 1
 #else
 // ... add new file formats here ...
+#endif
+
+// IBM's AIX with its own C library. Not AIX PS/2 (ELF objects), and not
+// AIX with picolibc (clang-retro's SDK), which libc++ treats as newlib.
+#if defined(_AIX) && !defined(__ELF__) && !_LIBCPP_LIBC_NEWLIB
+#  define _LIBCPP_AIX_LIBC 1
+#else
+#  define _LIBCPP_AIX_LIBC 0
 #endif
 
 #if defined(__MVS__)

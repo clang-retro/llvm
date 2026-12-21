@@ -26,7 +26,7 @@
 #  include <cwctype>
 #endif
 
-#if defined(_AIX)
+#if _LIBCPP_AIX_LIBC
 #  include <sys/localedef.h> // for __lc_ctype_ptr
 #endif
 

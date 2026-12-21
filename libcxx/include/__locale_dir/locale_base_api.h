@@ -134,6 +134,10 @@
 
 #  if defined(__APPLE__)
 #    include <__locale_dir/support/apple.h>
+// newlib or picolibc in place of the system's own C library, such as on
+// the BSDs, Solaris, AIX or SCO with clang-retro's SDKs.
+#  elif _LIBCPP_LIBC_NEWLIB && !defined(_WIN32)
+#    include <__locale_dir/support/newlib.h>
 #  elif defined(__FreeBSD__)
 #    include <__locale_dir/support/freebsd.h>
 #  elif defined(__NetBSD__)

@@ -12,6 +12,7 @@
 #include <algorithm>
 #include <cctype>
 #include <chrono>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <stdexcept>
@@ -65,6 +66,18 @@ _LIBCPP_CLANG_DIAGNOSTIC_IGNORED("-Wmissing-prototypes")
   if (const char* __dir = std::getenv("TZDIR"); __dir != nullptr && *__dir != '\0')
     return __dir;
   return "C:\\ZONEINFO\\";
+#elif _LIBCPP_LIBC_NEWLIB
+  // picolibc on the retro UNIX systems (IRIX, Solaris, the BSDs, SCO and
+  // AIX). Their own zoneinfo files are compiled (tzfile), not tzdata.zi, so
+  // $TZDIR can name the directory that holds the sysroot's tzdata.zi.
+  static const string __dir = [] {
+    const char* __env = std::getenv("TZDIR");
+    string __d        = __env && *__env ? __env : "/usr/share/zoneinfo";
+    if (__d.back() != '/')
+      __d += '/';
+    return __d;
+  }();
+  return __dir;
 #else
 #  error "unknown path to the IANA Time Zone Database"
 #endif

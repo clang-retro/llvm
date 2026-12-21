@@ -20,6 +20,47 @@
 // RUN:   | FileCheck -check-prefix=EMU %s
 // RUN: %clang -### --target=i686-pc-openbsd %s 2>&1 \
 // RUN:   | FileCheck -check-prefix=EMU %s
+// UNIX releases with no thread pointer for programs, and FreeBSD, NetBSD,
+// Solaris and AIX with the picolibc sysroot of a clang-retro SDK.
+// RUN: %clang -### --target=mips-sgi-irix %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=i386-pc-sco %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=i386-ibm-aixps2 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=powerpc-ibm-aix4.3 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=powerpc-ibm-aix7.2 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=NOEMU %s
+// RUN: %clang -### --target=i386-unknown-freebsd4.11 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=x86_64-unknown-freebsd14.1 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=NOEMU %s
+// RUN: %clang -### --target=i386-unknown-freebsd %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=NOEMU %s
+// RUN: %clang -### --target=i386-unknown-freebsd %s 2>&1 \
+// RUN:     --sysroot=%S/Inputs/retro_picolibc_tree \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=i386-unknown-netbsd5.1 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=i386-unknown-netbsd %s 2>&1 \
+// RUN:     --sysroot=%S/Inputs/retro_picolibc_tree \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=x86_64-unknown-netbsd10.0 %s 2>&1 \
+// RUN:     --sysroot=%S/Inputs/retro_picolibc_tree \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=x86_64-unknown-netbsd10.0 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=NOEMU %s
+// RUN: %clang -### --target=powerpc-ibm-aix7.2 %s 2>&1 \
+// RUN:     --sysroot=%S/Inputs/retro_picolibc_tree \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=sparc-sun-solaris2.8 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=sparc-sun-solaris %s 2>&1 \
+// RUN:     --sysroot=%S/Inputs/retro_picolibc_tree \
+// RUN:   | FileCheck -check-prefix=EMU %s
+// RUN: %clang -### --target=x86_64-pc-solaris2.11 %s 2>&1 \
+// RUN:   | FileCheck -check-prefix=NOEMU %s
 
 // RUN: %clang -### -target arm-linux-androideabi -fno-emulated-tls -femulated-tls %s 2>&1 \
 // RUN: | FileCheck -check-prefix=EMU %s

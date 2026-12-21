@@ -1493,7 +1493,29 @@ public:
            isOSNeXTSTEP() ||
            (isOSMSDOS() && getArch() == x86) || isOSMacOSClassic() ||
            (isWindowsGNUEnvironment() && getOSMajorVersion() != 0 &&
-            getOSMajorVersion() < 6);
+            getOSMajorVersion() < 6) ||
+           hasNoNativeTLSRelease();
+  }
+
+  /// True for UNIX releases that have no thread pointer for programs: IRIX,
+  /// SCO and AIX PS/2, and AIX before 5.3, FreeBSD before 5, NetBSD before 6
+  /// and Solaris before 9 when the triple has a version. The driver also
+  /// uses emulated TLS for a triple without a version and a clang-retro SDK
+  /// sysroot (ToolChain::useEmulatedTLS).
+  bool hasNoNativeTLSRelease() const {
+    if (isOSIRIX() || isOSSCO() || isOSAIXPS2())
+      return true;
+    if (getOSMajorVersion() == 0)
+      return false;
+    if (isOSAIX())
+      return isOSVersionLT(5, 3);
+    if (isOSFreeBSD())
+      return isOSVersionLT(5);
+    if (isOSNetBSD())
+      return isOSVersionLT(6);
+    if (isOSSolaris())
+      return isOSVersionLT(2, 9);
+    return false;
   }
 
   /// True if the target uses TLSDESC by default.
