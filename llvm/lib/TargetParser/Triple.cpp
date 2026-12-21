@@ -2865,6 +2865,10 @@ ExceptionHandling Triple::getDefaultExceptionHandling() const {
 
   if (isOSBinFormatXCOFF())
     return ExceptionHandling::AIX;
+  // IA-64 has its own unwind tables, with the personality routine and the
+  // language-specific data after the unwind descriptors of each procedure.
+  if (getArch() == Triple::ia64)
+    return ExceptionHandling::IA64;
   if (isOSBinFormatGOFF())
     return ExceptionHandling::ZOS;
 

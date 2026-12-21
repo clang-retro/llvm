@@ -3578,6 +3578,9 @@ template <typename A, typename R> int UnwindCursor<A, R>::step(bool stage2) {
     result = this->stepWithDwarfFDE(stage2);
 #elif defined(_LIBUNWIND_ARM_EHABI)
     result = this->stepWithEHABI();
+#elif defined(_LIBUNWIND_SUPPORT_IA64_UNWIND)
+    // UnwindCursorIA64.hpp has the IA-64 cursor, which replaces this one.
+    result = UNW_STEP_END;
 #else
   #error Need _LIBUNWIND_SUPPORT_COMPACT_UNWIND or \
               _LIBUNWIND_SUPPORT_SEH_UNWIND or \
@@ -3655,5 +3658,7 @@ extern "C" void *__libunwind_shstk_get_registers(unw_cursor_t *cursor) {
 }
 #endif
 } // namespace libunwind
+
+#include "UnwindCursorIA64.hpp"
 
 #endif // __UNWINDCURSOR_HPP__

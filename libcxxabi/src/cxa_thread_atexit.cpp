@@ -172,4 +172,24 @@ extern "C" {
 
 } // namespace __cxxabiv1
 
+#elif _LIBCXXABI_DEFINE_THREAD_ATEXIT // _LIBCXXABI_HAS_NO_THREADS
+
+// Without threads, the program has only the main thread. Its thread_local
+// objects are destroyed when the program exits. They are made after the
+// static objects that were made before main, so __cxa_atexit destroys them
+// first, as the standard says.
+
+extern "C" int __cxa_atexit(void (*)(void*), void*, void*);
+
+namespace __cxxabiv1 {
+extern "C" {
+
+/// Registers the destructor of a thread_local object of the main thread.
+_LIBCXXABI_FUNC_VIS int __cxa_thread_atexit(void (*dtor)(void*), void* obj, void* dso_symbol) throw() {
+  return __cxa_atexit(dtor, obj, dso_symbol);
+}
+
+} // extern "C"
+} // namespace __cxxabiv1
+
 #endif // !defined(_LIBCXXABI_HAS_NO_THREADS) && _LIBCXXABI_DEFINE_THREAD_ATEXIT

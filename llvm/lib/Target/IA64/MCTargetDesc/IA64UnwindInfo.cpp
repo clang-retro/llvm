@@ -54,10 +54,10 @@ static unsigned getGRSaveCode(UnwindSaved S) {
 }
 
 void UnwindProc::addEvent(EventKind Kind, uint64_t Seq, uint64_t Value,
-                          UnwindSaved Saved) {
+                          UnwindSaved Saved, int64_t Offset, bool PSPRel) {
   if (Kind == EventKind::Prologue || Kind == EventKind::Body)
     HasRegion = true;
-  Events.push_back({Kind, Saved, Value, Seq});
+  Events.push_back({Kind, Saved, Value, Offset, PSPRel, Seq});
 }
 
 void UnwindProc::resolve(uint64_t Seq, uint64_t Point, uint64_t Slot) {
@@ -91,7 +91,7 @@ static void appendLabel(SmallVectorImpl<uint8_t> &Out, bool Copy,
   appendULEB(Out, Label);
 }
 
-std::string UnwindProc::encode(uint64_t EndSlot,
+std::string UnwindProc::encode(uint64_t EndSlot, bool HasPersonality,
                                SmallVectorImpl<uint8_t> &Out) {
   // The events at the end of the procedure have no instruction after them.
   resolve(UINT64_MAX, EndSlot, EndSlot);
@@ -177,13 +177,42 @@ std::string UnwindProc::encode(uint64_t EndSlot,
           return ".label_state and .copy_state must be in a body region";
         appendLabel(Desc, E.Kind == EventKind::CopyState, E.Value);
         break;
+      case EventKind::VFrame:
+        if (IsBody)
+          return ".vframe must be in a prologue region";
+        if (E.Value > 127)
+          return ".vframe needs a general register";
+        // P7 mem_stack_v, then P3 psp_gr, as GNU as writes them.
+        Desc.push_back(0xe1);
+        appendULEB(Desc, T);
+        Desc.push_back(0xb0);
+        Desc.push_back(uint8_t(E.Value));
+        break;
+      case EventKind::Spill: {
+        // X1 spill_sprel or spill_psprel of r4 to r7 (abreg 0 to 3). The
+        // offset field counts 4-byte words: sp + 4 * off, or
+        // psp + 16 - 4 * off (".spillpsp r, n" is at psp - n).
+        if (E.Value < 4 || E.Value > 7)
+          return ".spillsp and .spillpsp support r4 to r7 only";
+        int64_t Field = E.PSPRel ? E.Offset + 16 : E.Offset;
+        if (Field < 0 || Field % 4)
+          return "the spill offset must be a positive multiple of 4";
+        Desc.push_back(0xf9);
+        Desc.push_back(uint8_t((E.PSPRel ? 0x00 : 0x80) | E.Value));
+        appendULEB(Desc, T);
+        appendULEB(Desc, uint64_t(Field / 4));
+        break;
+      }
       }
     }
   }
 
-  // The header: version 1, no flags, the length in 8-byte words.
+  // The header: version 1, the E and U handler flags if a personality
+  // routine follows, the length in 8-byte words.
   uint64_t Words = alignTo(Desc.size(), 8) / 8;
   uint64_t Header = (uint64_t(1) << 48) | Words;
+  if (HasPersonality)
+    Header |= uint64_t(3) << 32;
   for (unsigned B = 0; B != 8; ++B)
     Out.push_back(uint8_t(Header >> (8 * B)));
   Out.append(Desc.begin(), Desc.end());

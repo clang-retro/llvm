@@ -40,6 +40,7 @@
 #define _LIBUNWIND_HIGHEST_DWARF_REGISTER_VE        143
 #define _LIBUNWIND_HIGHEST_DWARF_REGISTER_S390X     83
 #define _LIBUNWIND_HIGHEST_DWARF_REGISTER_LOONGARCH 64
+#define _LIBUNWIND_HIGHEST_DWARF_REGISTER_IA64      336
 
 #if defined(_LIBUNWIND_IS_NATIVE_ONLY)
 # if defined(__linux__)
@@ -212,6 +213,14 @@
 #endif
 #define _LIBUNWIND_HIGHEST_DWARF_REGISTER                                      \
   _LIBUNWIND_HIGHEST_DWARF_REGISTER_LOONGARCH
+#elif defined(__ia64__)
+// IA-64 frames are described by the unwind tables of the software
+// conventions (.IA_64.unwind), not by DWARF. The register numbers are those
+// of the UNW_IA64_* enumeration in libunwind.h.
+#define _LIBUNWIND_TARGET_IA64 1
+#define _LIBUNWIND_CONTEXT_SIZE 68
+#define _LIBUNWIND_CURSOR_SIZE 78
+#define _LIBUNWIND_HIGHEST_DWARF_REGISTER _LIBUNWIND_HIGHEST_DWARF_REGISTER_IA64
 #elif defined(__wasm__)
 // Unused
 #define _LIBUNWIND_CONTEXT_SIZE 0

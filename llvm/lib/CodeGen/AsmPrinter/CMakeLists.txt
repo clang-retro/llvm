@@ -3,6 +3,7 @@ add_llvm_component_library(LLVMAsmPrinter
   AddressPool.cpp
   AIXException.cpp
   ARMException.cpp
+  IA64Exception.cpp
   AsmPrinter.cpp
   AsmPrinterDwarf.cpp
   AsmPrinterInlineAsm.cpp

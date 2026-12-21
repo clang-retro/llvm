@@ -13,14 +13,16 @@ define i64 @fp_scratch(i64 %n) {
 ; CHECK:       // %bb.0:
 ; CHECK-NEXT:    .prologue
 ; CHECK-NEXT:    .save ar.pfs, r33
-; CHECK-NEXT:    alloc r33 = ar.pfs,0,3,1,0
+; CHECK-NEXT:    alloc r33 = ar.pfs,0,4,1,0
 ; CHECK-NEXT:    .save rp, r34
 ; CHECK-NEXT:    mov r34 = rp
-; CHECK-NEXT:    .fframe 32
+; CHECK-NEXT:    .vframe r35
+; CHECK-NEXT:    mov r35 = r12
 ; CHECK-NEXT:    add r12 = -32, r12
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    add r22 = 16, r12
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    .spillpsp r5, 16
 ; CHECK-NEXT:    st8 [r22] = r5
 ; CHECK-NEXT:    mov r5 = r12
 ; CHECK-NEXT:    .body

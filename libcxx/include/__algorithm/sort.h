@@ -50,10 +50,10 @@ _LIBCPP_PUSH_MACROS
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 
-// The branchless sort avoids mispredicted branches. The 8086 predicts no
-// branches and has no conditional moves, and its code is limited to 64 KiB,
-// so it uses the smaller sort.
-#if defined(__I86__)
+// The branchless sort avoids mispredicted branches. The 8086 and the 6502
+// predict no branches and have no conditional moves, and their code is
+// limited to 64 KiB, so they use the smaller sort.
+#if _LIBCPP_SMALL_TARGET
 template <class _Compare, class _Iter, class _Tp = typename iterator_traits<_Iter>::value_type>
 inline const bool __use_branchless_sort = false;
 #else
@@ -712,8 +712,9 @@ __partition_with_equals_on_left(_RandomAccessIterator __first, _RandomAccessIter
   return __first;
 }
 
-#if defined(__I86__)
-// The 8086's code is limited to 64 KiB, so it sorts with a small introsort:
+#if _LIBCPP_SMALL_TARGET
+// The code of the 8086 and the 6502 is limited to 64 KiB, so they sort with a
+// small introsort:
 // the median of three as the pivot, a Hoare partition that stops on equal
 // elements, insertion sort below 16 elements, and heap sort when the
 // recursion gets too deep. The general sort below unrolls sorting networks
@@ -887,7 +888,7 @@ void __introsort(_RandomAccessIterator __first,
     __first    = ++__i;
   }
 }
-#endif // defined(__I86__)
+#endif // _LIBCPP_SMALL_TARGET
 
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 template <class _Comp, class _RandomAccessIterator>

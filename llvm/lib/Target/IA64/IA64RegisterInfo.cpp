@@ -157,17 +157,24 @@ bool IA64RegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
   Offset += MF.getFrameInfo().getStackSize();
 
   MI.getOperand(FIOperandNum).ChangeToRegister(IA64::r22, false);
+  // The address of a prologue store (a spill of a preserved register) is
+  // part of the prologue too, so that the unwind prologue region holds it.
+  uint32_t Flags = MI.getFlags() & MachineInstr::FrameSetup;
   // Try to build pointer using a single ADDL instruction.
   if (Offset <= 8191 && Offset >= -8192) {
     BuildMI(MBB, II, DL, TII->get(IA64::ADDIMM22), IA64::r22)
         .addReg(BaseRegister)
-        .addImm(Offset);
+        .addImm(Offset)
+        .setMIFlags(Flags);
   } else {
     // Offset too big, materialize it using MOVL and emit a regular ADD.
-    BuildMI(MBB, II, DL, TII->get(IA64::MOVLIMM64), IA64::r22).addImm(Offset);
+    BuildMI(MBB, II, DL, TII->get(IA64::MOVLIMM64), IA64::r22)
+        .addImm(Offset)
+        .setMIFlags(Flags);
     BuildMI(MBB, II, DL, TII->get(IA64::ADD), IA64::r22)
         .addReg(BaseRegister)
-        .addReg(IA64::r22);
+        .addReg(IA64::r22)
+        .setMIFlags(Flags);
   }
 
   return false;

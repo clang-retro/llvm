@@ -65,4 +65,14 @@
 #  define _LIBCPP_BIG_ENDIAN
 #endif // __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
 
+// Small targets: a program has 64 KiB of code (the 8086 in 16-bit DOS) or
+// 64 KiB of memory for its code and data (the MOS 6502). On them, libc++
+// uses smaller algorithms, and keeps rarely used code out of programs that do
+// not use it.
+#if defined(__I86__) || defined(__mos__)
+#  define _LIBCPP_SMALL_TARGET 1
+#else
+#  define _LIBCPP_SMALL_TARGET 0
+#endif
+
 #endif // _LIBCPP___CONFIGURATION_PLATFORM_H

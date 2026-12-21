@@ -16,13 +16,18 @@ declare void @use(i32)
 
 define i32 @doublereturn(ptr %env) {
 ; CHECK-LABEL: doublereturn#:
-; Each callee-saved register is spilled to the frame before it is written.
-; Park gp/sp/rp in callee-saved r4/r6/r7 (not stacked regs) around the call.
-; CHECK: st8 {{\[}}{{r[0-9]+}}] = r4
+; The prologue spills each callee-saved register to the frame (with an unwind
+; directive) before the body writes it. Park gp/sp/rp in callee-saved r4/r6/r7
+; (not stacked regs) around the call.
+; CHECK: .spillpsp r4,
+; CHECK-NEXT: st8 {{\[}}{{r[0-9]+}}] = r4
+; CHECK: .spillpsp r6,
+; CHECK-NEXT: st8 {{\[}}{{r[0-9]+}}] = r6
+; CHECK: .spillpsp r7,
+; CHECK-NEXT: st8 {{\[}}{{r[0-9]+}}] = r7
+; CHECK: .body
 ; CHECK: mov r4 = r1
-; CHECK: st8 {{\[}}{{r[0-9]+}}] = r6
 ; CHECK: mov r6 = r12
-; CHECK: st8 {{\[}}{{r[0-9]+}}] = r7
 ; CHECK: mov r7 = rp
 ; CHECK: br.call.sptk rp = setjmp#
 ; CHECK: mov r1 = r4

@@ -30,16 +30,19 @@
 #  include <sys/time.h> // for gettimeofday and timeval
 #endif
 
-#if _LIBCPP_LIBC_LLVM_LIBC
+// The MOS (6502) C library has timespec_get, but no gettimeofday.
+#if _LIBCPP_LIBC_LLVM_LIBC || defined(__mos__)
 #  define _LIBCPP_HAS_TIMESPEC_GET
 #endif
 
+// Linux always has clock_gettime and CLOCK_MONOTONIC, also with a C library
+// that does not define _POSIX_TIMERS (picolibc's Linux layer).
 // OpenBSD, 32-bit OS/2, 32-bit DOS, AmigaOS, Atari TOS, NeXTSTEP, the original
 // Xbox (picolibc), AIX, SCO and GPU do not have a fully conformant suite of
 // POSIX timers (or not with picolibc), but they do have clock_gettime and
 // CLOCK_MONOTONIC which is all we need. 32-bit Mac OS X (PowerPC, and Intel
 // before 10.12) has no clock_gettime; it uses gettimeofday.
-#if (defined(__APPLE__) && !defined(__ppc__) && !defined(__i386__)) || defined(__gnu_hurd__) ||                        \
+#if (defined(__APPLE__) && !defined(__ppc__) && !defined(__i386__)) || defined(__gnu_hurd__) || defined(__linux__) ||  \
     defined(__OpenBSD__) || defined(__AMDGPU__) || defined(__NVPTX__) || (defined(__OS2__) && defined(__i386__)) ||    \
     (defined(__MSDOS__) && defined(__i386__)) || defined(__AMIGA__) || defined(__TOS__) || defined(__NeXT__) ||        \
     defined(_XBOX) || defined(_AIX) || defined(__SCO__) || (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)

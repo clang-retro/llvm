@@ -109,6 +109,13 @@ inline bool isNoOpWithoutInvoke(EHPersonality Pers) {
 
 LLVM_ABI bool canSimplifyInvokeNoUnwind(const Function *F);
 
+/// Return true if the unwind information of \p F must name its personality
+/// routine and hold a language-specific data area: \p F has landing pads
+/// (\p HasLandingPads), or it has a personality routine that is not a no-op
+/// without invokes and it needs an unwind table entry.
+LLVM_ABI bool needsPersonalityInUnwindInfo(const Function &F,
+                                           bool HasLandingPads);
+
 typedef TinyPtrVector<BasicBlock *> ColorVector;
 
 /// If an EH funclet personality is in use (see isFuncletEHPersonality),

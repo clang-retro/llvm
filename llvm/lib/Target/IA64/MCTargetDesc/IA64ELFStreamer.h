@@ -105,6 +105,12 @@ class IA64ELFStreamer : public MCELFStreamer {
     uint64_t NextFree = 0;
     /// Data of unknown size in the procedure prevents the slot counts.
     bool OffsetLost = false;
+    /// The personality routine (.personality), or null.
+    const MCSymbol *Personality = nullptr;
+    /// After .handlerdata: the end of the procedure, and its unwind
+    /// information, which .handlerdata wrote.
+    MCSymbol *End = nullptr;
+    MCSymbol *Info = nullptr;
   };
   std::optional<Procedure> Proc;
 
@@ -115,9 +121,14 @@ class IA64ELFStreamer : public MCELFStreamer {
   void advanceToAlignment(Align A, unsigned MaxBytes);
   /// The slot of the current section offset from the procedure start.
   uint64_t procSlot() const { return (*CurOffset - Proc->Start) / 16 * 3; }
-  /// Write the unwind table entry and the unwind information of the
-  /// procedure that ends at \p End.
-  void emitUnwindEntry(MCSymbol *End);
+  /// Write the unwind information block of the open procedure, which ends
+  /// at the current offset, and the personality routine after it. Leave the
+  /// information section as the current section. Return the symbol of the
+  /// block, or null after an error.
+  MCSymbol *emitUnwindInfo();
+  /// Write the unwind table entry of the open procedure, which ends at
+  /// \p End and has the information block \p Info.
+  void emitUnwindTableEntry(MCSymbol *End, MCSymbol *Info);
 
   /// Write one bundle of template \p T with the instructions of \p Work
   /// that \p Assign gives for each slot (-1 for a nop).
@@ -170,7 +181,13 @@ public:
   /// Record an unwind directive of the open procedure. It applies to the
   /// next instruction.
   void addUnwindEvent(IA64::UnwindProc::EventKind Kind, uint64_t Value = 0,
-                      IA64::UnwindSaved Saved = IA64::UnwindSaved::PFS);
+                      IA64::UnwindSaved Saved = IA64::UnwindSaved::PFS,
+                      int64_t Offset = 0, bool PSPRel = false);
+  /// Set the personality routine of the open procedure (.personality).
+  void setPersonality(const MCSymbol *Sym);
+  /// End the code of the open procedure and write its unwind information
+  /// (.handlerdata). The data up to .endp goes after the information.
+  void beginHandlerData();
 
   /// The overrides below write out the kept instructions first, then do the
   /// operation of MCELFStreamer: each one needs a bundle boundary.
@@ -220,6 +237,11 @@ public:
   void emitLabelState(unsigned N) override;
   void emitCopyState(unsigned N) override;
   void emitRestoreSP(unsigned ECount) override;
+  void emitVFrame(StringRef Reg) override;
+  void emitSpill(StringRef Reg, int64_t Offset, bool PSPRel) override;
+  void emitPersonality(const MCSymbol *Sym) override;
+  void emitHandlerData() override;
+  void emitCodeEnd() override;
 };
 
 /// Make the IA-64 object streamer.

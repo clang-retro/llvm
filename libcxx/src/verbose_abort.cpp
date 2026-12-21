@@ -24,12 +24,12 @@ extern "C" void android_set_abort_message(const char* msg);
 _LIBCPP_BEGIN_NAMESPACE_STD
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
-#if defined(__I86__)
-// The 8086 formats these messages itself. vfprintf would link the whole
-// floating-point printf (about 13 KB of 8086 code) into every program that
-// can abort. The messages use only %s and %d or %i with an int; anything
-// else is printed as written.
-static void __i86_vprint(const char* __fmt, va_list __ap) {
+// The 8086 and the MOS (6502) format these messages themselves. vfprintf
+// would link the whole printf (about 13 KB of 8086 code, and about 5 KB of
+// 6502 code) into every program that can abort. The messages use only %s and
+// %d or %i with an int; anything else is printed as written.
+#if _LIBCPP_SMALL_TARGET
+static void __small_vprint(const char* __fmt, va_list __ap) {
   for (;;) {
     const char* __p = __fmt;
     while (*__p && *__p != '%')
@@ -72,8 +72,8 @@ static void __i86_vprint(const char* __fmt, va_list __ap) {
   {
     va_list list;
     va_start(list, format);
-#if defined(__I86__)
-    __i86_vprint(format, list);
+#if _LIBCPP_SMALL_TARGET
+    __small_vprint(format, list);
 #else
     std::vfprintf(stderr, format, list);
 #endif

@@ -163,6 +163,15 @@ ABIArgInfo IA64ABIInfo::classifyArgumentType(QualType Ty,
     return ABIArgInfo::getDirect();
   }
 
+  // A C++ class that cannot be copied bit by bit (a non-trivial copy or move
+  // constructor or destructor) is passed by reference: the caller makes the
+  // temporary and passes its address in one slot (C++ ABI).
+  if (CGCXXABI::RecordArgABI RAA = getRecordArgABI(Ty, getCXXABI())) {
+    ++Slots;
+    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace(),
+                                   RAA == CGCXXABI::RAA_DirectInMemory);
+  }
+
   // Aggregates are passed by value. Empty aggregates take no slot.
   uint64_t Size = getContext().getTypeSize(Ty);
   if (Size == 0)

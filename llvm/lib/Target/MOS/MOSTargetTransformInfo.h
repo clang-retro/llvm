@@ -64,6 +64,29 @@ public:
   }
 
   bool strictInliningCosts() const override { return true; }
+
+  // IR passes must not make tail calls on their own: the call lowering makes
+  // a guaranteed (musttail) tail call only where supportsTailCallFor allows
+  // it. MOSLateOptimization turns other calls followed by a return into jumps
+  // where it can.
+  bool supportsTailCalls() const override { return false; }
+
+  /// Return true if the call lowering can make CB a guaranteed tail call (a
+  /// jump): CB returns nothing and has at most seven pointer arguments, which
+  /// go in imaginary registers. The epilogue of the caller does not change
+  /// these registers. CoroSplit uses this for the symmetric transfer between
+  /// coroutines.
+  bool supportsTailCallFor(const CallBase *CB) const override {
+    if (!CB->getType()->isVoidTy() || CB->getFunctionType()->isVarArg() ||
+        CB->arg_size() > 7)
+      return false;
+    for (const Value *Arg : CB->args()) {
+      const auto *PT = dyn_cast<PointerType>(Arg->getType());
+      if (!PT || PT->getAddressSpace() != 0)
+        return false;
+    }
+    return true;
+  }
 };
 
 } // end namespace llvm
