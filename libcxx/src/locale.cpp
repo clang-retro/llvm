@@ -1657,7 +1657,7 @@ static codecvt_base::result utf8_to_utf16(
       uint8_t c3 = frm_nxt[2];
       if ((c3 & 0xC0) != 0x80)
         return codecvt_base::error;
-      uint16_t t = static_cast<uint16_t>(((c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
+      uint16_t t = static_cast<uint16_t>((static_cast<uint32_t>(c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
       if (t > Maxcode)
         return codecvt_base::error;
       *to_nxt = t;
@@ -1763,7 +1763,7 @@ static codecvt_base::result utf8_to_utf16(
       uint8_t c3 = frm_nxt[2];
       if ((c3 & 0xC0) != 0x80)
         return codecvt_base::error;
-      uint16_t t = static_cast<uint16_t>(((c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
+      uint16_t t = static_cast<uint16_t>((static_cast<uint32_t>(c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
       if (t > Maxcode)
         return codecvt_base::error;
       *to_nxt = static_cast<uint32_t>(t);
@@ -2002,7 +2002,7 @@ static codecvt_base::result utf8_to_ucs4(
       uint8_t c3 = frm_nxt[2];
       if ((c3 & 0xC0) != 0x80)
         return codecvt_base::error;
-      uint32_t t = static_cast<uint32_t>(((c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
+      uint32_t t = static_cast<uint32_t>((static_cast<uint32_t>(c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
       if (t > Maxcode)
         return codecvt_base::error;
       *to_nxt = t;
@@ -2035,7 +2035,8 @@ static codecvt_base::result utf8_to_ucs4(
       uint8_t c4 = frm_nxt[3];
       if ((c4 & 0xC0) != 0x80)
         return codecvt_base::error;
-      uint32_t t = static_cast<uint32_t>(((c1 & 0x07) << 18) | ((c2 & 0x3F) << 12) | ((c3 & 0x3F) << 6) | (c4 & 0x3F));
+      uint32_t t = static_cast<uint32_t>((static_cast<uint32_t>(c1 & 0x07) << 18) |
+                                         (static_cast<uint32_t>(c2 & 0x3F) << 12) | ((c3 & 0x3F) << 6) | (c4 & 0x3F));
       if (t > Maxcode)
         return codecvt_base::error;
       *to_nxt = t;
@@ -2118,7 +2119,8 @@ static int utf8_to_ucs4_length(
       }
       if ((c3 & 0xC0) != 0x80 || (c4 & 0xC0) != 0x80)
         break;
-      if ((((c1 & 0x07u) << 18) | ((c2 & 0x3Fu) << 12) | ((c3 & 0x3Fu) << 6) | (c4 & 0x3Fu)) > Maxcode)
+      if (((static_cast<uint32_t>(c1 & 0x07u) << 18) | (static_cast<uint32_t>(c2 & 0x3Fu) << 12) | ((c3 & 0x3Fu) << 6) |
+           (c4 & 0x3Fu)) > Maxcode)
         break;
       frm_nxt += 4;
     } else {
@@ -2229,7 +2231,7 @@ static codecvt_base::result utf8_to_ucs2(
       uint8_t c3 = frm_nxt[2];
       if ((c3 & 0xC0) != 0x80)
         return codecvt_base::error;
-      uint16_t t = static_cast<uint16_t>(((c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
+      uint16_t t = static_cast<uint16_t>((static_cast<uint32_t>(c1 & 0x0F) << 12) | ((c2 & 0x3F) << 6) | (c3 & 0x3F));
       if (t > Maxcode)
         return codecvt_base::error;
       *to_nxt = t;
@@ -2367,7 +2369,8 @@ static codecvt_base::result utf16be_to_ucs4(
       uint16_t c2 = static_cast<uint16_t>((frm_nxt[2] << 8) | frm_nxt[3]);
       if ((c2 & 0xFC00) != 0xDC00)
         return codecvt_base::error;
-      uint32_t t = static_cast<uint32_t>(((((c1 & 0x03C0) >> 6) + 1) << 16) | ((c1 & 0x003F) << 10) | (c2 & 0x03FF));
+      uint32_t t = static_cast<uint32_t>((static_cast<uint32_t>(((c1 & 0x03C0) >> 6) + 1) << 16) |
+                                         (static_cast<uint32_t>(c1 & 0x003F) << 10) | (c2 & 0x03FF));
       if (t > Maxcode)
         return codecvt_base::error;
       *to_nxt = t;
@@ -2402,7 +2405,8 @@ static int utf16be_to_ucs4_length(
       uint16_t c2 = static_cast<uint16_t>((frm_nxt[2] << 8) | frm_nxt[3]);
       if ((c2 & 0xFC00) != 0xDC00)
         break;
-      uint32_t t = static_cast<uint32_t>(((((c1 & 0x03C0) >> 6) + 1) << 16) | ((c1 & 0x003F) << 10) | (c2 & 0x03FF));
+      uint32_t t = static_cast<uint32_t>((static_cast<uint32_t>(((c1 & 0x03C0) >> 6) + 1) << 16) |
+                                         (static_cast<uint32_t>(c1 & 0x003F) << 10) | (c2 & 0x03FF));
       if (t > Maxcode)
         break;
       frm_nxt += 4;
@@ -2481,7 +2485,8 @@ static codecvt_base::result utf16le_to_ucs4(
       uint16_t c2 = static_cast<uint16_t>((frm_nxt[3] << 8) | frm_nxt[2]);
       if ((c2 & 0xFC00) != 0xDC00)
         return codecvt_base::error;
-      uint32_t t = static_cast<uint32_t>(((((c1 & 0x03C0) >> 6) + 1) << 16) | ((c1 & 0x003F) << 10) | (c2 & 0x03FF));
+      uint32_t t = static_cast<uint32_t>((static_cast<uint32_t>(((c1 & 0x03C0) >> 6) + 1) << 16) |
+                                         (static_cast<uint32_t>(c1 & 0x003F) << 10) | (c2 & 0x03FF));
       if (t > Maxcode)
         return codecvt_base::error;
       *to_nxt = t;
@@ -2516,7 +2521,8 @@ static int utf16le_to_ucs4_length(
       uint16_t c2 = static_cast<uint16_t>((frm_nxt[3] << 8) | frm_nxt[2]);
       if ((c2 & 0xFC00) != 0xDC00)
         break;
-      uint32_t t = static_cast<uint32_t>(((((c1 & 0x03C0) >> 6) + 1) << 16) | ((c1 & 0x003F) << 10) | (c2 & 0x03FF));
+      uint32_t t = static_cast<uint32_t>((static_cast<uint32_t>(((c1 & 0x03C0) >> 6) + 1) << 16) |
+                                         (static_cast<uint32_t>(c1 & 0x003F) << 10) | (c2 & 0x03FF));
       if (t > Maxcode)
         break;
       frm_nxt += 4;

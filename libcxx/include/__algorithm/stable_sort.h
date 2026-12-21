@@ -212,12 +212,14 @@ template <class _Tp>
 constexpr unsigned __radix_sort_max_bound() {
   static_assert(__is_ordered_integer_representable_v<_Tp>);
   if constexpr (sizeof(_Tp) >= 8) {
-    return 1 << 15;
+    return 1u << 15;
   }
 
-  // 1 << 16 does not fit in a 16-bit unsigned (the 6502 and the 8086): use the
-  // largest unsigned there.
-  return (1ul << 16) > static_cast<unsigned>(-1) ? static_cast<unsigned>(-1) : static_cast<unsigned>(1ul << 16);
+  // On 16-bit targets, unsigned int cannot hold 1 << 16.
+  if constexpr (sizeof(unsigned) * __CHAR_BIT__ <= 16) {
+    return ~0u;
+  }
+  return 1u << 16;
 }
 #endif // _LIBCPP_STD_VER >= 17
 

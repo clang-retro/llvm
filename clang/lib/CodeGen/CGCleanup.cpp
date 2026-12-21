@@ -1319,9 +1319,19 @@ void CodeGenFunction::DeactivateCleanupBlock(EHScopeStack::stable_iterator C,
 }
 
 RawAddress CodeGenFunction::getNormalCleanupDestSlot() {
-  if (!NormalCleanupDest.isValid())
-    NormalCleanupDest =
-      CreateDefaultAlignTempAlloca(Builder.getInt32Ty(), "cleanup.dest.slot");
+  if (!NormalCleanupDest.isValid()) {
+    llvm::Type *Ty = Builder.getInt32Ty();
+    // FinishFunction promotes the slot of a coroutine to SSA values, and that
+    // needs a plain alloca. Only loads and stores use the slot, so it does not
+    // need a cast to the default address space (for example, near stack and
+    // far data on i8086).
+    if (isCoroutine())
+      NormalCleanupDest = CreateTempAllocaWithoutCast(
+          Ty, CharUnits::fromQuantity(CGM.getDataLayout().getPrefTypeAlign(Ty)),
+          "cleanup.dest.slot");
+    else
+      NormalCleanupDest = CreateDefaultAlignTempAlloca(Ty, "cleanup.dest.slot");
+  }
   return NormalCleanupDest;
 }
 

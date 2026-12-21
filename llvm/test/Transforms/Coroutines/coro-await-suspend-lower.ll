@@ -128,7 +128,7 @@ declare void @free(ptr)
 ; CHECK-NEXT:    [[INDEX_ADDR15:%.*]] = getelementptr inbounds i8, ptr [[HDL]], i64 16
 ; CHECK-NEXT:    store i2 -1, ptr [[INDEX_ADDR15]], align 1
 ; CHECK-NEXT:    [[TMP3:%.*]] = call ptr @await_suspend_wrapper_handle(ptr [[AWAITER_RELOAD_ADDR]], ptr [[HDL]])
-; CHECK-NEXT:    [[TMP4:%.*]] = call ptr @llvm.coro.subfn.addr.p0(ptr [[TMP3]], i8 0)
+; CHECK-NEXT:    [[TMP4:%.*]] = call ptr @llvm.coro.subfn.addr.p0.p0(ptr [[TMP3]], i8 0)
 ; CHECK-NEXT:    musttail call void [[TMP4]](ptr [[TMP3]])
 ; CHECK-NEXT:    ret void
 ; CHECK:       [[CLEANUP]]:

@@ -69,7 +69,7 @@ struct __murmur2_or_cityhash<_Size, 32> {
     }
     switch (__len) {
     case 3:
-      __h ^= static_cast<_Size>(__data[2] << 16);
+      __h ^= static_cast<_Size>(static_cast<uint32_t>(__data[2]) << 16);
       [[__fallthrough__]];
     case 2:
       __h ^= static_cast<_Size>(__data[1] << 8);
