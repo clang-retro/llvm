@@ -6495,17 +6495,11 @@
 #    error "__cpp_lib_generate_random should not be defined before c++26"
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_generator
-#      error "__cpp_lib_generator should be defined in c++23"
-#    endif
-#    if __cpp_lib_generator != 202207L
-#      error "__cpp_lib_generator should have the value 202207L in c++23"
-#    endif
-#  else
-#    ifdef __cpp_lib_generator
-#      error "__cpp_lib_generator should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_generator
+#    error "__cpp_lib_generator should be defined in c++23"
+#  endif
+#  if __cpp_lib_generator != 202207L
+#    error "__cpp_lib_generator should have the value 202207L in c++23"
 #  endif
 
 #  ifndef __cpp_lib_generic_associative_lookup
@@ -7130,17 +7124,11 @@
 #    error "__cpp_lib_ranges_cartesian_product should have the value 202207L in c++23"
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_ranges_chunk
-#      error "__cpp_lib_ranges_chunk should be defined in c++23"
-#    endif
-#    if __cpp_lib_ranges_chunk != 202202L
-#      error "__cpp_lib_ranges_chunk should have the value 202202L in c++23"
-#    endif
-#  else
-#    ifdef __cpp_lib_ranges_chunk
-#      error "__cpp_lib_ranges_chunk should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_ranges_chunk
+#    error "__cpp_lib_ranges_chunk should be defined in c++23"
+#  endif
+#  if __cpp_lib_ranges_chunk != 202202L
+#    error "__cpp_lib_ranges_chunk should have the value 202202L in c++23"
 #  endif
 
 #  ifndef __cpp_lib_ranges_chunk_by
@@ -7219,17 +7207,11 @@
 #    error "__cpp_lib_ranges_slice should not be defined before c++29"
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_ranges_slide
-#      error "__cpp_lib_ranges_slide should be defined in c++23"
-#    endif
-#    if __cpp_lib_ranges_slide != 202202L
-#      error "__cpp_lib_ranges_slide should have the value 202202L in c++23"
-#    endif
-#  else
-#    ifdef __cpp_lib_ranges_slide
-#      error "__cpp_lib_ranges_slide should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_ranges_slide
+#    error "__cpp_lib_ranges_slide should be defined in c++23"
+#  endif
+#  if __cpp_lib_ranges_slide != 202202L
+#    error "__cpp_lib_ranges_slide should have the value 202202L in c++23"
 #  endif
 
 #  ifndef __cpp_lib_ranges_starts_ends_with
@@ -8833,17 +8815,11 @@
 #    endif
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_generator
-#      error "__cpp_lib_generator should be defined in c++26"
-#    endif
-#    if __cpp_lib_generator != 202207L
-#      error "__cpp_lib_generator should have the value 202207L in c++26"
-#    endif
-#  else
-#    ifdef __cpp_lib_generator
-#      error "__cpp_lib_generator should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_generator
+#    error "__cpp_lib_generator should be defined in c++26"
+#  endif
+#  if __cpp_lib_generator != 202207L
+#    error "__cpp_lib_generator should have the value 202207L in c++26"
 #  endif
 
 #  ifndef __cpp_lib_generic_associative_lookup
@@ -9777,17 +9753,11 @@
 #    error "__cpp_lib_ranges_cartesian_product should have the value 202207L in c++26"
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_ranges_chunk
-#      error "__cpp_lib_ranges_chunk should be defined in c++26"
-#    endif
-#    if __cpp_lib_ranges_chunk != 202202L
-#      error "__cpp_lib_ranges_chunk should have the value 202202L in c++26"
-#    endif
-#  else
-#    ifdef __cpp_lib_ranges_chunk
-#      error "__cpp_lib_ranges_chunk should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_ranges_chunk
+#    error "__cpp_lib_ranges_chunk should be defined in c++26"
+#  endif
+#  if __cpp_lib_ranges_chunk != 202202L
+#    error "__cpp_lib_ranges_chunk should have the value 202202L in c++26"
 #  endif
 
 #  ifndef __cpp_lib_ranges_chunk_by
@@ -9890,17 +9860,11 @@
 #    error "__cpp_lib_ranges_slice should not be defined before c++29"
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_ranges_slide
-#      error "__cpp_lib_ranges_slide should be defined in c++26"
-#    endif
-#    if __cpp_lib_ranges_slide != 202202L
-#      error "__cpp_lib_ranges_slide should have the value 202202L in c++26"
-#    endif
-#  else
-#    ifdef __cpp_lib_ranges_slide
-#      error "__cpp_lib_ranges_slide should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_ranges_slide
+#    error "__cpp_lib_ranges_slide should be defined in c++26"
+#  endif
+#  if __cpp_lib_ranges_slide != 202202L
+#    error "__cpp_lib_ranges_slide should have the value 202202L in c++26"
 #  endif
 
 #  ifndef __cpp_lib_ranges_starts_ends_with
@@ -11630,17 +11594,11 @@
 #    endif
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_generator
-#      error "__cpp_lib_generator should be defined in c++29"
-#    endif
-#    if __cpp_lib_generator != 202207L
-#      error "__cpp_lib_generator should have the value 202207L in c++29"
-#    endif
-#  else
-#    ifdef __cpp_lib_generator
-#      error "__cpp_lib_generator should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_generator
+#    error "__cpp_lib_generator should be defined in c++29"
+#  endif
+#  if __cpp_lib_generator != 202207L
+#    error "__cpp_lib_generator should have the value 202207L in c++29"
 #  endif
 
 #  ifndef __cpp_lib_generic_associative_lookup
@@ -12601,17 +12559,11 @@
 #    error "__cpp_lib_ranges_cartesian_product should have the value 202207L in c++29"
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_ranges_chunk
-#      error "__cpp_lib_ranges_chunk should be defined in c++29"
-#    endif
-#    if __cpp_lib_ranges_chunk != 202202L
-#      error "__cpp_lib_ranges_chunk should have the value 202202L in c++29"
-#    endif
-#  else
-#    ifdef __cpp_lib_ranges_chunk
-#      error "__cpp_lib_ranges_chunk should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_ranges_chunk
+#    error "__cpp_lib_ranges_chunk should be defined in c++29"
+#  endif
+#  if __cpp_lib_ranges_chunk != 202202L
+#    error "__cpp_lib_ranges_chunk should have the value 202202L in c++29"
 #  endif
 
 #  ifndef __cpp_lib_ranges_chunk_by
@@ -12723,17 +12675,11 @@
 #    endif
 #  endif
 
-#  if !defined(_LIBCPP_VERSION)
-#    ifndef __cpp_lib_ranges_slide
-#      error "__cpp_lib_ranges_slide should be defined in c++29"
-#    endif
-#    if __cpp_lib_ranges_slide != 202202L
-#      error "__cpp_lib_ranges_slide should have the value 202202L in c++29"
-#    endif
-#  else
-#    ifdef __cpp_lib_ranges_slide
-#      error "__cpp_lib_ranges_slide should not be defined because it is unimplemented in libc++!"
-#    endif
+#  ifndef __cpp_lib_ranges_slide
+#    error "__cpp_lib_ranges_slide should be defined in c++29"
+#  endif
+#  if __cpp_lib_ranges_slide != 202202L
+#    error "__cpp_lib_ranges_slide should have the value 202202L in c++29"
 #  endif
 
 #  ifndef __cpp_lib_ranges_starts_ends_with

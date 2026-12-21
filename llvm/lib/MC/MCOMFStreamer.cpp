@@ -50,7 +50,9 @@ bool MCOMFStreamer::emitSymbolAttribute(MCSymbol *S, MCSymbolAttr Attribute) {
     Symbol->setBinding(ELF::STB_GLOBAL);
     return true;
   // An undefined weak symbol becomes a WKEXT weak external. OMF has no weak
-  // definitions, so a defined weak symbol is a plain public.
+  // definitions: a defined weak symbol in a section of its own is a "pick
+  // any" COMDAT, which a strong definition replaces, and elsewhere a plain
+  // public.
   case MCSA_Weak:
   case MCSA_WeakReference:
     getAssembler().registerSymbol(*Symbol);

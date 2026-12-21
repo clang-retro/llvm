@@ -17,7 +17,7 @@ puts it.
 | OS/2 2.0 to 4.x, ArcaOS | `i386-pc-os2` | ELF | JWlink or `wlink` | LX program or DLL | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
 | Win32s, NT 3.1 to 11, 95/98/ME | `i386-pc-windowsX.Y-gnu` (and `i486`, `i586`, `i686`, `x86_64`) | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
 | Windows CE 5.0 to 7, Windows Mobile 5 to 6.5 | `armv4t-pc-wince5.0-gnu` (and later ARM), `i486-pc-wince5.0-gnu`, `mipsel-pc-wince5.0-gnu`, `sh3-pc-wince5.0-gnu`, `sh4-pc-wince5.0-gnu` | COFF | lld | PE (subsystem Windows CE) | [wince-sdk](https://github.com/clang-retro/wince-sdk) |
-| AmigaOS (Kickstart 1.3 to 3.x) | `m68k-amigaos` | ELF | lld, then `llvm-elf2hunk` | Hunk executable | [amiga-sdk](https://clang-retro.github.io/amiga-sdk/) |
+| AmigaOS (Kickstart 1.3 to 3.x) | `m68k-amigaos` | ELF | lld with `amiga.ld`, then `llvm-elf2hunk` | Hunk executable | [amiga-sdk](https://clang-retro.github.io/amiga-sdk/) |
 | Atari ST, STe, TT, Falcon | `m68k-atari-tos` | ELF | lld with `tos.ld`, then `llvm-elf2tos` | GEMDOS PRG | [atari-sdk](https://clang-retro.github.io/atari-sdk/) |
 | Philips CD-i (CD-RTOS), OS-9/68K | `m68k-cdi`, `m68k-os9` | ELF | lld with `os9.ld`, then `llvm-elf2os9` | OS-9 program module | [cdi-sdk](https://clang-retro.github.io/cdi-sdk/) |
 | Classic Mac OS, 68k | `m68k-apple-macos` | ELF | `<triple>-ld` (Retro68) | application | [mac-sdk](https://clang-retro.github.io/mac-sdk/) |
@@ -154,6 +154,8 @@ result: `llvm-elf2hunk` writes an AmigaOS Hunk executable that
 Code is for the 68000 unless `-mcpu=` says otherwise. The Atari ABI is
 that of gcc's `m68k-atari-mint`: `int` is 32 bits and everything of two
 bytes or more is aligned to 2.
+Both have libc++, libc++abi and libunwind in the sysroot, with C++
+exceptions and RTTI on by default. Refer to [68k](m68k.md).
 
 ## OS-9/68K and the Philips CD-i
 

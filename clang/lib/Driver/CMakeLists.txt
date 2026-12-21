@@ -61,6 +61,7 @@ add_clang_library(clangDriver
   ToolChains/AmigaOS.cpp
   ToolChains/AtariTOS.cpp
   ToolChains/OS9.cpp
+  ToolChains/M68kSysroot.cpp
   ToolChains/AMDGPU.cpp
   ToolChains/AVR.cpp
   ToolChains/BareMetal.cpp
