@@ -1192,9 +1192,11 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind13Registers_arm16saveiWMMXControlEPj)
  * The m68k assembler of LLVM takes ";" as the start of a comment, so this
  * code does not use the macros of assembly.h, which use it as a separator.
  */
-  .globl __unw_getcontext
+  .globl SYMBOL_NAME(__unw_getcontext)
+#if !defined(__NeXT__)
   .type __unw_getcontext,@function
-__unw_getcontext:
+#endif
+SYMBOL_NAME(__unw_getcontext):
   move.l  (4,%sp), %a0
   movem.l %d0-%d7/%a0-%a6, (%a0)
   lea     (4,%sp), %a1
@@ -1202,7 +1204,9 @@ __unw_getcontext:
   move.l  (%sp), (64,%a0)
   clr.l   %d0
   rts
+#if !defined(__NeXT__)
   .size __unw_getcontext, .-__unw_getcontext
+#endif
 
 #elif defined(__or1k__)
 
@@ -1579,6 +1583,10 @@ DEFINE_LIBUNWIND_FUNCTION(__unw_getcontext)
   .weak_anti_dep unw_getcontext
   .set unw_getcontext, "#unw_getcontext"
   EXPORT_SYMBOL(unw_getcontext)
+#elif defined(__m68k__) && defined(__NeXT__)
+  /* ld_classic takes weak definitions only in coalesced sections. */
+  .globl SYMBOL_NAME(unw_getcontext)
+  SYMBOL_NAME(unw_getcontext) = SYMBOL_NAME(__unw_getcontext)
 #elif defined(__m68k__)
   .weak unw_getcontext
   .set unw_getcontext, __unw_getcontext

@@ -92,6 +92,21 @@ void NeXTSTEP::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
   addSystemInclude(DriverArgs, CC1Args, Dir);
 }
 
+/// Add the C++ libraries. The sysroot's libc++.a also holds libc++abi and
+/// libunwind, because ld_classic reads each archive one time, in order.
+/// For the same reason, libc++experimental.a, which calls into libc++,
+/// comes first.
+void NeXTSTEP::AddCXXStdlibLibArgs(const ArgList &Args,
+                                   ArgStringList &CmdArgs) const {
+  if (GetCXXStdlibType(Args) != ToolChain::CST_Libcxx) {
+    ToolChain::AddCXXStdlibLibArgs(Args, CmdArgs);
+    return;
+  }
+  if (Args.hasArg(options::OPT_fexperimental_library))
+    CmdArgs.push_back("-lc++experimental");
+  CmdArgs.push_back("-lc++");
+}
+
 /// Make the ld_classic link job builder.
 Tool *NeXTSTEP::buildLinker() const {
   return new tools::nextstep::Linker(*this);

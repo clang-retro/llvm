@@ -145,10 +145,15 @@ void msdos32::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    SmallVector<StringRef, 5> Names;
+    SmallVector<StringRef, 6> Names;
     // C++ programs also get the C++ library and the SjLj unwinder.
-    if (TC.ShouldLinkCXXStdlib(Args))
+    if (TC.ShouldLinkCXXStdlib(Args)) {
+      // -fexperimental-library: the time zone database and the other
+      // experimental parts of libc++.
+      if (Args.hasArg(options::OPT_fexperimental_library))
+        Names.push_back("c++experimental");
       Names.append({"c++", "c++abi", "unwind"});
+    }
     Names.append({"c", "clang_rt.builtins"});
     for (StringRef Name : Names)
       if (std::optional<std::string> Path = findLibrary(TC, Args, Name)) {

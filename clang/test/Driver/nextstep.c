@@ -36,6 +36,35 @@
 // RUN:   %s -o hello 2>&1 | FileCheck %s --check-prefix=LINK-I386
 // LINK-I386: "{{[^"]*}}ld_classic{{(.exe)?}}" "-arch" "i386" "-static" "-e" "start"
 
+// C++ uses the sysroot's libc++ headers, and links libc++.a (with libc++abi
+// and libunwind in it) before libc. The experimental library comes first,
+// because ld_classic reads each archive one time.
+// RUN: %clangxx -### --target=m68k-next-nextstep3 --sysroot=%S/Inputs/nextstep_tree \
+// RUN:   -x c++ %s -o hello 2>&1 | FileCheck %s --check-prefix=CXX
+// CXX: "-cc1" "-triple" "m68k-next-nextstep3"
+// CXX-SAME: "-internal-isystem" "{{[^"]*}}nextstep_tree{{/|\\\\}}usr{{/|\\\\}}include{{/|\\\\}}c++{{/|\\\\}}v1"
+// CXX-SAME: "-fcxx-exceptions" "-fexceptions"
+// CXX: "{{[^"]*}}ld_classic{{(.exe)?}}"
+// CXX-SAME: "{{[^"]*}}.o" "-lc++" "-lc"
+// RUN: %clangxx -### --target=i386-next-nextstep3 --sysroot=%S/Inputs/nextstep_tree \
+// RUN:   -fexperimental-library -x c++ %s -o hello 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXX-EXP
+// CXX-EXP: "{{[^"]*}}.o" "-lc++experimental" "-lc++" "-lc"
+
+// Thread-local variables are emulated (__emutls_get_address): NeXTSTEP has
+// no thread-local storage.
+// RUN: %clang -### -c --target=m68k-next-nextstep3 %s 2>&1 | FileCheck %s --check-prefix=TLS
+// RUN: %clang -### -c --target=i386-next-nextstep3 %s 2>&1 | FileCheck %s --check-prefix=TLS
+// TLS: "-femulated-tls"
+
+// On the 68020 and later, 32-bit atomic operations are lock-free (CAS).
+// RUN: %clang -E -dM --target=m68k-next-nextstep3 -x c /dev/null \
+// RUN:   | FileCheck %s --check-prefix=ATOMIC
+// ATOMIC: #define __GCC_ATOMIC_INT_LOCK_FREE 2
+// RUN: %clang -E -dM --target=m68k-next-nextstep3 -mcpu=68000 -x c /dev/null \
+// RUN:   | FileCheck %s --check-prefix=ATOMIC-68000
+// ATOMIC-68000: #define __GCC_ATOMIC_INT_LOCK_FREE 1
+
 // -r makes a relocatable object, without the start code or libraries.
 // RUN: %clang -### --target=m68k-next-nextstep3 --sysroot=%S/Inputs/nextstep_tree \
 // RUN:   -r %s -o part.o 2>&1 | FileCheck %s --check-prefix=RELOC

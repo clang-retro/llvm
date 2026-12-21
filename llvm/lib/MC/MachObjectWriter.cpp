@@ -762,6 +762,12 @@ bool MachObjectWriter::isSymbolRefDifferenceFullyResolvedImpl(
 
     bool hasReliableSymbolDifference = isX86_64();
     if (!hasReliableSymbolDifference) {
+      // The linker can replace a weak definition with one from another
+      // object file, so a reference to it always needs a relocation. Without
+      // .subsections_via_symbols (NeXTSTEP on 68k), the atom check below
+      // does not find this.
+      if (static_cast<const MCSymbolMachO &>(SA).isWeakDefinition())
+        return false;
       if (!SA.isInSection() || &SecA != &SecB ||
           (!SA.isTemporary() && FB.getAtom() != SA.getFragment()->getAtom() &&
            SubsectionsViaSymbols))

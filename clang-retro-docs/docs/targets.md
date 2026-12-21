@@ -273,3 +273,21 @@ static program. `llvm-ar` writes the index of a 68k archive in
 big-endian byte order, as `ld_classic` expects. NeXT's shared libraries
 are not used; picolibc's NeXTSTEP layer makes the BSD system calls
 (`trap #4` on the 68k, `lcall $0x2b,$0` on the i386).
+
+C++ uses libc++, libc++abi and libunwind from the sysroot. `clang++`
+adds `usr/include/c++/v1` and links `-lc++`, one archive that holds the
+three libraries, because `ld_classic` reads each archive one time, in
+order. C++ exceptions use DWARF unwind tables. `__TEXT,__eh_frame` is a
+regular section on NeXTSTEP, not a coalesced one, and the personality,
+LSDA, type information and FDE pointers are absolute, so `ld_classic`
+links them as it links other data. libunwind finds the section in the
+program's Mach-O header (`_mh_execute_header`).
+
+Thread-local variables use emulated TLS (`__emutls_get_address`, in
+compiler-rt's builtins), because NeXTSTEP has no thread-local storage.
+On the 68020 and later, atomic operations on 1, 2 and 4 bytes are
+lock-free (`cas`); on the 68000 and 68010 they call the `__atomic_*`
+functions. The 68k NeXTSTEP target does not use
+`.subsections_via_symbols`, so the Mach-O writer keeps the relocation of
+each branch to a weak definition: `ld_classic` can take that definition
+from another object.

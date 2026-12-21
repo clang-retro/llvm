@@ -783,6 +783,12 @@ static bool hasAccessingPromiseBeforeCB(const DominatorTree &DT,
       return true;
     }
 
+    // An addrspacecast does not write, but a user of it before CoroBegin can.
+    if (isa<AddrSpaceCastInst>(Inst))
+      return any_of(Inst->users(), [&](User *AU) {
+        return !DT.dominates(Shape.CoroBegin, cast<Instruction>(AU));
+      });
+
     return isa<StoreInst>(Inst) ||
            // It may take too much time to track the uses.
            // Be conservative about the case the use may escape.
@@ -820,7 +826,9 @@ collectPromiseAliasesBeforeCB(const DominatorTree &DT,
           report_fatal_error("Unable to handle an alias with unknown offset "
                              "created before CoroBegin.");
         NewOffset += GEPOffset;
-      } else if (!isa<BitCastInst>(I)) {
+      } else if (!isa<BitCastInst, AddrSpaceCastInst>(I)) {
+        // An addrspacecast is an alias too (for example, a cast of a near
+        // stack pointer to a far pointer on i8086).
         continue;
       }
       if (any_of(I->uses(),
@@ -921,8 +929,11 @@ static void buildFrameLayout(Function &F, const DominatorTree &DT,
   case coro::ABI::Switch: {
     // In the switch ABI, remember the function pointer and index field info.
     // Resume and Destroy function pointers are in the frame header.
+    // The resume pointer is a function pointer, which can be larger than a
+    // data pointer (for example, far code with near data on i8086).
     const DataLayout &DL = F.getDataLayout();
-    Shape.SwitchLowering.DestroyOffset = DL.getPointerSize();
+    Shape.SwitchLowering.DestroyOffset = DL.getPointerSize(
+        Shape.getSwitchResumePointerType()->getAddressSpace());
 
     auto IndexField = B.getLayoutField(*SwitchIndexFieldId);
     Shape.SwitchLowering.IndexType = SwitchIndexType;
@@ -1001,10 +1012,14 @@ static void createStoreIntoFrame(IRBuilder<> &Builder, Value *Def,
 }
 
 /// Returns a pointer into the coroutine frame at the offset where Orig is
-/// located.
+/// located. If CastToOrigType is true, the pointer has the type of Orig;
+/// otherwise it keeps the address space of the frame pointer. The frame can be
+/// in an address space that the allocas cannot address (for example, a far
+/// heap with near stack pointers on i8086), so a cast to the alloca's address
+/// space can lose information.
 static Value *createGEPToFramePointer(const FrameDataInfo &FrameData,
                                       IRBuilder<> &Builder, coro::Shape &Shape,
-                                      Value *Orig) {
+                                      Value *Orig, bool CastToOrigType = true) {
   uint64_t Offset = FrameData.getOffset(Orig);
   Value *Ptr = Builder.CreatePtrAddWithUnsignedOffset(
       Shape.FramePtr, Offset, "", GEPNoWrapFlags::inBounds());
@@ -1018,13 +1033,14 @@ static Value *createGEPToFramePointer(const FrameDataInfo &FrameData,
       auto *AlignMask = ConstantInt::get(IntPtrTy, AI->getAlign().value() - 1);
       PtrValue = Builder.CreateAdd(PtrValue, AlignMask);
       PtrValue = Builder.CreateAnd(PtrValue, Builder.CreateNot(AlignMask));
-      return Builder.CreateIntToPtr(PtrValue, AI->getType());
+      return Builder.CreateIntToPtr(PtrValue, CastToOrigType ? AI->getType()
+                                                             : Ptr->getType());
     }
     // If the type of Ptr is not equal to the type of AllocaInst, it implies
     // that the AllocaInst may be reused in the Frame slot of other AllocaInst.
     // Note: If the strategy dealing with alignment changes, this cast must be
     // refined
-    if (Ptr->getType() != Orig->getType())
+    if (CastToOrigType && Ptr->getType() != Orig->getType())
       Ptr = Builder.CreateAddrSpaceCast(Ptr, Orig->getType(),
                                         Orig->getName() + Twine(".cast"));
   }
@@ -1070,7 +1086,10 @@ static void handleAccessBeforeCoroBegin(const FrameDataInfo &FrameData,
                                         IRBuilder<> &Builder,
                                         AllocaInst *Alloca) {
   Value *Size = Builder.CreateAllocationSize(Builder.getInt64Ty(), Alloca);
-  auto *G = createGEPToFramePointer(FrameData, Builder, Shape, Alloca);
+  // Copy to the frame through a pointer in the frame's address space. A cast
+  // to the alloca's address space can lose information.
+  auto *G = createGEPToFramePointer(FrameData, Builder, Shape, Alloca,
+                                    /*CastToOrigType=*/false);
   Builder.CreateMemCpy(G, FrameData.getAlign(Alloca), Alloca,
                        Alloca->getAlign(), Size);
 }
@@ -1269,6 +1288,29 @@ static void insertSpills(const FrameDataInfo &FrameData, coro::Shape &Shape) {
 
     if (UsersToUpdate.empty())
       continue;
+
+    // An addrspacecast of the alloca to the frame's address space becomes
+    // the pointer into the frame, without a cast through the alloca's
+    // address space.
+    Value *FrameASPtr = nullptr;
+    llvm::erase_if(UsersToUpdate, [&](Instruction *I) {
+      auto *ASC = dyn_cast<AddrSpaceCastInst>(I);
+      if (!ASC || ASC->getDestTy() == Alloca->getType() ||
+          ASC->getDestTy() != Shape.FramePtr->getType())
+        return false;
+      if (!FrameASPtr)
+        FrameASPtr = createGEPToFramePointer(FrameData, Builder, Shape, Alloca,
+                                             /*CastToOrigType=*/false);
+      ASC->replaceAllUsesWith(FrameASPtr);
+      ASC->eraseFromParent();
+      return true;
+    });
+    if (UsersToUpdate.empty()) {
+      if (Alloca->user_empty())
+        Alloca->eraseFromParent();
+      continue;
+    }
+
     auto *G = createGEPToFramePointer(FrameData, Builder, Shape, Alloca);
     G->setName(Alloca->getName() + Twine(".reload.addr"));
 
@@ -1294,15 +1336,26 @@ static void insertSpills(const FrameDataInfo &FrameData, coro::Shape &Shape) {
     // CoroBegin, we recreate them after CoroBegin by applying the offset
     // to the pointer in the frame.
     for (const auto &Alias : A.Aliases) {
-      auto *FramePtr =
-          createGEPToFramePointer(FrameData, Builder, Shape, Alloca);
-      auto &Offset = *Alias.second;
+      // Start from the pointer in the frame's address space, so that an alias
+      // that is an addrspacecast to that address space gets the frame pointer
+      // itself, not a round trip through the alloca's address space.
+      auto *FramePtr = createGEPToFramePointer(
+          FrameData, Builder, Shape, Alloca, /*CastToOrigType=*/false);
+      // The offset has the index width of the alloca. The frame pointer can
+      // have a wider index (for example, a huge pointer on i8086), so extend
+      // the offset to the index width of the frame pointer.
+      const DataLayout &DL = F->getDataLayout();
+      APInt Offset = Alias.second->sextOrTrunc(
+          DL.getIndexTypeSizeInBits(FramePtr->getType()));
       auto ITy = IntegerType::get(C, Offset.getBitWidth());
       Value *AliasPtr =
           Builder.CreateInBoundsPtrAdd(FramePtr, ConstantInt::get(ITy, Offset));
       if (auto *CI = dyn_cast<CastInst>(Alias.first);
           CI && !CI->getType()->isPtrOrPtrVectorTy())
         AliasPtr = Builder.CreateCast(CI->getOpcode(), AliasPtr, CI->getType());
+      else if (AliasPtr->getType() != Alias.first->getType())
+        AliasPtr =
+            Builder.CreateAddrSpaceCast(AliasPtr, Alias.first->getType());
       Alias.first->replaceUsesWithIf(
           AliasPtr, [&](Use &U) { return DT.dominates(Shape.CoroBegin, U); });
     }

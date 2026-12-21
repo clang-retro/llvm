@@ -9,7 +9,7 @@
 
 ; CHECK-NOT:   __literal16
 ; CHECK:       .section __TEXT,__const
-; CHECK:       L_c:
+; CHECK:       {{[lL]}}_c:
 ; CHECK-NEXT:    .long 1
 ; OBJ-NOT:     __literal16
 define ptr @get() nounwind {

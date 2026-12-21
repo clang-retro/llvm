@@ -907,9 +907,11 @@ DEFINE_LIBUNWIND_FUNCTION(_ZN9libunwind13Registers_arm19restoreiWMMXControlEPj)
  * program counter on it, loads the registers, and returns to the new
  * program counter. A0 is loaded last, because it points to the state.
  */
-  .globl __libunwind_Registers_m68k_jumpto
+  .globl SYMBOL_NAME(__libunwind_Registers_m68k_jumpto)
+#if !defined(__NeXT__)
   .type __libunwind_Registers_m68k_jumpto,@function
-__libunwind_Registers_m68k_jumpto:
+#endif
+SYMBOL_NAME(__libunwind_Registers_m68k_jumpto):
   move.l  (4,%sp), %a0
   move.l  (60,%a0), %sp
   move.l  (64,%a0), -(%sp)
@@ -917,7 +919,9 @@ __libunwind_Registers_m68k_jumpto:
   movem.l (36,%a0), %a1-%a6
   move.l  (32,%a0), %a0
   rts
+#if !defined(__NeXT__)
   .size __libunwind_Registers_m68k_jumpto, .-__libunwind_Registers_m68k_jumpto
+#endif
 
 #elif defined(__or1k__)
 
