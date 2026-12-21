@@ -14,6 +14,7 @@
 #  pragma GCC system_header
 #endif
 
+#include <__concepts/arithmetic.h>
 #include <__concepts/same_as.h>
 #include <__config>
 #include <__cstddef/size_t.h>
@@ -95,6 +96,13 @@ consteval __arg_t __determine_arg_t() {
 }
 
 // Floating-point
+#  if _LIBCPP_FORMAT_FLOAT_AS_HANDLE
+// A handle: see _LIBCPP_FORMAT_FLOAT_AS_HANDLE in <__config>.
+template <class, floating_point _Tp>
+consteval __arg_t __determine_arg_t() {
+  return __arg_t::__handle;
+}
+#  else
 template <class, same_as<float> _Tp>
 consteval __arg_t __determine_arg_t() {
   return __arg_t::__float;
@@ -107,6 +115,7 @@ template <class, same_as<long double> _Tp>
 consteval __arg_t __determine_arg_t() {
   return __arg_t::__long_double;
 }
+#  endif
 
 // Char pointer
 template <class _Context, class _Tp>
