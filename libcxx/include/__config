@@ -91,8 +91,10 @@
 //      Use rand_s(), for use on Windows.
 //      When this option is used, the token passed to `std::random_device`'s
 //      constructor *must* be "/dev/urandom" -- anything else is an error.
+// NeXTSTEP has no random device. Its C library (picolibc with libsys) has
+// arc4random.
 #  if defined(__APPLE__) || defined(__FreeBSD__) || defined(__NetBSD__) || defined(__OpenBSD__) ||                     \
-      defined(__DragonFly__) || defined(__BIONIC__)
+      defined(__DragonFly__) || defined(__BIONIC__) || defined(__NeXT__)
 #    define _LIBCPP_USING_ARC4_RANDOM
 #  elif defined(__wasi__) || defined(__EMSCRIPTEN__) || defined(__AMIGA__) || defined(__TOS__) ||                        \
       defined(__MSDOS__) || (defined(__WINDOWS__) && defined(__I86__))

@@ -1480,11 +1480,14 @@ public:
     // variables in dyld; they came with 10.7.
     // The Windows CE loader does not use the TLS directory of a program.
     // The PowerPC back end has no native TLS for Windows NT.
+    // NeXTSTEP has no thread-local storage, and ld_classic does not know
+    // the thread-local sections of newer Mach-O files.
     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
            isOSWinCE() || isPPCWindowsNTABI() ||
            (isMacOSX() && (getArch() == ppc || getArch() == x86) &&
             isMacOSXVersionLT(10, 7)) ||
            isWindowsCygwinEnvironment() || isOHOSFamily() || isOSOS2() ||
+           isOSNeXTSTEP() ||
            (isOSMSDOS() && getArch() == x86) || isOSMacOSClassic() ||
            (isWindowsGNUEnvironment() && getOSMajorVersion() != 0 &&
             getOSMajorVersion() < 6);
