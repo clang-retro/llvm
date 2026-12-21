@@ -9,8 +9,11 @@
 #
 # The package is the clang-retro-linux-x86_64 artifact of the latest
 # successful "clang-retro toolchain" run on main, and for ppc-macos9 the
-# sysroots-macos-classic artifact of the same run. The tests are not built
-# per pull request: the schedule runs the full suite each night. A pull
+# sysroot-macos-classic.tar of the same run. It is in the artifact
+# sysroots-mac-cdi, or sysroots-macos-classic in runs before the small
+# sysroot jobs were combined; the pattern sysroots-mac* gets either.
+# The tests are not built per pull request: the schedule runs the full
+# suite each night. A pull
 # request runs a small part of the suite only when it changes this
 # workflow or libcxx/utils/clang-retro. A manual run can select a part of
 # the suite (lit paths) and a standard.
@@ -94,7 +97,8 @@ jobs:
       - uses: actions/download-artifact@v8
         if: matrix.target == 'ppc-macos9'
         with:
-          name: sysroots-macos-classic
+          pattern: sysroots-mac*
+          merge-multiple: true
           run-id: ${{ steps.package.outputs.run }}
           github-token: ${{ github.token }}
           path: dist
