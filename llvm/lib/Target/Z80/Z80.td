@@ -6,20 +6,34 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The Z80 backend covers the Intel 8080 and the Zilog Z80. The 8080's
-// instruction set is the base, and the Z80's additions (IX and IY, the CB,
-// ED, DD and FD groups, and relative jumps) are a subtarget feature.
+// The Z80 backend covers the Intel 8080, the Zilog Z80 and the Sharp SM83
+// (the CPU of the Game Boy). The 8080's instruction set is the base. The
+// Z80 adds IX and IY, the CB, ED, DD and FD groups, and relative jumps. The
+// SM83 has the relative jumps and the CB group of the Z80, but not the other
+// Z80 additions; it does not have some 8080 instructions (EX DE,HL,
+// EX (SP),HL, LD HL,(nn), LD (nn),HL, IN, OUT and the parity and sign
+// conditions), and it adds its own (LDH, LD A,(HL+), ADD SP,e, SWAP).
 //
 //===----------------------------------------------------------------------===//
 
 include "llvm/Target/Target.td"
 
+def FeatureJR : SubtargetFeature<"jr", "HasJR", "true",
+                                 "Relative jumps (JR)">;
+def FeatureCB : SubtargetFeature<"cb", "HasCB", "true",
+                                 "The CB group: bit operations and shifts">;
 def FeatureZ80 : SubtargetFeature<"z80", "HasZ80", "true",
-                                  "Zilog Z80 instructions">;
+                                  "Zilog Z80 instructions",
+                                  [FeatureJR, FeatureCB]>;
+def FeatureSM83 : SubtargetFeature<"sm83", "HasSM83", "true",
+                                   "Sharp SM83 (Game Boy) instructions",
+                                   [FeatureJR, FeatureCB]>;
 
 def : ProcessorModel<"i8080", NoSchedModel, []>;
 def : ProcessorModel<"i8085", NoSchedModel, []>;
 def : ProcessorModel<"z80", NoSchedModel, [FeatureZ80]>;
+def : ProcessorModel<"sm83", NoSchedModel, [FeatureSM83]>;
+def : ProcessorModel<"gbz80", NoSchedModel, [FeatureSM83]>;
 
 include "Z80RegisterInfo.td"
 include "Z80InstrInfo.td"

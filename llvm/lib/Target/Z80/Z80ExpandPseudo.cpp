@@ -15,6 +15,9 @@
 // The 8080 cannot address the stack except through HL (ADD HL,SP), so a
 // stack access needs HL. When HL, a scratch register or the carry flag hold
 // something live, the expansion saves them on the stack around the access.
+// The SM83 uses LD HL,SP+e and ADD SP,e for this where the offset fits in a
+// byte, and it has no EX DE,HL, LD HL,(nn) or LD (nn),HL: its expansions
+// copy through registers instead.
 //
 //===----------------------------------------------------------------------===//
 
@@ -26,6 +29,7 @@
 #include "llvm/CodeGen/LiveRegUnits.h"
 #include "llvm/CodeGen/MachineFunctionPass.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
+#include "llvm/Support/MathExtras.h"
 
 using namespace llvm;
 
@@ -59,16 +63,18 @@ class Builder {
 public:
   const LiveRegUnits &Live; // The registers live after the pseudo.
   int &Delta;               // How far SP is below its value after the prologue.
-  bool HasZ80;
+  bool HasZ80;              // IX, IY and the ED group.
+  bool HasCB;               // The CB group (the Z80 and the SM83).
+  bool HasSM83;             // The SM83: no EX DE,HL and no LD HL,(nn).
   bool IXFrame; // Stack objects are at IX + their offset - IXBias.
   int IXBias;
 
-  Builder(MachineInstr &MI, const TargetInstrInfo &TII,
-          const TargetRegisterInfo &TRI, const LiveRegUnits &Live, int &Delta,
-          bool HasZ80, int IXBias)
-      : MBB(*MI.getParent()), I(MI), DL(MI.getDebugLoc()), TII(TII), TRI(TRI),
-        Live(Live), Delta(Delta), HasZ80(HasZ80), IXFrame(IXBias >= 0),
-        IXBias(IXBias) {}
+  Builder(MachineInstr &MI, const Z80Subtarget &STI, const LiveRegUnits &Live,
+          int &Delta, int IXBias)
+      : MBB(*MI.getParent()), I(MI), DL(MI.getDebugLoc()),
+        TII(*STI.getInstrInfo()), TRI(*STI.getRegisterInfo()), Live(Live),
+        Delta(Delta), HasZ80(STI.hasZ80()), HasCB(STI.hasCB()),
+        HasSM83(STI.hasSM83()), IXFrame(IXBias >= 0), IXBias(IXBias) {}
 
   // R = (stack object at Off) and back, through IX.
   void ldFromIX(MCRegister R, int64_t Off) {
@@ -139,10 +145,21 @@ public:
     Delta -= 2;
   }
 
-  // HL = SP + Off, where Off is counted from SP after the prologue.
-  void addrToHL(int64_t Off) {
-    ld16i(Z80::HL, Off + Delta);
+  // HL = SP + V, with SP as it is now. It changes the flags.
+  void spPlusToHL(int64_t V) {
+    if (HasSM83 && isInt<8>(V)) {
+      build(Z80::LDHLSPe, Z80::HL).addImm(V);
+      return;
+    }
+    ld16i(Z80::HL, V);
     build(Z80::ADDHLSP, Z80::HL).addReg(Z80::HL).addReg(Z80::SP);
+  }
+  // HL = SP + Off, where Off is counted from SP after the prologue.
+  void addrToHL(int64_t Off) { spPlusToHL(Off + Delta); }
+  // Dst = Src for two register pairs, a byte at a time.
+  void ld16(MCRegister Dst, MCRegister Src) {
+    ld(lo(Dst), lo(Src));
+    ld(hi(Dst), hi(Src));
   }
 
   // An 8-bit register other than H, L and Not that is dead after the pseudo,
@@ -182,8 +199,7 @@ static bool isHalfOfHL(MCRegister R) { return R == Z80::H || R == Z80::L; }
 // result is ready.
 static void patchSavedA(Builder &B, int SavedAFOff) {
   // HL is free here: the callers restore it after this.
-  B.ld16i(Z80::HL, SavedAFOff + 1);
-  B.build(Z80::ADDHLSP, Z80::HL).addReg(Z80::HL).addReg(Z80::SP);
+  B.spPlusToHL(SavedAFOff + 1);
   B.stToHL(Z80::A);
 }
 
@@ -268,7 +284,7 @@ static void expandLD16(Builder &B, MCRegister Dst, int64_t Off) {
     B.ldFromHL(B.lo(P));
     B.incHL();
     B.ldFromHL(B.hi(P));
-    if (P == Z80::DE) {
+    if (P == Z80::DE && !B.HasSM83) {
       B.exDEHL();
     } else {
       B.ld(Z80::L, B.lo(P));
@@ -339,6 +355,24 @@ static void expandST16(Builder &B, int64_t Off, MCRegister Src) {
     B.stToHL(B.hi(Src));
     if (SaveHL)
       B.pop(Z80::HL);
+  } else if (B.HasSM83) {
+    // Copy the value into another pair, which is saved if it is live.
+    MCRegister P = B.deadPair(Z80::HL);
+    bool PushP = !P;
+    if (PushP) {
+      P = Z80::DE;
+      B.push(P);
+    }
+    B.ld16(P, Z80::HL);
+    bool SaveHL = B.isLive(Z80::HL);
+    B.addrToHL(Off);
+    B.stToHL(B.lo(P));
+    B.incHL();
+    B.stToHL(B.hi(P));
+    if (SaveHL)
+      B.ld16(Z80::HL, P);
+    if (PushP)
+      B.pop(P);
   } else {
     // Swap the value into DE, store it and swap back.
     bool SaveDE = B.isLive(Z80::DE);
@@ -382,6 +416,11 @@ static void expandLEA(Builder &B, MCRegister Dst, int64_t Off) {
 // SP += Amt, after a call.
 static void expandSPADJ(Builder &B, int64_t Amt) {
   bool FDead = !B.isLive(Z80::F);
+  if (B.HasSM83 && FDead && Amt > 2 && isInt<8>(Amt)) {
+    B.build(Z80::ADDSPe).addImm(Amt);
+    B.Delta -= Amt;
+    return;
+  }
   MCRegister P = B.deadPair();
   if (!P && !B.isLive(Z80::A) && FDead)
     P = Z80::AF;
@@ -401,8 +440,7 @@ static void expandSPADJ(Builder &B, int64_t Amt) {
       B.ld(B.lo(Save), Z80::L);
       B.ld(B.hi(Save), Z80::H);
     }
-    B.ld16i(Z80::HL, Amt);
-    B.build(Z80::ADDHLSP, Z80::HL).addReg(Z80::HL).addReg(Z80::SP);
+    B.spPlusToHL(Amt);
     B.build(Z80::LDSPHL, Z80::SP).addReg(Z80::HL);
     if (SaveHL) {
       B.ld(Z80::L, B.lo(Save));
@@ -415,6 +453,64 @@ static void expandSPADJ(Builder &B, int64_t Amt) {
   for (int64_t N = 0; N < Amt; ++N)
     B.build(Z80::INCSP);
   B.Delta -= Amt;
+}
+
+// R = (Addr) or (Addr) = R, 16 bits, on the SM83: through HL, which points
+// at the two bytes. INC HL changes no flag. A pair that the expansion needs
+// and that is live is saved on the stack.
+static void expandSM83Abs16(Builder &B, bool Load, MCRegister R,
+                            const MachineOperand &Addr) {
+  auto AddrToHL = [&] { B.build(Z80::LD16ri, Z80::HL).add(Addr); };
+  if (R != Z80::HL) {
+    bool SaveHL = B.isLive(Z80::HL);
+    if (SaveHL)
+      B.push(Z80::HL);
+    AddrToHL();
+    if (Load) {
+      B.ldFromHL(B.lo(R));
+      B.incHL();
+      B.ldFromHL(B.hi(R));
+    } else {
+      B.stToHL(B.lo(R));
+      B.incHL();
+      B.stToHL(B.hi(R));
+    }
+    if (SaveHL)
+      B.pop(Z80::HL);
+    return;
+  }
+  if (Load && !B.isLive(Z80::A)) {
+    AddrToHL();
+    B.ldFromHL(Z80::A);
+    B.incHL();
+    B.ldFromHL(Z80::H);
+    B.ld(Z80::L, Z80::A);
+    return;
+  }
+  // HL itself: the value goes through another pair.
+  MCRegister P = B.deadPair(Z80::HL);
+  bool PushP = !P;
+  if (PushP) {
+    P = Z80::DE;
+    B.push(P);
+  }
+  if (Load) {
+    AddrToHL();
+    B.ldFromHL(B.lo(P));
+    B.incHL();
+    B.ldFromHL(B.hi(P));
+    B.ld16(Z80::HL, P);
+  } else {
+    B.ld16(P, Z80::HL);
+    AddrToHL();
+    B.stToHL(B.lo(P));
+    B.incHL();
+    B.stToHL(B.hi(P));
+    if (B.isLive(Z80::HL))
+      B.ld16(Z80::HL, P);
+  }
+  if (PushP)
+    B.pop(P);
 }
 
 // A 16-bit operation a byte at a time through A: Dst = Dst op Src.
@@ -684,6 +780,10 @@ static bool expandMI(Builder &B, MachineInstr &MI) {
     MCRegister R = MI.getOperand(Load ? 0 : 1).getReg();
     const MachineOperand &Addr = MI.getOperand(Load ? 1 : 0);
     auto AddAddr = [&](MachineInstrBuilder MIB) { MIB.add(Addr); };
+    if (B.HasSM83) {
+      expandSM83Abs16(B, Load, R, Addr);
+      return true;
+    }
     if (R == Z80::HL) {
       if (Load)
         AddAddr(B.build(Z80::LDHLnn, Z80::HL));
@@ -729,23 +829,21 @@ static bool expandMI(Builder &B, MachineInstr &MI) {
     };
     if (Dst == Z80::HL) {
       AddHL(Src);
-    } else if (Dst == Z80::DE) {
+    } else if (Dst == Z80::DE && !B.HasSM83) {
       // EX DE,HL swaps the roles of DE and HL.
       B.exDEHL();
       AddHL(Src == Z80::HL ? Z80::DE : Src == Z80::DE ? Z80::HL : Src);
       B.exDEHL();
     } else {
-      // BC: the sum in HL, which is kept on the stack.
+      // BC (and DE on the SM83): the sum in HL, which is kept on the stack.
       B.push(Z80::HL);
       if (Src == Z80::HL) {
-        AddHL(Z80::BC);
+        AddHL(Dst);
       } else {
-        B.ld(Z80::H, Z80::B);
-        B.ld(Z80::L, Z80::C);
-        AddHL(Src == Z80::BC ? Z80::HL : Src);
+        B.ld16(Z80::HL, Dst);
+        AddHL(Src == Dst ? Z80::HL : Src);
       }
-      B.ld(Z80::B, Z80::H);
-      B.ld(Z80::C, Z80::L);
+      B.ld16(Dst, Z80::HL);
       B.pop(Z80::HL);
     }
     return true;
@@ -761,7 +859,7 @@ static bool expandMI(Builder &B, MachineInstr &MI) {
   case Z80::SRA16: {
     MCRegister R = MI.getOperand(0).getReg();
     bool Arith = MI.getOpcode() == Z80::SRA16;
-    if (B.HasZ80) {
+    if (B.HasCB) {
       B.build(Arith ? Z80::SRAr : Z80::SRLr, B.hi(R)).addReg(B.hi(R));
       B.build(Z80::RRr, B.lo(R)).addReg(B.lo(R));
       return true;
@@ -837,7 +935,6 @@ static bool changesSP(const MachineInstr &MI, int &Amount) {
 
 bool Z80ExpandPseudo::runOnMachineFunction(MachineFunction &MF) {
   const Z80Subtarget &STI = MF.getSubtarget<Z80Subtarget>();
-  const TargetInstrInfo &TII = *STI.getInstrInfo();
   const TargetRegisterInfo &TRI = *STI.getRegisterInfo();
   bool Changed = false;
 
@@ -867,7 +964,7 @@ bool Z80ExpandPseudo::runOnMachineFunction(MachineFunction &MF) {
     for (MachineInstr &MI : llvm::make_early_inc_range(*MBB)) {
       auto It = LiveAfter.find(&MI);
       if (It != LiveAfter.end()) {
-        Builder B(MI, TII, TRI, It->second, Delta, STI.hasZ80(), IXBias);
+        Builder B(MI, STI, It->second, Delta, IXBias);
         if (expandMI(B, MI)) {
           MI.eraseFromParent();
           Changed = true;

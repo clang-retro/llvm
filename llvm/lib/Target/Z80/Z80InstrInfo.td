@@ -77,6 +77,15 @@ def Z80hi : SDNode<"Z80ISD::HI", SDT_Z80Hi>;
 
 def HasZ80 : Predicate<"Subtarget->hasZ80()">,
              AssemblerPredicate<(all_of FeatureZ80), "Z80">;
+def HasJR : Predicate<"Subtarget->hasJR()">,
+            AssemblerPredicate<(all_of FeatureJR), "JR">;
+def HasCB : Predicate<"Subtarget->hasCB()">,
+            AssemblerPredicate<(all_of FeatureCB), "CB group">;
+def HasSM83 : Predicate<"Subtarget->hasSM83()">,
+              AssemblerPredicate<(all_of FeatureSM83), "SM83">;
+// The 8080 instructions that the SM83 does not have.
+def Not8080OnSM83 : Predicate<"!Subtarget->hasSM83()">,
+                    AssemblerPredicate<(all_of (not FeatureSM83)), "not SM83">;
 
 def imm8 : Operand<i8> {
   let EncoderMethod = "getImm8OpValue";
@@ -106,6 +115,16 @@ def pcrel8 : Operand<OtherVT> {
 def disp8 : Operand<i8> {
   let PrintMethod = "printDisp";
   let EncoderMethod = "getDisp8OpValue";
+}
+// The signed 8-bit offset of the SM83's ADD SP,e and LD HL,SP+e.
+def simm8 : Operand<i8> {
+  let EncoderMethod = "getImm8OpValue";
+  let OperandType = "OPERAND_IMMEDIATE";
+}
+def spoff8 : Operand<i8> {
+  let PrintMethod = "printDisp";
+  let EncoderMethod = "getImm8OpValue";
+  let OperandType = "OPERAND_IMMEDIATE";
 }
 def bitnum : Operand<i8>;
 def rstvec : Operand<i8> {
@@ -180,8 +199,12 @@ def LDArp : Z80Inst<1, (outs ACC:$dst), (ins BCDE:$ptr), "ld\t$dst, ($ptr)",
   let Inst{5-4} = ptr;
   let Inst{3-0} = 0b1010;
 }
+let Predicates = [Not8080OnSM83] in
 def LDAnn : Inn<3, 0x3A, (outs ACC:$dst), (ins addr16:$nn), "ld\t$dst, ($nn)",
                 [(set i8:$dst, (load absaddr:$nn))]>;
+let Predicates = [HasSM83] in
+def SMLDAnn : Inn<3, 0xFA, (outs ACC:$dst), (ins addr16:$nn),
+                  "ld\t$dst, ($nn)", [(set i8:$dst, (load absaddr:$nn))]>;
 }
 
 let mayStore = 1 in {
@@ -199,8 +222,12 @@ def LDrpA : Z80Inst<1, (outs), (ins BCDE:$ptr, ACC:$src), "ld\t($ptr), $src",
   let Inst{5-4} = ptr;
   let Inst{3-0} = 0b0010;
 }
+let Predicates = [Not8080OnSM83] in
 def LDnnA : Inn<3, 0x32, (outs), (ins addr16:$nn, ACC:$src), "ld\t($nn), $src",
                 [(store i8:$src, absaddr:$nn)]>;
+let Predicates = [HasSM83] in
+def SMLDnnA : Inn<3, 0xEA, (outs), (ins addr16:$nn, ACC:$src),
+                  "ld\t($nn), $src", [(store i8:$src, absaddr:$nn)]>;
 }
 } // hasSideEffects = 0
 
@@ -222,6 +249,10 @@ def LD16ri : Z80Inst<3, (outs GR16:$dst), (ins imm16:$nn), "ld\t$dst, $nn",
 }
 def LDSPnn : Inn<3, 0x31, (outs SPR:$dst), (ins imm16:$nn), "ld\t$dst, $nn">;
 
+let Defs = [SP] in
+def LDSPHL : I<1, 0xF9, (outs SPR:$dst), (ins HL16:$src), "ld\t$dst, $src">;
+
+let Predicates = [Not8080OnSM83] in {
 let mayLoad = 1 in
 def LDHLnn : Inn<3, 0x2A, (outs HL16:$dst), (ins addr16:$nn),
                  "ld\t$dst, ($nn)", []>;
@@ -229,14 +260,12 @@ let mayStore = 1 in
 def LDnnHL : Inn<3, 0x22, (outs), (ins addr16:$nn, HL16:$src),
                  "ld\t($nn), $src", []>;
 
-let Defs = [SP] in
-def LDSPHL : I<1, 0xF9, (outs SPR:$dst), (ins HL16:$src), "ld\t$dst, $src">;
-
 let Defs = [DE, HL], Uses = [DE, HL] in
 def EXDEHL : I<1, 0xEB, (outs), (ins), "ex\tde, hl">;
 
 let Defs = [HL], Uses = [HL, SP], mayLoad = 1, mayStore = 1 in
 def EXSPHL : I<1, 0xE3, (outs), (ins), "ex\t(sp), hl">;
+} // Predicates = [Not8080OnSM83]
 
 let Defs = [SP], Uses = [SP] in {
 let mayStore = 1 in {
@@ -410,8 +439,10 @@ let hasSideEffects = 1 in {
 def HALT : I<1, 0x76, (outs), (ins), "halt">;
 def DI : I<1, 0xF3, (outs), (ins), "di">;
 def EI : I<1, 0xFB, (outs), (ins), "ei">;
+let Predicates = [Not8080OnSM83] in {
 def INAn : In<2, 0xDB, (outs ACC:$dst), (ins imm8:$n), "in\t$dst, ($n)">;
 def OUTnA : In<2, 0xD3, (outs), (ins imm8:$n, ACC:$src), "out\t($n), $src">;
+}
 }
 
 let isBranch = 1, isTerminator = 1 in {
@@ -472,9 +503,9 @@ def RETcc : Z80Inst<1, (outs), (ins ccode:$cc), "ret\t$cc"> {
 // Z80 instructions
 //===----------------------------------------------------------------------===//
 
-let Predicates = [HasZ80] in {
-
-let isBranch = 1, isTerminator = 1, hasSideEffects = 0 in {
+// Relative jumps: the Z80 and the SM83.
+let Predicates = [HasJR], isBranch = 1, isTerminator = 1,
+    hasSideEffects = 0 in {
 let isBarrier = 1 in
 def JR : In<2, 0x18, (outs), (ins pcrel8:$n), "jr\t$n">;
 let Uses = [F] in
@@ -486,14 +517,21 @@ def JRcc : Z80Inst<2, (outs), (ins jrccode:$cc, pcrel8:$n), "jr\t$cc, $n"> {
   let Inst{10-8} = 0b000;
   let Inst{7-0} = n;
 }
-let Defs = [B], Uses = [B] in
-def DJNZ : In<2, 0x10, (outs), (ins pcrel8:$n), "djnz\t$n">;
 }
+
+let Predicates = [HasZ80] in {
+let isBranch = 1, isTerminator = 1, hasSideEffects = 0,
+    Defs = [B], Uses = [B] in
+def DJNZ : In<2, 0x10, (outs), (ins pcrel8:$n), "djnz\t$n">;
 
 let hasSideEffects = 0 in {
 let Defs = [BC, DE, HL], Uses = [BC, DE, HL] in
 def EXX : I<1, 0xD9, (outs), (ins), "exx">;
 }
+} // Predicates = [HasZ80]
+
+// The CB group (the Z80 and the SM83): rotates, shifts and bit operations.
+let Predicates = [HasCB] in {
 
 // The CB group: rotates, shifts and bit operations on a register or (HL).
 multiclass CBShift<bits<3> Op, string Mn> {
@@ -562,6 +600,9 @@ multiclass CBBit<bits<2> Op, string Mn> {
 defm RES : CBBit<0b10, "res">;
 defm SET : CBBit<0b11, "set">;
 } // hasSideEffects = 0
+} // Predicates = [HasCB]
+
+let Predicates = [HasZ80] in {
 
 // The ED group.
 let hasSideEffects = 0 in {
@@ -796,6 +837,69 @@ def CPIYd : Z80Inst<3, (outs), (ins ACC:$a, IYR:$xy, disp8:$d),
 }
 
 } // Predicates = [HasZ80]
+
+//===----------------------------------------------------------------------===//
+// SM83 instructions
+//===----------------------------------------------------------------------===//
+
+let Predicates = [HasSM83] in {
+
+let hasSideEffects = 0 in {
+// The loads through HL that then increment or decrement HL. The usual
+// syntax "ld a, (hl+)" is also accepted (Z80AsmParser).
+let Defs = [A, HL], Uses = [HL], mayLoad = 1 in {
+def LDIAHL : I<1, 0x2A, (outs), (ins), "ldi\ta, (hl)">;
+def LDDAHL : I<1, 0x3A, (outs), (ins), "ldd\ta, (hl)">;
+}
+let Defs = [HL], Uses = [A, HL], mayStore = 1 in {
+def LDIHLA : I<1, 0x22, (outs), (ins), "ldi\t(hl), a">;
+def LDDHLA : I<1, 0x32, (outs), (ins), "ldd\t(hl), a">;
+}
+
+// The loads of the high page (0xFF00 + n, 0xFF00 + C): the I/O registers
+// and HRAM.
+let mayLoad = 1 in {
+def LDHAn : In<2, 0xF0, (outs ACC:$dst), (ins imm8:$n), "ldh\t$dst, ($n)">;
+let Uses = [C] in
+def LDHAC : I<1, 0xF2, (outs ACC:$dst), (ins), "ldh\t$dst, (c)">;
+}
+let mayStore = 1 in {
+def LDHnA : In<2, 0xE0, (outs), (ins imm8:$n, ACC:$src), "ldh\t($n), $src">;
+let Uses = [C] in
+def LDHCA : I<1, 0xE2, (outs), (ins ACC:$src), "ldh\t(c), $src">;
+def SMLDnnSP : Inn<3, 0x08, (outs), (ins addr16:$nn, SPR:$src),
+                   "ld\t($nn), $src">;
+}
+
+// SP + e, with e in -128..127. Both set the H and C flags from the low
+// byte and clear Z and N.
+let Defs = [SP, F], Uses = [SP] in
+def ADDSPe : In<2, 0xE8, (outs), (ins simm8:$n), "add\tsp, $n">;
+let Defs = [F], Uses = [SP] in
+def LDHLSPe : In<2, 0xF8, (outs HL16:$dst), (ins spoff8:$n),
+                 "ld\t$dst, sp$n">;
+
+// SWAP exchanges the two halves of a byte.
+let Defs = [F] in {
+let Constraints = "$src = $dst" in
+def SWAPr : Z80Inst<2, (outs GR8:$dst), (ins GR8:$src), "swap\t$dst"> {
+  bits<3> dst;
+  let Inst{15-3} = 0b1100101100110;
+  let Inst{2-0} = dst;
+}
+let mayLoad = 1, mayStore = 1 in
+def SWAPHL : I<2, 0xCB36, (outs), (ins HL16:$ptr), "swap\t($ptr)">;
+}
+} // hasSideEffects = 0
+
+let hasSideEffects = 1 in {
+def STOP : I<2, 0x1000, (outs), (ins), "stop">;
+let isReturn = 1, isTerminator = 1, isBarrier = 1, Uses = [SP],
+    Defs = [SP] in
+def SMRETI : I<1, 0xD9, (outs), (ins), "reti">;
+}
+
+} // Predicates = [HasSM83]
 
 //===----------------------------------------------------------------------===//
 // Pseudo instructions

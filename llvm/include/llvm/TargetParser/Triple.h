@@ -126,7 +126,8 @@ public:
     ve,             // NEC SX-Aurora Vector Engine
     z80,            // Zilog Z80: z80
     i8080,          // Intel 8080 (and 8085): i8080, i8085
-    LastArchType = i8080
+    sm83,           // Sharp SM83 (Game Boy CPU): sm83, gbz80
+    LastArchType = sm83
   };
   enum SubArchType {
     NoSubArch,
@@ -1243,9 +1244,11 @@ public:
 
   bool isAVR() const { return getArch() == Triple::avr; }
 
-  /// Tests whether the target is the Z80 or the 8080, which share a backend.
+  /// Tests whether the target is the Z80, the 8080 or the SM83, which share
+  /// a backend.
   bool isZ80() const {
-    return getArch() == Triple::z80 || getArch() == Triple::i8080;
+    return getArch() == Triple::z80 || getArch() == Triple::i8080 ||
+           getArch() == Triple::sm83;
   }
 
   /// Tests whether the target is 32-bit LoongArch.

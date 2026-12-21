@@ -456,9 +456,11 @@ SDValue Z80TargetLowering::emitCompare(SDValue LHS, SDValue RHS,
   assert((VT == MVT::i8 || VT == MVT::i16) && "illegal comparison type");
 
   // x < 0 and x >= 0 (and x <= -1, x > -1) need only the sign bit: OR A
-  // with the high byte sets the S flag from it.
-  if (auto *C = dyn_cast<ConstantSDNode>(RHS)) {
-    const APInt &CV = C->getAPIntValue();
+  // with the high byte sets the S flag from it. The SM83 has no S flag; it
+  // uses the unsigned comparison below.
+  auto *SignC = dyn_cast<ConstantSDNode>(RHS);
+  if (SignC && !Subtarget.hasSM83()) {
+    const APInt &CV = SignC->getAPIntValue();
     bool Neg = (CC == ISD::SETLT && CV.isZero()) ||
                (CC == ISD::SETLE && CV.isAllOnes());
     bool NonNeg = (CC == ISD::SETGE && CV.isZero()) ||

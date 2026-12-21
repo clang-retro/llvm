@@ -935,10 +935,10 @@ set(i8086_SOURCES
   ${GENERIC_SOURCES}
 )
 
-# The Z80 and the 8080, for CP/M-80: 8-bit processors with 16-bit register
-# pairs. 16-bit multiplication, division and variable shifts are calls, in
-# assembly with 8080 instructions only; 32-bit shifts and multiplication are
-# calls too.
+# The Z80 and the 8080, for CP/M-80, and the SM83: 8-bit processors with
+# 16-bit register pairs. 16-bit multiplication, division and variable
+# shifts are calls, in assembly with 8080 instructions only; 32-bit shifts
+# and multiplication are calls too.
 set(z80_SOURCES
   ashlsi3.c
   ashrsi3.c
@@ -951,6 +951,9 @@ set(z80_SOURCES
   ${GENERIC_SOURCES}
 )
 set(i8080_SOURCES ${z80_SOURCES})
+# The SM83 (Game Boy CPU) runs the same files: they use 8080 instructions
+# only, and an SM83 form where the SM83 does not have one (EX DE,HL).
+set(sm83_SOURCES ${z80_SOURCES})
 
 # hexagon arch
 set(hexagon_SOURCES

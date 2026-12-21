@@ -14,6 +14,7 @@ class Target;
 
 Target &getTheZ80Target();
 Target &getTheI8080Target();
+Target &getTheSM83Target();
 
 } // namespace llvm
 
