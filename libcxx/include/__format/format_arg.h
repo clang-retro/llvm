@@ -127,12 +127,21 @@ decltype(auto) __visit_format_arg(_Visitor&& __vis, basic_format_arg<_Context> _
 #  else
     __libcpp_unreachable();
 #  endif
+#  if _LIBCPP_FORMAT_FLOAT_AS_HANDLE
+  // Floating-point values are handles (see <__config>): no visitor is made
+  // for them.
+  case __format::__arg_t::__float:
+  case __format::__arg_t::__double:
+  case __format::__arg_t::__long_double:
+    __libcpp_unreachable();
+#  else
   case __format::__arg_t::__float:
     return std::invoke(std::forward<_Visitor>(__vis), __arg.__value_.__float_);
   case __format::__arg_t::__double:
     return std::invoke(std::forward<_Visitor>(__vis), __arg.__value_.__double_);
   case __format::__arg_t::__long_double:
     return std::invoke(std::forward<_Visitor>(__vis), __arg.__value_.__long_double_);
+#  endif
   case __format::__arg_t::__const_char_type_ptr:
     return std::invoke(std::forward<_Visitor>(__vis), __arg.__value_.__const_char_type_ptr_);
   case __format::__arg_t::__string_view:
@@ -178,12 +187,21 @@ _Rp __visit_format_arg(_Visitor&& __vis, basic_format_arg<_Context> __arg) {
 #    else
     __libcpp_unreachable();
 #    endif
+#    if _LIBCPP_FORMAT_FLOAT_AS_HANDLE
+  // Floating-point values are handles (see <__config>): no visitor is made
+  // for them.
+  case __format::__arg_t::__float:
+  case __format::__arg_t::__double:
+  case __format::__arg_t::__long_double:
+    __libcpp_unreachable();
+#    else
   case __format::__arg_t::__float:
     return std::invoke_r<_Rp>(std::forward<_Visitor>(__vis), __arg.__value_.__float_);
   case __format::__arg_t::__double:
     return std::invoke_r<_Rp>(std::forward<_Visitor>(__vis), __arg.__value_.__double_);
   case __format::__arg_t::__long_double:
     return std::invoke_r<_Rp>(std::forward<_Visitor>(__vis), __arg.__value_.__long_double_);
+#    endif
   case __format::__arg_t::__const_char_type_ptr:
     return std::invoke_r<_Rp>(std::forward<_Visitor>(__vis), __arg.__value_.__const_char_type_ptr_);
   case __format::__arg_t::__string_view:

@@ -10,7 +10,9 @@
 // 286 or 386 calls these functions for every atomic operation. DOS and 16-bit
 // Windows programs run on one processor without preemptive threads, so only
 // an interrupt handler can come in between: each function turns interrupts
-// off while it works.
+// off while it works. 16-bit OS/2 programs run in ring 3, where CLI is a
+// general protection fault, and can have preemptive threads: there each
+// function holds the other threads of the process with DosEnterCritSec.
 //
 //===----------------------------------------------------------------------===//
 
@@ -18,6 +20,26 @@
 #include <stddef.h>
 #include <stdint.h>
 
+#ifdef __OS2__
+// DOSCALLS: suspend and resume the other threads of the process.
+unsigned short __far __pascal DOSENTERCRITSEC(void);
+unsigned short __far __pascal DOSEXITCRITSEC(void);
+
+/// Hold the other threads of the process. The result is for
+/// interrupts_restore().
+static inline uint16_t interrupts_off(void) {
+  DOSENTERCRITSEC();
+  return 0;
+}
+
+/// Let the other threads of the process run again.
+static inline void interrupts_restore(uint16_t flags) {
+  (void)flags;
+  DOSEXITCRITSEC();
+}
+#else
+/// Turn interrupts off. Returns the flags register, for
+/// interrupts_restore().
 static inline uint16_t interrupts_off(void) {
   uint16_t flags;
   __asm__ volatile("pushfw\n\t"
@@ -29,6 +51,7 @@ static inline uint16_t interrupts_off(void) {
   return flags;
 }
 
+/// Restore the interrupt flag that interrupts_off() saved.
 static inline void interrupts_restore(uint16_t flags) {
   __asm__ volatile("pushw %0\n\t"
                    "popfw"
@@ -36,6 +59,7 @@ static inline void interrupts_restore(uint16_t flags) {
                    : "r"(flags)
                    : "memory", "cc");
 }
+#endif
 
 static void copy(volatile char *dst, const volatile char *src, size_t size) {
   while (size--)

@@ -180,7 +180,7 @@ This file documents the feature test macros currently supported by libc++.
 | `__cpp_lib_format_ranges`                              | `202207L`       |
 | `__cpp_lib_formatters`                                 | *unimplemented* |
 | `__cpp_lib_forward_like`                               | `202207L`       |
-| `__cpp_lib_generator`                                  | *unimplemented* |
+| `__cpp_lib_generator`                                  | `202207L`       |
 | `__cpp_lib_invoke_r`                                   | `202106L`       |
 | `__cpp_lib_ios_noreplace`                              | `202207L`       |
 | `__cpp_lib_is_implicit_lifetime`                       | `202302L`       |
@@ -195,7 +195,7 @@ This file documents the feature test macros currently supported by libc++.
 | `__cpp_lib_ranges_as_const`                            | *unimplemented* |
 | `__cpp_lib_ranges_as_rvalue`                           | `202207L`       |
 | `__cpp_lib_ranges_cartesian_product`                   | `202207L`       |
-| `__cpp_lib_ranges_chunk`                               | *unimplemented* |
+| `__cpp_lib_ranges_chunk`                               | `202202L`       |
 | `__cpp_lib_ranges_chunk_by`                            | `202202L`       |
 | `__cpp_lib_ranges_contains`                            | `202207L`       |
 | `__cpp_lib_ranges_enumerate`                           | `202302L`       |
@@ -204,7 +204,7 @@ This file documents the feature test macros currently supported by libc++.
 | `__cpp_lib_ranges_iota`                                | `202202L`       |
 | `__cpp_lib_ranges_join_with`                           | `202202L`       |
 | `__cpp_lib_ranges_repeat`                              | `202207L`       |
-| `__cpp_lib_ranges_slide`                               | *unimplemented* |
+| `__cpp_lib_ranges_slide`                               | `202202L`       |
 | `__cpp_lib_ranges_starts_ends_with`                    | `202106L`       |
 | `__cpp_lib_ranges_stride`                              | `202207L`       |
 | `__cpp_lib_ranges_to_container`                        | `202202L`       |

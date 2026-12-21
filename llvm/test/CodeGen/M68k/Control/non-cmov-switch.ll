@@ -11,10 +11,10 @@ define internal void @select_i32(i32 %self, ptr nonnull %value) {
 ; M68000-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
 ; M68000-NEXT:    .cfi_offset %d2, -8
 ; M68000-NEXT:    cmpi.l #0, (8,%sp)
-; M68000-NEXT:    move.w %sr, %d2
+; M68000-NEXT:    sne %d2
 ; M68000-NEXT:    sne %d1
 ; M68000-NEXT:    move.l (12,%sp), %d0
-; M68000-NEXT:    move.w %d2, %ccr
+; M68000-NEXT:    cmpi.b #0, %d2
 ; M68000-NEXT:    bne .LBB0_2
 ; M68000-NEXT:  ; %bb.1: ; %start
 ; M68000-NEXT:    and.l #1, %d1
@@ -81,10 +81,10 @@ define internal void @select_i16(i16 %self, ptr nonnull %value) {
 ; M68000-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
 ; M68000-NEXT:    .cfi_offset %d2, -8
 ; M68000-NEXT:    cmpi.w #0, (10,%sp)
-; M68000-NEXT:    move.w %sr, %d2
+; M68000-NEXT:    sne %d2
 ; M68000-NEXT:    sne %d1
 ; M68000-NEXT:    move.l (12,%sp), %d0
-; M68000-NEXT:    move.w %d2, %ccr
+; M68000-NEXT:    cmpi.b #0, %d2
 ; M68000-NEXT:    bne .LBB1_2
 ; M68000-NEXT:  ; %bb.1: ; %start
 ; M68000-NEXT:    and.w #1, %d1
@@ -151,10 +151,10 @@ define internal void @select_i8(i8 %self, ptr nonnull %value) {
 ; M68000-NEXT:    movem.l %d2, (0,%sp) ; 8-byte Folded Spill
 ; M68000-NEXT:    .cfi_offset %d2, -8
 ; M68000-NEXT:    cmpi.b #0, (11,%sp)
-; M68000-NEXT:    move.w %sr, %d2
+; M68000-NEXT:    sne %d2
 ; M68000-NEXT:    sne %d1
 ; M68000-NEXT:    move.l (12,%sp), %d0
-; M68000-NEXT:    move.w %d2, %ccr
+; M68000-NEXT:    cmpi.b #0, %d2
 ; M68000-NEXT:    bne .LBB2_2
 ; M68000-NEXT:  ; %bb.1: ; %start
 ; M68000-NEXT:    and.b #1, %d1

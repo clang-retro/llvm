@@ -44,5 +44,6 @@ nav:
   - Z80 and 8080: z80.md
   - Tools: tools.md
   - Building: building.md
+  - libc++ tests in emulators: libcxx-tests.md
   - API reference: api/index.html
   - All clang-retro projects: https://clang-retro.github.io/
