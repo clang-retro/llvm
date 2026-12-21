@@ -32,7 +32,7 @@ using __cxx_contention_t _LIBCPP_NODEBUG = int32_t;
 using __cxx_contention_t _LIBCPP_NODEBUG = int32_t;
 #  elif defined(__APPLE__)
 using __cxx_contention_t _LIBCPP_NODEBUG = int64_t;
-#  elif defined(__FreeBSD__) && __SIZEOF_LONG__ == 8
+#  elif defined(__FreeBSD__) && __SIZEOF_LONG__ == 8 && !_LIBCPP_LIBC_NEWLIB
 using __cxx_contention_t _LIBCPP_NODEBUG = int64_t;
 #  elif defined(_AIX) && !defined(__64BIT__)
 using __cxx_contention_t _LIBCPP_NODEBUG = int32_t;

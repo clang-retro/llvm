@@ -217,7 +217,7 @@ typedef basic_fstream<wchar_t> wfstream;
 #      pragma GCC system_header
 #    endif
 
-#    if defined(_AIX)
+#    if _LIBCPP_AIX_LIBC
 // On AIX, fopen64/fseeko64/ftello64 are not guaranteed to always be declared, so we declare them
 // here. We use `__asm__` to avoid colliding with the declaration in the header in any way.
 extern "C" FILE* __libcpp_fopen64(const char*, const char*) __asm__("fopen64");
@@ -809,7 +809,7 @@ const wchar_t* basic_filebuf<_CharT, _Traits>::__make_mdwstring(ios_base::openmo
 
 template <class _CharT, class _Traits>
 FILE* basic_filebuf<_CharT, _Traits>::__fopen(const char* __name, const char* __mode) {
-#    if defined(_AIX)
+#    if _LIBCPP_AIX_LIBC
   return ::__libcpp_fopen64(__name, __mode);
 #    elif defined(__GLIBC__)
   return ::fopen64(__name, __mode);
@@ -1156,7 +1156,7 @@ int basic_filebuf<_CharT, _Traits>::__fseek(FILE* __file, pos_type __offset, int
   return fseeko(__file, __offset, __whence);
 #    elif _LIBCPP_LIBC_NEWLIB
   return fseek(__file, __offset, __whence);
-#    elif defined(_AIX)
+#    elif _LIBCPP_AIX_LIBC
   return ::__libcpp_fseeko64(__file, __offset, __whence);
 #    elif defined(__GLIBC__)
   return ::fseeko64(__file, __offset, __whence);
@@ -1175,7 +1175,7 @@ typename basic_filebuf<_CharT, _Traits>::pos_type basic_filebuf<_CharT, _Traits>
   return ftello(__file);
 #    elif _LIBCPP_LIBC_NEWLIB
   return ftell(__file);
-#    elif defined(_AIX)
+#    elif _LIBCPP_AIX_LIBC
   return ::__libcpp_ftello64(__file);
 #    elif defined(__GLIBC__)
   return ::ftello64(__file);

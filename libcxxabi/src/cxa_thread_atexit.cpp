@@ -8,7 +8,24 @@
 
 #include "cxxabi.h"
 
-#if !defined(_LIBCXXABI_HAS_NO_THREADS) && _LIBCXXABI_DEFINE_THREAD_ATEXIT
+#if defined(_LIBCXXABI_HAS_NO_THREADS) && _LIBCXXABI_DEFINE_THREAD_ATEXIT
+
+namespace __cxxabiv1 {
+extern "C" {
+
+int __cxa_atexit(void (*)(void*), void*, void*);
+
+// Without threads, the program has one thread. It ends when the program
+// ends, so the destructors of thread_local objects run then, with the
+// destructors of static objects (clang-retro's SCO and AIX PS/2 SDKs).
+_LIBCXXABI_FUNC_VIS int __cxa_thread_atexit(void (*dtor)(void*), void* obj, void* dso_symbol) throw() {
+  return __cxa_atexit(dtor, obj, dso_symbol);
+}
+
+} // extern "C"
+} // namespace __cxxabiv1
+
+#elif !defined(_LIBCXXABI_HAS_NO_THREADS) && _LIBCXXABI_DEFINE_THREAD_ATEXIT
 
 #include <__thread/support.h>
 #include <stdlib.h>

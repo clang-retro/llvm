@@ -13,7 +13,7 @@
 
 // XCOFF objects (AIX, and classic Mac OS on PowerPC) describe their frames
 // with the traceback table at the end of each function.
-#if defined(_AIX) || (defined(__powerpc__) && defined(macintosh))
+#if (defined(_AIX) && !defined(__ELF__)) || (defined(__powerpc__) && defined(macintosh))
 #define _LIBUNWIND_XCOFF 1
 #endif
 

@@ -42,7 +42,7 @@
 
 // Since Linux 4.5 and FreeBSD 13, but the Linux libc wrapper is only provided
 // by glibc >= 2.27, musl, and Bionic.
-#if _LIBCPP_GLIBC_PREREQ(2, 27) || _LIBCPP_HAS_MUSL_LIBC || defined(__FreeBSD__) ||                                    \
+#if _LIBCPP_GLIBC_PREREQ(2, 27) || _LIBCPP_HAS_MUSL_LIBC || (defined(__FreeBSD__) && !_LIBCPP_LIBC_NEWLIB) ||                                    \
     (defined(__BIONIC__) && __ANDROID_API__ >= 34)
 #  define _LIBCPP_FILESYSTEM_USE_COPY_FILE_RANGE
 #endif
@@ -763,7 +763,9 @@ void __permissions(const path& p, perms prms, perm_options opts, error_code* ec)
   }
   const auto real_perms = static_cast<detail::ModeT>(prms & perms::mask);
 
-#if defined(AT_SYMLINK_NOFOLLOW) && defined(AT_FDCWD)
+// newlib and picolibc declare fchmodat, but have it on few systems. On
+// Windows, posix_compat.h has its own fchmodat.
+#if defined(AT_SYMLINK_NOFOLLOW) && defined(AT_FDCWD) && (!_LIBCPP_LIBC_NEWLIB || defined(_WIN32))
   const int flags = set_sym_perms ? AT_SYMLINK_NOFOLLOW : 0;
   if (detail::fchmodat(AT_FDCWD, p.c_str(), real_perms, flags) == -1) {
     return err.report(detail::get_last_error());
@@ -828,8 +830,9 @@ bool __remove(const path& p, error_code* ec) {
 // The second implementation is used on platforms where `openat()` & friends are available,
 // and it threads file descriptors through recursive calls to avoid such race conditions.
 // 32-bit Mac OS X before 10.10 (PowerPC and Intel) and NeXTSTEP have no openat.
+// newlib and picolibc have openat and unlinkat on few systems.
 #if defined(_WIN32) || defined(__MVS__) || defined(__I86__) || defined(__NeXT__) ||                                   \
-    (defined(__APPLE__) && (defined(__ppc__) || defined(__i386__)))
+    (defined(__APPLE__) && (defined(__ppc__) || defined(__i386__))) || _LIBCPP_LIBC_NEWLIB
 #  define REMOVE_ALL_USE_DIRECTORY_ITERATOR
 #endif
 

@@ -37,16 +37,21 @@
 
 // Linux always has clock_gettime and CLOCK_MONOTONIC, also with a C library
 // that does not define _POSIX_TIMERS (picolibc's Linux layer).
-// OpenBSD, OS/2, DOS, AmigaOS, Atari TOS, NeXTSTEP, the original
-// Xbox (picolibc) and GPU do not have a fully conformant suite of POSIX timers,
-// but they do have clock_gettime and CLOCK_MONOTONIC which is all we need.
-// 32-bit Mac OS X (PowerPC, and Intel before 10.12) has no clock_gettime; it
-// uses gettimeofday.
-#if (defined(__APPLE__) && !defined(__ppc__) && !defined(__i386__)) || defined(__gnu_hurd__) || defined(__linux__) ||   \
-    defined(__OpenBSD__) || defined(__AMDGPU__) || defined(__NVPTX__) || defined(__OS2__) ||                          \
-    defined(__MSDOS__) || defined(__AMIGA__) || defined(__TOS__) || defined(__NeXT__) ||        \
-    defined(_XBOX) ||                                                                                                  \
-    (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
+// OpenBSD, 32-bit OS/2, 32-bit DOS, AmigaOS, Atari TOS, NeXTSTEP, the original
+// Xbox (picolibc), AIX, SCO and GPU do not have a fully conformant suite of
+// POSIX timers (or not with picolibc), but they do have clock_gettime and
+// CLOCK_MONOTONIC which is all we need. 32-bit Mac OS X (PowerPC, and Intel
+// before 10.12) has no clock_gettime; it uses gettimeofday.
+#if (defined(__APPLE__) && !defined(__ppc__) && !defined(__i386__)) || defined(__gnu_hurd__) || defined(__linux__) ||  \
+    defined(__OpenBSD__) || defined(__AMDGPU__) || defined(__NVPTX__) || (defined(__OS2__) && defined(__i386__)) ||    \
+    (defined(__MSDOS__) && defined(__i386__)) || defined(__AMIGA__) || defined(__TOS__) || defined(__NeXT__) ||        \
+    defined(_XBOX) || defined(_AIX) || defined(__SCO__) || (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
+#  define _LIBCPP_HAS_CLOCK_GETTIME
+#endif
+
+// 16-bit DOS and 16-bit OS/2 have clock_gettime and CLOCK_MONOTONIC in
+// picolibc too.
+#if !defined(_LIBCPP_HAS_CLOCK_GETTIME) && (defined(__MSDOS__) || defined(__OS2__))
 #  define _LIBCPP_HAS_CLOCK_GETTIME
 #endif
 
