@@ -1375,7 +1375,10 @@ static void emitFDESymbol(MCObjectStreamer &streamer, const MCSymbol &symbol,
   const MCExpr *v =
       asmInfo.getExprForFDESymbol(&symbol, symbolEncoding, streamer);
   unsigned size = getSizeForEncoding(streamer, symbolEncoding);
-  if (asmInfo.doDwarfFDESymbolsUseAbsDiff() && isEH)
+  // Only a PC-relative value is a difference. An absolute pointer (as on
+  // NeXTSTEP) is a symbol reference, which the linker relocates.
+  if (asmInfo.doDwarfFDESymbolsUseAbsDiff() && isEH &&
+      (symbolEncoding & 0x70) == dwarf::DW_EH_PE_pcrel)
     emitAbsValue(streamer, v, size);
   else
     streamer.emitValue(v, size);

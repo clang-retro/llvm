@@ -129,12 +129,18 @@ defm BSET : MxBIT<"bset", 0b111, 0b011>;
 defm BTST : MxBIT<"btst", 0b100, 0b000>;
 
 // Codegen patterns
+//
+// The bit number of the immediate forms must be a target constant (imm), so
+// that it stays an immediate operand. An MxOp operand here would keep the
+// constant as a separate node, which instruction selection puts in a
+// register: the instruction then has a register in its immediate operand,
+// and the encoder writes a wrong bit number.
 
 multiclass MxBITPatR<MxInst INSTd, MxInst INSTi, SDNode NODE> {
 def : Pat<(NODE MxType32d.VT:$dst, MxType32d.VT:$bitno),
           (INSTd MxType32d.ROp:$dst, MxType32d.ROp:$bitno)>;
 def : Pat<(NODE MxType32d.VT:$dst, MxType32d.IPat:$bitno),
-          (INSTi MxType32d.ROp:$dst, MxType32d.IOp:$bitno)>;
+          (INSTi MxType32d.ROp:$dst, imm:$bitno)>;
 }
 
 defm : MxBITPatR<BTST32dd, BTST32di, MxBtst>;
@@ -144,7 +150,7 @@ multiclass MxBITPatM<MxInst INSTd, MxInst INSTi, SDNode NODE, MxType TYPE,
 def : Pat<(NODE (TYPE.Load MEMPat:$dst), TYPE.VT:$bitno),
           (INSTd MEMOpd:$dst, TYPE.ROp:$bitno)>;
 def : Pat<(NODE (TYPE.Load MEMPat:$dst), TYPE.IPat:$bitno),
-          (INSTi MEMOpd:$dst, TYPE.IOp:$bitno)>;
+          (INSTi MEMOpd:$dst, imm:$bitno)>;
 }
 
 defm : MxBITPatM<BTST8qd, BTST8qi, MxBtst,

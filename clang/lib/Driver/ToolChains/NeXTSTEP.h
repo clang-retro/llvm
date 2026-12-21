@@ -35,7 +35,8 @@ public:
   /// for position-independent code, so -fPIC and -fPIE are ignored.
   bool isPICDefaultForced() const override { return true; }
   /// ld_classic cannot place the compact unwind section, and C programs need
-  /// no unwind tables.
+  /// no unwind tables. C++ functions that can throw still get their FDEs in
+  /// __TEXT,__eh_frame, which is a regular section on NeXTSTEP.
   UnwindTableLevel
   getDefaultUnwindTableLevel(const llvm::opt::ArgList &Args) const override {
     return UnwindTableLevel::None;
@@ -63,6 +64,8 @@ public:
   void AddClangCXXStdlibIncludeArgs(
       const llvm::opt::ArgList &DriverArgs,
       llvm::opt::ArgStringList &CC1Args) const override;
+  void AddCXXStdlibLibArgs(const llvm::opt::ArgList &Args,
+                           llvm::opt::ArgStringList &CmdArgs) const override;
 
   /// The name of the architecture for ld_classic's -arch option.
   const char *getLinkerArchName() const;

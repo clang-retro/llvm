@@ -88,7 +88,8 @@
 #define XSTR(a) STR(a)
 #define SYMBOL_NAME(name) XSTR(__USER_LABEL_PREFIX__) #name
 
-#if defined(__APPLE__)
+// NeXTSTEP and OPENSTEP also use Mach-O, with the same directives.
+#if defined(__APPLE__) || defined(__NeXT__)
 #if defined(_LIBUNWIND_HIDE_SYMBOLS)
 #define _LIBUNWIND_ALIAS_VISIBILITY(name) __asm__(".private_extern " name);
 #else
