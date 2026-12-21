@@ -6205,8 +6205,9 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
   }
 
   case X86ISD::SMUL:
-    // i16/i32/i64 are handled with isel patterns.
-    if (NVT != MVT::i8)
+    // i16/i32/i64 are handled with isel patterns, which use the two-operand
+    // IMUL of the 80386. Before the 80386, i16 uses the one-operand IMUL.
+    if (NVT != MVT::i8 && !(NVT == MVT::i16 && Subtarget->isPre386()))
       break;
     [[fallthrough]];
   case X86ISD::UMUL: {
@@ -6223,8 +6224,8 @@ void X86DAGToDAGISel::Select(SDNode *Node) {
       break;
     case MVT::i16:
       LoReg = X86::AX;
-      ROpc = X86::MUL16r;
-      MOpc = X86::MUL16m;
+      ROpc = Opcode == X86ISD::SMUL ? X86::IMUL16r : X86::MUL16r;
+      MOpc = Opcode == X86ISD::SMUL ? X86::IMUL16m : X86::MUL16m;
       break;
     case MVT::i32:
       LoReg = X86::EAX;

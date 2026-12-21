@@ -3074,6 +3074,12 @@ bool X86FastISel::fastLowerIntrinsicCall(const IntrinsicInst *II) {
         // X86::IMUL8r instruction.
         ResultReg = X86FastEmitMul(MULOpc[0], VT, X86::AL, LHSReg, RHSReg,
                                    /*LiveEFLAGS=*/true);
+      } else if (VT == MVT::i16 && Subtarget->isPre386()) {
+        // The two-operand IMUL16rr is a 386 instruction. The one-operand
+        // IMUL16r of the 8086 multiplies AX and sets OF when the product
+        // does not fit in AX.
+        ResultReg = X86FastEmitMul(X86::IMUL16r, VT, X86::AX, LHSReg, RHSReg,
+                                   /*LiveEFLAGS=*/true);
       } else {
         ResultReg =
             X86FastEmitLiveEFLAGS_rr(MULOpc[VT.SimpleTy - MVT::i8],

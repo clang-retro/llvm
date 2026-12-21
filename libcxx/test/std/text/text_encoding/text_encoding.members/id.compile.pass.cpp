@@ -17,6 +17,11 @@
 #include <text_encoding>
 #include <type_traits>
 
+// Compilers for the classic Mac OS predefine the macro Macintosh.
+#ifdef Macintosh
+#  undef Macintosh
+#endif
+
 using std::int_least32_t;
 
 static_assert(std::is_scoped_enum_v<std::text_encoding::id>);

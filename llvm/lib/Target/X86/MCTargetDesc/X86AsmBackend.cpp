@@ -717,8 +717,16 @@ void X86AsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
   // Currently only resolved PC-relative fixups are treated as signed. GAS
   // treats more as signed (e.g. unresolved R_X86_64_32S).
   // Unresolved fixups have unknown signedness to allow `jmp foo+0xffffffff`.
+  //
+  // In 16-bit code, IP arithmetic wraps within the 64 KB segment, so a 2-byte
+  // PC-relative displacement can reach any byte of the segment: a forward
+  // jump of more than 32 KB is a backward displacement. Allow unsigned values
+  // there too.
   if (Size && Size < 8) {
-    bool Signed = IsResolved && Fixup.isPCRel();
+    const MCSubtargetInfo *FSTI = F.getSubtargetInfo();
+    bool Wraps16 =
+        Size == 2 && FSTI && FSTI->hasFeature(X86::Is16Bit);
+    bool Signed = IsResolved && Fixup.isPCRel() && !Wraps16;
     uint64_t Mask = ~uint64_t(0) << (Size * 8 - (Signed ? 1 : 0));
     if ((Value & Mask) && (Signed ? (Value & Mask) != Mask : (-Value & Mask)))
       getContext().reportError(Fixup.getLoc(),

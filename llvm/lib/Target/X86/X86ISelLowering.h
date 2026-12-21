@@ -467,6 +467,10 @@ namespace llvm {
     getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                  StringRef Constraint, MVT VT) const override;
 
+    /// Returns false for a far address space of the 16-bit ABI: an inline asm
+    /// memory operand has a 16-bit offset only.
+    bool isInlineAsmMemoryAddressSpaceSupported(unsigned AS) const override;
+
     /// Return true if the addressing mode represented
     /// by AM is legal for this target, for a load/store of the specified type.
     bool isLegalAddressingMode(const DataLayout &DL, const AddrMode &AM,
