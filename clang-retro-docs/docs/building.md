@@ -3,7 +3,7 @@
 ## The toolchain package
 
 The [clang-retro toolchain
-package](https://clang-retro.github.io/dos-sdk/toolchain/) has a build of
+package](https://clang-retro.github.io/toolchain/toolchain/) has a build of
 this repository with every sysroot. Its nightly release is rebuilt from
 `main` here.
 

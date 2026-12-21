@@ -4,7 +4,7 @@ Each target has a toolchain in clang's driver, which finds the target's
 sysroot, picks the linker and turns the linked program into the system's
 executable format. The sysroot is `--sysroot=`, or by default a directory
 named after the target next to clang's `bin/` directory, which is where
-the [toolchain package](https://clang-retro.github.io/dos-sdk/toolchain/)
+the [toolchain package](https://clang-retro.github.io/toolchain/toolchain/)
 puts it.
 
 | System | Triple | Objects | Linker | Output | SDK |
