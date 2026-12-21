@@ -68,8 +68,12 @@ inline double __lgamma_r(double __d) _NOEXCEPT { return __builtin_lgamma(__d); }
 
 #else
 
+// The assembler name has the target's prefix for C names: "_" on Mach-O and on
+// some other targets, such as 16-bit DOS.
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
-#  if defined(_LIBCPP_OBJECT_FORMAT_MACHO)
+#  if defined(__USER_LABEL_PREFIX__)
+double __lgamma_r_shim(double, int*) _NOEXCEPT __asm__(_LIBCPP_TOSTRING(__USER_LABEL_PREFIX__) "lgamma_r");
+#  elif defined(_LIBCPP_OBJECT_FORMAT_MACHO)
 double __lgamma_r_shim(double, int*) _NOEXCEPT __asm__("_lgamma_r");
 #  else
 double __lgamma_r_shim(double, int*) _NOEXCEPT __asm__("lgamma_r");

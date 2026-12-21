@@ -149,7 +149,9 @@ class Emu2Target(Target):
     description = "i8086, DOS, large model (emu2)"
     clang_cfg = "dos.cfg"
     triple = "i8086-pc-msdos"
-    extra_flags = ["-mcmodel=large"]
+    # At -O0 many test programs are larger than the 640 KB of DOS memory or a
+    # 64 KB segment. -Os keeps them small, as real DOS programs are.
+    extra_flags = ["-mcmodel=large", "-Os"]
     sysroot = "i8086-msdos"
     libdir = "lib/large/eh"
 

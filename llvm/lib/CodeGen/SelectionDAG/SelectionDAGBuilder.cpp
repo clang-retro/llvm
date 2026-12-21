@@ -10795,8 +10795,11 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
         // See InlineAsm.h isUseOperandTiedToDef.
         Flag.clearMemConstraint();
         Flag.setMatchingOp(OpInfo.getMatchedOperand());
-        Info.AsmNodeOperands.push_back(DAG.getTargetConstant(
-            Flag, DL, TLI.getPointerTy(DAG.getDataLayout())));
+        // The flag word has 32 bits, as the other operand flags have: on a
+        // target with 16-bit pointers the matched operand number does not fit
+        // in the pointer type.
+        Info.AsmNodeOperands.push_back(
+            DAG.getTargetConstant(Flag, DL, MVT::i32));
         Info.AsmNodeOperands.push_back(Info.AsmNodeOperands[CurOp + 1]);
         break;
       }
@@ -10826,8 +10829,8 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
 
         // Add information to the INLINEASM node to know about this input.
         InlineAsm::Flag ResOpType(InlineAsm::Kind::Imm, Ops.size());
-        Info.AsmNodeOperands.push_back(DAG.getTargetConstant(
-            ResOpType, DL, TLI.getPointerTy(DAG.getDataLayout())));
+        Info.AsmNodeOperands.push_back(
+            DAG.getTargetConstant(ResOpType, DL, MVT::i32));
         llvm::append_range(Info.AsmNodeOperands, Ops);
         break;
       }

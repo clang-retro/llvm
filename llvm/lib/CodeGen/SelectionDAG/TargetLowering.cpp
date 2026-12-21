@@ -6771,6 +6771,11 @@ TargetLowering::ConstraintWeight
     case 'o': // offsettable memory operand
     case 'V': // non-offsettable memory operand
       weight = CW_Memory;
+      // The target cannot use this address in a memory operand.
+      if (info.isIndirect && CallOperandVal->getType()->isPointerTy() &&
+          !isInlineAsmMemoryAddressSpaceSupported(
+              CallOperandVal->getType()->getPointerAddressSpace()))
+        weight = CW_Invalid;
       break;
     case 'r': // general register.
     case 'g': // general register, memory operand or immediate integer.
@@ -6830,6 +6835,20 @@ TargetLowering::ConstraintGroup TargetLowering::getConstraintPreferences(
       continue;
 
     Ret.emplace_back(Code, CType);
+  }
+
+  // Drop the memory alternatives of an indirect operand whose address the
+  // target cannot use in an inline asm memory operand, if another alternative
+  // remains.
+  if (OpInfo.isIndirect && OpInfo.CallOperandVal &&
+      OpInfo.CallOperandVal->getType()->isPointerTy() &&
+      !isInlineAsmMemoryAddressSpaceSupported(
+          OpInfo.CallOperandVal->getType()->getPointerAddressSpace())) {
+    auto IsMemory = [](const ConstraintPair &P) {
+      return P.second == TargetLowering::C_Memory;
+    };
+    if (!llvm::all_of(Ret, IsMemory))
+      llvm::erase_if(Ret, IsMemory);
   }
 
   llvm::stable_sort(Ret, [](ConstraintPair a, ConstraintPair b) {
