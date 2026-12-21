@@ -1488,6 +1488,11 @@ module std {
     export *
   }
 
+  module generator {
+    header "generator"
+    export *
+  }
+
   module initializer_list {
     header "initializer_list"
     export *
@@ -1956,6 +1961,10 @@ module std {
       header "__ranges/chunk_by_view.h"
       export std.functional.bind_back
     }
+    module chunk_view {
+      header "__ranges/chunk_view.h"
+      export std.functional.bind_back
+    }
     module common_view                    { header "__ranges/common_view.h" }
     module concat_view                    { header "__ranges/concat_view.h" }
     module concepts                       { header "__ranges/concepts.h" }
@@ -2016,6 +2025,10 @@ module std {
     module size                           { header "__ranges/size.h" }
     module split_view {
       header "__ranges/split_view.h"
+      export std.functional.bind_back
+    }
+    module slide_view {
+      header "__ranges/slide_view.h"
       export std.functional.bind_back
     }
     module stride_view {
