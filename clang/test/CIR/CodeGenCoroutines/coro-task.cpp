@@ -191,7 +191,7 @@ VoidTask silly_task() {
 
 // OGCG: init.suspend:
 // OGCG:   %[[Save:.*]] = call token @llvm.coro.save.p0(ptr null)
-// OGCG:   call void @llvm.coro.await.suspend.void.p0.p0(ptr %[[SuspendAlwaysAddr]], ptr %[[CoroFrameAddr]], ptr @_Z10silly_taskv.__await_suspend_wrapper__init)
+// OGCG:   call void @llvm.coro.await.suspend.void.p0.p0.p0(ptr %[[SuspendAlwaysAddr]], ptr %[[CoroFrameAddr]], ptr @_Z10silly_taskv.__await_suspend_wrapper__init)
 // OGCG:   %[[TMP1:.*]] = call i8 @llvm.coro.suspend(token %[[Save]], i1 false)
 // OGCG:   switch i8 %[[TMP1]], label %coro.ret [
 // OGCG:     i8 0, label %init.ready
@@ -811,7 +811,7 @@ folly::coro::Task<void> yield1() {
 // OGCG:   br i1 %[[READY]], label %yield.ready, label %yield.suspend
 // OGCG: yield.suspend:
 // OGCG:   %[[SAVE:.*]] = call token @llvm.coro.save.p0(ptr null)
-// OGCG:   call void @llvm.coro.await.suspend.void.p0.p0({{.*}}, ptr @_Z6yield1v.__await_suspend_wrapper__yield)
+// OGCG:   call void @llvm.coro.await.suspend.void.p0.p0.p0({{.*}}, ptr @_Z6yield1v.__await_suspend_wrapper__yield)
 // OGCG:   %[[SUSP:.*]] = call i8 @llvm.coro.suspend(token %[[SAVE]], i1 false)
 // OGCG:   switch i8 %[[SUSP]], label %coro.ret [
 // OGCG-NEXT:     i8 0, label %yield.ready

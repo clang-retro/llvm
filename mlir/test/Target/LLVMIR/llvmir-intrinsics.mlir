@@ -1071,7 +1071,7 @@ llvm.func @coro_dead(%arg0: !llvm.ptr) {
 // CHECK-SAME:  ptr %[[SUSPEND_FUNC:[a-zA-Z0-9]+]]
 llvm.func @coro_await_suspend_void(%arg0: !llvm.ptr, %arg1: !llvm.ptr,
                                    %arg2: !llvm.ptr) {
-  // CHECK: call void @llvm.coro.await.suspend.void.p0.p0(ptr %[[AWAITER]], ptr %[[HANDLE]], ptr %[[SUSPEND_FUNC]])
+  // CHECK: call void @llvm.coro.await.suspend.void.p0.p0.p0(ptr %[[AWAITER]], ptr %[[HANDLE]], ptr %[[SUSPEND_FUNC]])
   llvm.intr.coro.await.suspend.void %arg0, %arg1, %arg2
     : !llvm.ptr, !llvm.ptr, !llvm.ptr
   llvm.return
@@ -1083,7 +1083,7 @@ llvm.func @coro_await_suspend_void(%arg0: !llvm.ptr, %arg1: !llvm.ptr,
 // CHECK-SAME:  ptr %[[SUSPEND_FUNC:[a-zA-Z0-9]+]]
 llvm.func @coro_await_suspend_bool(%arg0: !llvm.ptr, %arg1: !llvm.ptr,
                                    %arg2: !llvm.ptr) {
-  // CHECK: call i1 @llvm.coro.await.suspend.bool.p0.p0(ptr %[[AWAITER]], ptr %[[HANDLE]], ptr %[[SUSPEND_FUNC]])
+  // CHECK: call i1 @llvm.coro.await.suspend.bool.p0.p0.p0(ptr %[[AWAITER]], ptr %[[HANDLE]], ptr %[[SUSPEND_FUNC]])
   %0 = llvm.intr.coro.await.suspend.bool %arg0, %arg1, %arg2
     : (!llvm.ptr, !llvm.ptr, !llvm.ptr) -> i1
   llvm.return
@@ -1095,7 +1095,7 @@ llvm.func @coro_await_suspend_bool(%arg0: !llvm.ptr, %arg1: !llvm.ptr,
 // CHECK-SAME:  ptr %[[SUSPEND_FUNC:[a-zA-Z0-9]+]]
 llvm.func @coro_await_suspend_handle(%arg0: !llvm.ptr, %arg1: !llvm.ptr,
                                      %arg2: !llvm.ptr) {
-  // CHECK: call void @llvm.coro.await.suspend.handle.p0.p0(ptr %[[AWAITER]], ptr %[[HANDLE]], ptr %[[SUSPEND_FUNC]])
+  // CHECK: call void @llvm.coro.await.suspend.handle.p0.p0.p0(ptr %[[AWAITER]], ptr %[[HANDLE]], ptr %[[SUSPEND_FUNC]])
   llvm.intr.coro.await.suspend.handle %arg0, %arg1, %arg2
     : !llvm.ptr, !llvm.ptr, !llvm.ptr
   llvm.return
@@ -2179,9 +2179,9 @@ llvm.func @vector_scmp(%a: vector<4 x i32>, %b: vector<4 x i32>) -> vector<4 x i
 // CHECK-DAG: declare i1 @llvm.coro.done.p0(ptr readonly captures(none))
 // CHECK-DAG: declare i1 @llvm.coro.is_in_ramp()
 // CHECK-DAG: declare void @llvm.coro.dead.p0(ptr)
-// CHECK-DAG: declare void @llvm.coro.await.suspend.void.p0.p0(ptr, ptr, ptr)
-// CHECK-DAG: declare i1 @llvm.coro.await.suspend.bool.p0.p0(ptr, ptr, ptr)
-// CHECK-DAG: declare void @llvm.coro.await.suspend.handle.p0.p0(ptr, ptr, ptr)
+// CHECK-DAG: declare void @llvm.coro.await.suspend.void.p0.p0.p0(ptr, ptr, ptr)
+// CHECK-DAG: declare i1 @llvm.coro.await.suspend.bool.p0.p0.p0(ptr, ptr, ptr)
+// CHECK-DAG: declare void @llvm.coro.await.suspend.handle.p0.p0.p0(ptr, ptr, ptr)
 // CHECK-DAG: declare <8 x i32> @llvm.vp.sdiv.v8i32(<8 x i32>, <8 x i32>, <8 x i1>, i32)
 // CHECK-DAG: declare <8 x i32> @llvm.vp.udiv.v8i32(<8 x i32>, <8 x i32>, <8 x i1>, i32)
 // CHECK-DAG: declare <8 x i32> @llvm.vp.srem.v8i32(<8 x i32>, <8 x i32>, <8 x i1>, i32)

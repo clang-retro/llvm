@@ -1482,11 +1482,14 @@ public:
     // The PowerPC back end has no native TLS for Windows NT.
     // DOS has no thread pointer: the C library keeps the copies of each
     // thread (16-bit and 32-bit DOS).
+    // NeXTSTEP has no thread-local storage, and ld_classic does not know
+    // the thread-local sections of newer Mach-O files.
     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
            isOSWinCE() || isPPCWindowsNTABI() ||
            (isMacOSX() && (getArch() == ppc || getArch() == x86) &&
             isMacOSXVersionLT(10, 7)) ||
            isWindowsCygwinEnvironment() || isOHOSFamily() || isOSOS2() ||
+           isOSNeXTSTEP() ||
            (isOSMSDOS() && (getArch() == x86 || getArch() == i8086)) ||
            isOSMacOSClassic() ||
            (isWindowsGNUEnvironment() && getOSMajorVersion() != 0 &&

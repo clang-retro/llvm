@@ -1036,7 +1036,7 @@ def LLVM_CoroDeadOp : LLVM_IntrOp<"coro.dead", [], [0], [], 0> {
 }
 
 def LLVM_CoroAwaitSuspendVoidOp
-    : LLVM_IntrOp<"coro.await.suspend.void", [], [0, 1], [], 0> {
+    : LLVM_IntrOp<"coro.await.suspend.void", [], [0, 1, 2], [], 0> {
   let arguments = (ins LLVM_AnyPointer:$awaiter,
                        LLVM_AnyPointer:$frame,
                        LLVM_AnyPointer:$wrapper);
@@ -1048,7 +1048,7 @@ def LLVM_CoroAwaitSuspendVoidOp
 }
 
 def LLVM_CoroAwaitSuspendBoolOp
-    : LLVM_IntrOp<"coro.await.suspend.bool", [], [0, 1], [], 1> {
+    : LLVM_IntrOp<"coro.await.suspend.bool", [], [0, 1, 2], [], 1> {
   let arguments = (ins LLVM_AnyPointer:$awaiter,
                        LLVM_AnyPointer:$frame,
                        LLVM_AnyPointer:$wrapper);
@@ -1059,7 +1059,7 @@ def LLVM_CoroAwaitSuspendBoolOp
 }
 
 def LLVM_CoroAwaitSuspendHandleOp
-    : LLVM_IntrOp<"coro.await.suspend.handle", [], [0, 1], [], 0> {
+    : LLVM_IntrOp<"coro.await.suspend.handle", [], [0, 1, 2], [], 0> {
   let arguments = (ins LLVM_AnyPointer:$awaiter,
                        LLVM_AnyPointer:$frame,
                        LLVM_AnyPointer:$wrapper);
