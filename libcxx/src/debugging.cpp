@@ -10,7 +10,7 @@
 #  include "debugging/linux.ipp"
 #elif defined(__FreeBSD__) || defined(__APPLE__)
 #  include "debugging/bsd_like.ipp"
-#elif defined(_WIN32)
+#elif _LIBCPP_HAS_WIN32_API
 #  include "debugging/windows.ipp"
 #elif defined(_AIX)
 #  include "debugging/aix.ipp"

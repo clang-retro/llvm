@@ -72,13 +72,19 @@ createAlphaMCSubtargetInfo(const Triple &TT, StringRef CPU, StringRef FS) {
   return createAlphaMCSubtargetInfoImpl(TT, CPU, /*TuneCPU=*/CPU, FS);
 }
 
-/// Make the assembly syntax: COFF for Windows NT, else ELF.
+/// Make the assembly syntax: COFF for Windows NT, else ELF. At function
+/// entry the CFA is sp.
 static MCAsmInfo *createAlphaMCAsmInfo(const MCRegisterInfo &MRI,
                                        const Triple &TT,
                                        const MCTargetOptions &Options) {
+  MCAsmInfo *MAI;
   if (TT.isOSBinFormatCOFF())
-    return new AlphaCOFFMCAsmInfo(Options);
-  return new AlphaELFMCAsmInfo(TT, Options);
+    MAI = new AlphaCOFFMCAsmInfo(Options);
+  else
+    MAI = new AlphaELFMCAsmInfo(TT, Options);
+  MAI->addInitialFrameState(MCCFIInstruction::cfiDefCfa(
+      nullptr, MRI.getDwarfRegNum(Alpha::R30, true), 0));
+  return MAI;
 }
 
 /// Make the instruction printer.

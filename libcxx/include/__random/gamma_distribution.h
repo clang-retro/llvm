@@ -45,7 +45,7 @@ public:
   public:
     typedef gamma_distribution distribution_type;
 
-    explicit param_type(result_type __alpha = 1, result_type __beta = 1) : __alpha_(__alpha), __beta_(__beta) {}
+    explicit param_type(result_type __alpha_arg = 1, result_type __beta = 1) : __alpha_(__alpha_arg), __beta_(__beta) {}
 
     [[__nodiscard__]] result_type alpha() const { return __alpha_; }
     [[__nodiscard__]] result_type beta() const { return __beta_; }
@@ -63,9 +63,9 @@ public:
   // constructors and reset functions
 #ifndef _LIBCPP_CXX03_LANG
   gamma_distribution() : gamma_distribution(1) {}
-  explicit gamma_distribution(result_type __alpha, result_type __beta = 1) : __p_(param_type(__alpha, __beta)) {}
+  explicit gamma_distribution(result_type __alpha_arg, result_type __beta = 1) : __p_(param_type(__alpha_arg, __beta)) {}
 #else
-  explicit gamma_distribution(result_type __alpha = 1, result_type __beta = 1) : __p_(param_type(__alpha, __beta)) {}
+  explicit gamma_distribution(result_type __alpha_arg = 1, result_type __beta = 1) : __p_(param_type(__alpha_arg, __beta)) {}
 #endif
   explicit gamma_distribution(const param_type& __p) : __p_(__p) {}
   void reset() {}
@@ -160,11 +160,11 @@ basic_istream<_CharT, _Traits>& operator>>(basic_istream<_CharT, _Traits>& __is,
   __save_flags<_CharT, _Traits> __lx(__is);
   typedef basic_istream<_CharT, _Traits> _Istream;
   __is.flags(_Istream::dec | _Istream::skipws);
-  result_type __alpha;
+  result_type __alpha_arg;
   result_type __beta;
-  __is >> __alpha >> __beta;
+  __is >> __alpha_arg >> __beta;
   if (!__is.fail())
-    __x.param(param_type(__alpha, __beta));
+    __x.param(param_type(__alpha_arg, __beta));
   return __is;
 }
 

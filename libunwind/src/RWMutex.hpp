@@ -13,7 +13,10 @@
 #ifndef __RWMUTEX_HPP__
 #define __RWMUTEX_HPP__
 
-#if defined(_WIN32)
+#if defined(_LIBUNWIND_HAS_NO_THREADS)
+#elif defined(_LIBUNWIND_USE_C11_THREADS)
+#include <threads.h>
+#elif defined(_WIN32)
 #include <windows.h>
 #elif !defined(_LIBUNWIND_HAS_NO_THREADS)
 #include <pthread.h>
@@ -32,6 +35,29 @@ public:
   bool unlock_shared() { return true; }
   bool lock() { return true; }
   bool unlock() { return true; }
+};
+
+#elif defined(_LIBUNWIND_USE_C11_THREADS)
+
+// A system with only the C11 thread functions of its C library (the
+// original Xbox). The lock is held only briefly, and a mtx_t would need
+// mtx_init for the global locks, so this is a spin lock, shared or not.
+class _LIBUNWIND_HIDDEN RWMutex {
+public:
+  bool lock_shared() { return lock(); }
+  bool unlock_shared() { return unlock(); }
+  bool lock() {
+    while (__atomic_exchange_n(&_lock, 1, __ATOMIC_ACQUIRE) != 0)
+      thrd_yield();
+    return true;
+  }
+  bool unlock() {
+    __atomic_store_n(&_lock, 0, __ATOMIC_RELEASE);
+    return true;
+  }
+
+private:
+  int _lock = 0;
 };
 
 #elif defined(_WIN32) && defined(_WIN32_WINNT) && _WIN32_WINNT < 0x0600

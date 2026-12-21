@@ -37,7 +37,7 @@
 // MIPS-SAME: "-msoft-float"
 // MIPS-SAME: "-mfloat-abi" "soft"
 // MIPS-SAME: "-femulated-tls"
-// MIPS-SAME: "-exception-model=sjlj"
+// MIPS-SAME: "-exception-model=dwarf"
 // MIPS: "-m" "mipspe"
 // MIPS-SAME: "--subsystem" "windowsce"
 // MIPS-SAME: "--image-base" "0x10000"

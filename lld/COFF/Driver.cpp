@@ -2796,6 +2796,10 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
       symtab.addAbsolute("__data_end__", 0);
       symtab.addAbsolute("__bss_start__", 0);
       symtab.addAbsolute("__bss_end__", 0);
+      symtab.addAbsolute(symtab.mangle("__eh_frame_start"), 0);
+      symtab.addAbsolute(symtab.mangle("__eh_frame_end"), 0);
+      symtab.addAbsolute(symtab.mangle("__eh_frame_hdr_start"), 0);
+      symtab.addAbsolute(symtab.mangle("__eh_frame_hdr_end"), 0);
     }
     if (config->debug || config->buildIDHash != BuildIDHash::None)
       if (symtab.findUnderscore("__buildid"))

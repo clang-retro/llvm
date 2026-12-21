@@ -31,7 +31,10 @@
   #if defined(__aarch64__) || defined(__arm64__) || defined(__arm64e__)
     #define _LIBUNWIND_TRACE_RET_INJECT 1
   #endif
-#elif defined(_WIN32)
+#elif defined(_WIN32) && !defined(_LIBUNWIND_IS_BAREMETAL)
+  // A Windows target without a module list (the original Xbox, and Windows
+  // CE where it uses DWARF unwind tables) is built as bare metal: the
+  // program gives the bounds of its .eh_frame section (see AddressSpace.hpp).
   #ifdef __SEH__
     #define _LIBUNWIND_SUPPORT_SEH_UNWIND 1
   #else
@@ -128,7 +131,7 @@
     (!defined(__APPLE__) && defined(__arm__)) || defined(__aarch64__) ||       \
     defined(__mips__) || defined(__riscv) || defined(__hexagon__) ||           \
     defined(__sparc__) || defined(__s390x__) || defined(__loongarch__) ||          \
-    defined(__m68k__)
+    defined(__m68k__) || defined(__sh__) || defined(__alpha__)
 #if !defined(_LIBUNWIND_BUILD_SJLJ_APIS)
 #define _LIBUNWIND_BUILD_ZERO_COST_APIS
 #endif
