@@ -17,20 +17,23 @@ define i64 @indirect_returns_twice(ptr %fp, i64 %v) {
 ; CHECK-NEXT:    .fframe 64
 ; CHECK-NEXT:    add r12 = -64, r12
 ; CHECK-NEXT:    ;;
-; CHECK-NEXT:    .body
 ; CHECK-NEXT:    add r22 = 56, r12
-; CHECK-NEXT:    adds r3 = 8, r32
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    .spillpsp r4, 8
 ; CHECK-NEXT:    st8 [r22] = r4
 ; CHECK-NEXT:    add r22 = 48, r12
-; CHECK-NEXT:    mov r4 = r1
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    .spillpsp r6, 16
 ; CHECK-NEXT:    st8 [r22] = r6
 ; CHECK-NEXT:    add r22 = 40, r12
-; CHECK-NEXT:    mov r6 = r12
 ; CHECK-NEXT:    ;;
+; CHECK-NEXT:    .spillpsp r7, 24
 ; CHECK-NEXT:    st8 [r22] = r7
+; CHECK-NEXT:    .body
 ; CHECK-NEXT:    add r22 = 32, r12
+; CHECK-NEXT:    adds r3 = 8, r32
+; CHECK-NEXT:    mov r4 = r1
+; CHECK-NEXT:    mov r6 = r12
 ; CHECK-NEXT:    mov r7 = rp
 ; CHECK-NEXT:    ;;
 ; CHECK-NEXT:    st8 [r22] = r33

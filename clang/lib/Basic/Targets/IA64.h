@@ -77,6 +77,12 @@ public:
   // don't offer __int128 (which would also require an i128 datalayout entry).
   bool hasInt128Type() const override { return false; }
 
+  // The unwinder passes the exception object and the selector to a landing
+  // pad in r15 and r16 (GCC's EH_RETURN_DATA_REGNO: r15 to r18).
+  int getEHDataRegisterNumber(unsigned RegNo) const override {
+    return RegNo < 4 ? int(15 + RegNo) : -1;
+  }
+
 private:
   CPUKind getCPUKind(StringRef Name) const;
 };

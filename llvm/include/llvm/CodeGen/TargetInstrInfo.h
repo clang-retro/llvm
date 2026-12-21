@@ -938,6 +938,11 @@ public:
                                 MachineDominatorTree *MDT) {
       return false;
     }
+
+    /// Return false if only expandSchedule can expand the loop, for example
+    /// a loop that does not end with a count (a while loop). The pipeliner
+    /// then leaves the loop as it is when it cannot call expandSchedule.
+    virtual bool canUseGenericExpander() { return true; }
   };
 
   /// Analyze loop L, which must be a single-basic-block loop, and if the

@@ -329,6 +329,12 @@ bool WindowScheduler::initialize() {
     return false;
   };
   auto PLI = TII->analyzeLoopForPipelining(MBB);
+  // The window scheduler expands the loop with ModuloScheduleExpander. Some
+  // loops only the target can expand (see canUseGenericExpander).
+  if (PLI && !PLI->canUseGenericExpander()) {
+    LLVM_DEBUG(dbgs() << "Only the target can expand the loop!\n");
+    return false;
+  }
   for (auto &MI : *MBB) {
     if (MI.isDebugOrPseudoInstr() || MI.isTerminator())
       continue;

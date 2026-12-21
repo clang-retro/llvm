@@ -31,7 +31,14 @@
 #  endif
 #endif
 
-#ifdef __linux__
+// picolibc's Linux layer has user-mode threads on one kernel thread: a
+// futex wait would stop all of them. It uses the baseline (a timed backoff
+// that lets the other threads run).
+#if defined(__linux__) && !defined(__PICOLIBC__)
+#  define _LIBCPP_ATOMIC_WAIT_LINUX_FUTEX
+#endif
+
+#ifdef _LIBCPP_ATOMIC_WAIT_LINUX_FUTEX
 
 #  include <linux/futex.h>
 #  include <sys/syscall.h>
@@ -89,7 +96,7 @@ _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
 struct NoTimeout {};
 
-#ifdef __linux__
+#ifdef _LIBCPP_ATOMIC_WAIT_LINUX_FUTEX
 
 template <std::size_t _Size, class MaybeTimeout>
 static void __platform_wait_on_address(void const* __ptr, void const* __val, MaybeTimeout maybe_timeout_ns) {
@@ -384,7 +391,7 @@ static void __platform_wait_on_address(void const* __ptr, void const* __val, May
 template <std::size_t _Size>
 static void __platform_wake_by_address(void const*, bool) {}
 
-#endif // __linux__
+#endif // _LIBCPP_ATOMIC_WAIT_LINUX_FUTEX
 
 // =============================
 // Local hidden helper functions

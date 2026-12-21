@@ -26,6 +26,9 @@ class Z80TargetMachine;
 
 class Z80Subtarget : public Z80GenSubtargetInfo {
   bool HasZ80 = false;
+  bool HasJR = false;
+  bool HasCB = false;
+  bool HasSM83 = false;
   Z80InstrInfo InstrInfo;
   Z80FrameLowering FrameLowering;
   Z80TargetLowering TLInfo;
@@ -41,7 +44,14 @@ public:
 
   void ParseSubtargetFeatures(StringRef CPU, StringRef TuneCPU, StringRef FS);
 
+  /// Tests for the Z80 additions (IX, IY and the ED group).
   bool hasZ80() const { return HasZ80; }
+  /// Tests for the relative jumps of the Z80 and the SM83.
+  bool hasJR() const { return HasJR; }
+  /// Tests for the CB group of the Z80 and the SM83.
+  bool hasCB() const { return HasCB; }
+  /// Tests for the SM83, which lacks some 8080 instructions.
+  bool hasSM83() const { return HasSM83; }
 
   const Z80InstrInfo *getInstrInfo() const override { return &InstrInfo; }
   const Z80FrameLowering *getFrameLowering() const override {

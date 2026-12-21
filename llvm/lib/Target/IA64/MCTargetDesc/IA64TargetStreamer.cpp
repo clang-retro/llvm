@@ -67,6 +67,22 @@ void IA64TargetAsmStreamer::emitRestoreSP(unsigned ECount) {
   OS << '\n';
 }
 
+void IA64TargetAsmStreamer::emitVFrame(StringRef Reg) {
+  OS << "\t.vframe\t" << Reg << '\n';
+}
+
+void IA64TargetAsmStreamer::emitSpill(StringRef Reg, int64_t Offset,
+                                      bool PSPRel) {
+  OS << (PSPRel ? "\t.spillpsp\t" : "\t.spillsp\t") << Reg << ", " << Offset
+     << '\n';
+}
+
+void IA64TargetAsmStreamer::emitPersonality(const MCSymbol *Sym) {
+  OS << "\t.personality\t" << Sym->getName() << "#\n";
+}
+
+void IA64TargetAsmStreamer::emitHandlerData() { OS << "\t.handlerdata\n"; }
+
 void IA64TargetAsmStreamer::emitBundleBegin() { OS << "\t{"; }
 
 void IA64TargetAsmStreamer::emitBundleTemplate(unsigned Code) {

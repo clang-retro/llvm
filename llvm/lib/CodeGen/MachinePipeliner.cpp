@@ -1012,6 +1012,12 @@ void SwingSchedulerDAG::schedule() {
     ++NumPipelined;
     return;
   }
+  // expandSchedule does not take instruction changes. If only the target can
+  // expand the loop, leave the loop as it is.
+  if (!LoopPipelinerInfo->canUseGenericExpander()) {
+    LLVM_DEBUG(dbgs() << "Only the target can expand the loop, abort\n");
+    return;
+  }
   // ModuloScheduleExpander cannot rotate a chained loop-carried PHI recurrence
   // through the epilog and would emit a stale value on the last iteration.
   // The PeelingModuloScheduleExpander handles such loops correctly, but it

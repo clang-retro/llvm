@@ -313,6 +313,7 @@ std::unique_ptr<TargetInfo> AllocateTarget(const llvm::Triple &Triple,
 
   case llvm::Triple::z80:
   case llvm::Triple::i8080:
+  case llvm::Triple::sm83:
     return std::make_unique<Z80TargetInfo>(Triple, Opts);
 
   case llvm::Triple::mips:

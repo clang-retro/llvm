@@ -358,6 +358,7 @@ createTargetCodeGenInfo(CodeGenModule &CGM) {
     return createXtensaTargetCodeGenInfo(CGM);
   case llvm::Triple::z80:
   case llvm::Triple::i8080:
+  case llvm::Triple::sm83:
     return createZ80TargetCodeGenInfo(CGM);
   }
 }

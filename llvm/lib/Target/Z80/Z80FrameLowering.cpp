@@ -37,13 +37,19 @@ Z80FrameLowering::Z80FrameLowering(const Z80Subtarget &STI)
 // or POPs of BC, larger ones ADD HL,SP with HL saved in BC.
 // SP += Amount, keeping HL and DE (arguments on entry, results on return).
 // A large adjustment goes through HL, keeping HL in BC meanwhile, so BC
-// must be free: saved by the function, or about to be restored.
+// must be free: saved by the function, or about to be restored. The SM83
+// uses ADD SP,e, which changes only the flags, when Amount fits in a byte.
 static void adjustSP(MachineBasicBlock &MBB, MachineBasicBlock::iterator MBBI,
                      const DebugLoc &DL, const TargetInstrInfo &TII,
-                     int64_t Amount, MachineInstr::MIFlag Flag, bool BCFree) {
+                     int64_t Amount, MachineInstr::MIFlag Flag, bool BCFree,
+                     bool HasSM83) {
   if (Amount == 0)
     return;
   uint64_t Mag = Amount < 0 ? -Amount : Amount;
+  if (HasSM83 && Mag > 2 && isInt<8>(Amount)) {
+    BuildMI(MBB, MBBI, DL, TII.get(Z80::ADDSPe)).addImm(Amount).setMIFlag(Flag);
+    return;
+  }
   if (Mag <= 8 || !BCFree) {
     // PUSH BC only stores BC; POP AF changes nothing that a caller sees.
     for (uint64_t I = 0; I < Mag / 2; ++I) {
@@ -188,7 +194,7 @@ void Z80FrameLowering::emitPrologue(MachineFunction &MF,
   DebugLoc DL;
   adjustSP(MBB, MBBI, DL, TII,
            -(int64_t(MFI.getStackSize()) - calleeSavedSize(MF)),
-           MachineInstr::FrameSetup, savesBC(MF));
+           MachineInstr::FrameSetup, savesBC(MF), STI.hasSM83());
   int Bias = ixFrameBias(MF);
   if (Bias >= 0) {
     BuildMI(MBB, MBBI, DL, TII.get(Z80::IXPUSH))
@@ -222,7 +228,7 @@ void Z80FrameLowering::emitEpilogue(MachineFunction &MF,
         .setMIFlag(MachineInstr::FrameDestroy);
   adjustSP(MBB, MBBI, DL, *STI.getInstrInfo(),
            int64_t(MFI.getStackSize()) - calleeSavedSize(MF),
-           MachineInstr::FrameDestroy, savesBC(MF));
+           MachineInstr::FrameDestroy, savesBC(MF), STI.hasSM83());
 }
 
 // The PUSHes of the arguments move SP down, so ADJCALLSTACKDOWN does

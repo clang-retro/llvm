@@ -2,8 +2,6 @@
 # of the others, are errors.
 # RUN: not llvm-mc -triple=ia64-unknown-linux-gnu -filetype=obj %s -o /dev/null 2>&1 | FileCheck %s
 
-# CHECK: [[@LINE+1]]:{{[0-9]+}}: error: '.personality' is not supported by the integrated assembler
-        .personality __gxx_personality_v0#
 # CHECK: [[@LINE+1]]:{{[0-9]+}}: error: '.spill' is not supported by the integrated assembler
         .spill 0
 # CHECK: [[@LINE+1]]:{{[0-9]+}}: error: .save of 'b1' is not supported

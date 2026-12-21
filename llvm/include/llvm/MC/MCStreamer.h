@@ -129,6 +129,20 @@ public:
 
   virtual void emitConstantPools();
 
+  /// Name \p Personality as the personality routine of the current procedure,
+  /// for unwind tables that keep the personality routine and the
+  /// language-specific data after the unwind information of each procedure
+  /// (IA-64). The default does nothing.
+  virtual void emitUnwindPersonality(const MCSymbol *Personality) {}
+
+  /// Start the language-specific data of the current procedure: the data that
+  /// follows goes after its unwind information. The default does nothing.
+  virtual void emitUnwindHandlerData() {}
+
+  /// End the unwind information of procedure \p Proc, after its
+  /// language-specific data. The default does nothing.
+  virtual void emitUnwindEnd(const MCSymbol *Proc) {}
+
   virtual void finish();
 };
 

@@ -65,6 +65,31 @@ public:
   /// \p ECount is the number of extra prologue regions that the epilogue
   /// also ends (".restore sp, <ecount>").
   virtual void emitRestoreSP(unsigned ECount = 0) {}
+  /// Record that the previous stack pointer (psp) is in general register
+  /// \p Reg from the next instruction on: ".vframe <reg>". A procedure with
+  /// a frame of variable size uses it instead of ".fframe".
+  virtual void emitVFrame(StringRef Reg) {}
+  /// Record that preserved register \p Reg (r4 to r7) is spilled to memory:
+  /// at sp + \p Offset (".spillsp <reg>, <offset>") or, if \p PSPRel, at
+  /// psp - \p Offset (".spillpsp <reg>, <offset>").
+  virtual void emitSpill(StringRef Reg, int64_t Offset, bool PSPRel) {}
+  /// Name the personality routine of the procedure: ".personality <sym>".
+  virtual void emitPersonality(const MCSymbol *Sym) {}
+  /// Start the language-specific data of the procedure: ".handlerdata". The
+  /// data up to ".endp" goes after the unwind information of the procedure.
+  virtual void emitHandlerData() {}
+  /// End the code of the procedure: the last instruction group ends here,
+  /// and the labels after it (such as the end of the function) get their
+  /// addresses. The text output has no directive for it.
+  virtual void emitCodeEnd() {}
+
+  /// The hooks of the exception tables (IA64Exception) call the directives
+  /// above.
+  void emitUnwindPersonality(const MCSymbol *Personality) override {
+    emitPersonality(Personality);
+  }
+  void emitUnwindHandlerData() override { emitHandlerData(); }
+  void emitUnwindEnd(const MCSymbol *Proc) override { emitEndP(Proc); }
 
   /// Start an explicit bundle: "{".
   virtual void emitBundleBegin() {}
@@ -95,6 +120,10 @@ public:
   void emitLabelState(unsigned N) override;
   void emitCopyState(unsigned N) override;
   void emitRestoreSP(unsigned ECount) override;
+  void emitVFrame(StringRef Reg) override;
+  void emitSpill(StringRef Reg, int64_t Offset, bool PSPRel) override;
+  void emitPersonality(const MCSymbol *Sym) override;
+  void emitHandlerData() override;
   void emitBundleBegin() override;
   void emitBundleTemplate(unsigned Code) override;
   void emitBundleEnd() override;

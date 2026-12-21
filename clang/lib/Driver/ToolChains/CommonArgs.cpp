@@ -99,6 +99,7 @@ static bool useFramePointerForTargetByDefault(const llvm::opt::ArgList &Args,
   case llvm::Triple::msp430:
   case llvm::Triple::z80:
   case llvm::Triple::i8080:
+  case llvm::Triple::sm83:
     // XCore never wants frame pointers, regardless of OS.
     // WebAssembly never wants frame pointers.
     // The Z80 and the 8080 have IX or nothing to spare for one.
@@ -615,6 +616,10 @@ const char *tools::getLDMOption(const llvm::Triple &T, const ArgList &Args) {
   }
   case llvm::Triple::m68k:
     return "m68kelf";
+  case llvm::Triple::z80:
+  case llvm::Triple::i8080:
+  case llvm::Triple::sm83:
+    return "elf32z80";
   case llvm::Triple::ppc:
     if (T.isOSLinux())
       return "elf32ppclinux";

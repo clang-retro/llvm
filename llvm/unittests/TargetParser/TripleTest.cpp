@@ -151,6 +151,14 @@ TEST(TripleTest, ParsedIDs) {
   EXPECT_TRUE(T.isArch16Bit());
   EXPECT_EQ(Triple::i8080, Triple("i8085-unknown-cpm").getArch());
 
+  T = Triple("sm83-none-elf");
+  EXPECT_EQ(Triple::sm83, T.getArch());
+  EXPECT_EQ(Triple::ELF, T.getObjectFormat());
+  EXPECT_TRUE(T.isZ80());
+  EXPECT_TRUE(T.isArch16Bit());
+  EXPECT_EQ("z80", Triple::getArchTypePrefix(Triple::sm83));
+  EXPECT_EQ(Triple::sm83, Triple("gbz80-none-elf").getArch());
+
   T = Triple("m68k-unknown-amigaos");
   EXPECT_EQ(Triple::m68k, T.getArch());
   EXPECT_EQ(Triple::AmigaOS, T.getOS());

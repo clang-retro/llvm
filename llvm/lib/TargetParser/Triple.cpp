@@ -186,6 +186,8 @@ StringRef Triple::getArchTypeName(ArchType Kind) {
     return "z80";
   case i8080:
     return "i8080";
+  case sm83:
+    return "sm83";
   }
 
   llvm_unreachable("Invalid ArchType!");
@@ -340,6 +342,7 @@ StringRef Triple::getArchTypePrefix(ArchType Kind) {
 
   case z80:
   case i8080:
+  case sm83:
     return "z80";
 
   case ppc64:
@@ -578,6 +581,7 @@ Triple::ArchType Triple::getArchTypeForLLVMName(StringRef Name) {
       .Case("msp430", msp430)
       .Case("z80", z80)
       .Case("i8080", i8080)
+      .Case("sm83", sm83)
       .Case("nanomips", nanomips)
       .Case("ppc64", ppc64)
       .Case("ppc32", ppc)
@@ -740,6 +744,7 @@ Triple::ArchType Triple::parseArch(StringRef ArchName) {
           .Case("msp430", Triple::msp430)
           .Case("z80", Triple::z80)
           .Cases({"i8080", "i8085"}, Triple::i8080)
+          .Cases({"sm83", "gbz80"}, Triple::sm83)
           .Cases({"mips", "mipseb", "mipsallegrex", "mipsisa32r6", "mipsr6"},
                  Triple::mips)
           .Cases({"mipsel", "mipsallegrexel", "mipsisa32r6el", "mipsr6el"},
@@ -1149,6 +1154,7 @@ static Triple::ObjectFormatType getDefaultFormat(const Triple &T) {
   case Triple::msp430:
   case Triple::z80:
   case Triple::i8080:
+  case Triple::sm83:
   case Triple::nanomips:
   case Triple::nvptx64:
   case Triple::nvptx:
@@ -1961,6 +1967,7 @@ unsigned Triple::getArchPointerBitWidth(llvm::Triple::ArchType Arch) {
   case llvm::Triple::i8086:
   case llvm::Triple::z80:
   case llvm::Triple::i8080:
+  case llvm::Triple::sm83:
     return 16;
 
   case llvm::Triple::aarch64_32:
@@ -2083,6 +2090,7 @@ Triple Triple::get32BitArchVariant() const {
   case Triple::ve:
   case Triple::z80:
   case Triple::i8080:
+  case Triple::sm83:
     T.setArch(UnknownArch);
     break;
 
@@ -2213,6 +2221,7 @@ Triple Triple::get64BitArchVariant() const {
   case Triple::msp430:
   case Triple::z80:
   case Triple::i8080:
+  case Triple::sm83:
   case Triple::nanomips:
   case Triple::r600:
   case Triple::sheb:
@@ -2352,6 +2361,7 @@ Triple Triple::getBigEndianArchVariant() const {
   case Triple::msp430:
   case Triple::z80:
   case Triple::i8080:
+  case Triple::sm83:
   case Triple::nanomips:
   case Triple::nvptx64:
   case Triple::nvptx:
@@ -2507,6 +2517,7 @@ bool Triple::isLittleEndian() const {
   case Triple::msp430:
   case Triple::z80:
   case Triple::i8080:
+  case Triple::sm83:
   case Triple::nanomips:
   case Triple::nvptx64:
   case Triple::nvptx:
@@ -2865,6 +2876,10 @@ ExceptionHandling Triple::getDefaultExceptionHandling() const {
 
   if (isOSBinFormatXCOFF())
     return ExceptionHandling::AIX;
+  // IA-64 has its own unwind tables, with the personality routine and the
+  // language-specific data after the unwind descriptors of each procedure.
+  if (getArch() == Triple::ia64)
+    return ExceptionHandling::IA64;
   if (isOSBinFormatGOFF())
     return ExceptionHandling::ZOS;
 
