@@ -22,6 +22,7 @@ using namespace llvm;
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeZ80Target() {
   RegisterTargetMachine<Z80TargetMachine> X(getTheZ80Target());
   RegisterTargetMachine<Z80TargetMachine> Y(getTheI8080Target());
+  RegisterTargetMachine<Z80TargetMachine> Z(getTheSM83Target());
   PassRegistry &PR = *PassRegistry::getPassRegistry();
   initializeZ80AsmPrinterPass(PR);
   initializeZ80DAGToDAGISelLegacyPass(PR);
@@ -36,8 +37,11 @@ Z80TargetMachine::Z80TargetMachine(const Target &T, const Triple &TT,
                                    std::optional<Reloc::Model> RM,
                                    std::optional<CodeModel::Model> CM,
                                    CodeGenOptLevel OL, bool JIT)
-    : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options,
-                               RM.value_or(Reloc::Static),
+    // The 8080, Z80 and SM83 programs use absolute addresses: there is
+    // no position-independent code model. -fPIC (which the compiler-rt
+    // build gives) makes static code, not 32-bit jump table entries that
+    // the 16-bit back end cannot load.
+    : CodeGenTargetMachineImpl(T, TT, CPU, FS, Options, Reloc::Static,
                                getEffectiveCodeModel(CM, CodeModel::Small), OL),
       TLOF(std::make_unique<TargetLoweringObjectFileELF>()) {
   initAsmInfo();

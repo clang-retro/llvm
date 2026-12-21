@@ -21,8 +21,15 @@ Target &llvm::getTheI8080Target() {
   return TheI8080Target;
 }
 
+Target &llvm::getTheSM83Target() {
+  static Target TheSM83Target;
+  return TheSM83Target;
+}
+
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeZ80TargetInfo() {
   RegisterTarget<Triple::z80> X(getTheZ80Target(), "z80", "Zilog Z80", "Z80");
   RegisterTarget<Triple::i8080> Y(getTheI8080Target(), "i8080", "Intel 8080",
                                   "Z80");
+  RegisterTarget<Triple::sm83> Z(getTheSM83Target(), "sm83",
+                                 "Sharp SM83 (Game Boy)", "Z80");
 }

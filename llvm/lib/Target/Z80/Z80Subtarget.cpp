@@ -22,7 +22,7 @@ using namespace llvm;
 static StringRef defaultCPU(const Triple &TT, StringRef CPU) {
   if (!CPU.empty() && CPU != "generic")
     return CPU;
-  return TT.getArch() == Triple::i8080 ? "i8080" : "z80";
+  return Z80::defaultCPU(TT);
 }
 
 Z80Subtarget &Z80Subtarget::initializeSubtargetDependencies(const Triple &TT,

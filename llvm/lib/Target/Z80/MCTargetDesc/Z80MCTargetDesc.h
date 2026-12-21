@@ -13,7 +13,9 @@
 #ifndef LLVM_LIB_TARGET_Z80_MCTARGETDESC_Z80MCTARGETDESC_H
 #define LLVM_LIB_TARGET_Z80_MCTARGETDESC_Z80MCTARGETDESC_H
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/Support/DataTypes.h"
+#include "llvm/TargetParser/Triple.h"
 #include <memory>
 
 namespace llvm {
@@ -51,6 +53,18 @@ enum CondCode {
 
 inline CondCode getOppositeCondition(CondCode CC) {
   return CondCode(CC ^ 1);
+}
+
+/// Gives the CPU of a triple without -mcpu: the 8080, the SM83 or the Z80.
+inline StringRef defaultCPU(const Triple &TT) {
+  switch (TT.getArch()) {
+  case Triple::i8080:
+    return "i8080";
+  case Triple::sm83:
+    return "sm83";
+  default:
+    return "z80";
+  }
 }
 } // namespace Z80
 } // namespace llvm

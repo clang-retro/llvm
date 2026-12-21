@@ -1962,6 +1962,7 @@ static uint16_t getBitcodeMachineKind(Ctx &ctx, StringRef path,
     return EM_X86_64;
   case Triple::z80:
   case Triple::i8080:
+  case Triple::sm83:
     return EM_Z80;
   case Triple::nvptx:
   case Triple::nvptx64:

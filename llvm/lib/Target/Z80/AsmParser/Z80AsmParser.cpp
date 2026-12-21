@@ -28,6 +28,11 @@
 #include "llvm/Support/Compiler.h"
 #include <deque>
 
+// The register matcher and the feature bits (Feature_*Bit) of the
+// generated matcher: MatchAndEmitInstruction() uses them.
+#define GET_REGISTER_MATCHER
+#include "Z80GenAsmMatcher.inc"
+
 #define DEBUG_TYPE "z80-asm-parser"
 
 using namespace llvm;
@@ -135,6 +140,9 @@ public:
 class Z80AsmParser : public MCTargetAsmParser {
   MCAsmParser &Parser;
   std::deque<std::string> Mnemonics;
+  // The SM83 spelling "(hl+)" or "(hli)" (+1), "(hl-)" or "(hld)" (-1) in
+  // the instruction that is parsed, or 0.
+  int HLStep = 0;
 
 #define GET_ASSEMBLER_HEADER
 #include "Z80GenAsmMatcher.inc"
@@ -152,6 +160,7 @@ class Z80AsmParser : public MCTargetAsmParser {
                                       unsigned Kind) override;
 
   bool parseOperand(OperandVector &Operands, bool AllowCond);
+  void rewriteSM83Mnemonic(OperandVector &Operands);
 
   AsmLexer &getLexer() const { return Parser.getLexer(); }
 
@@ -240,6 +249,16 @@ bool Z80AsmParser::parseOperand(OperandVector &Operands, bool AllowCond) {
       SMLoc E = Tok.getEndLoc();
       Parser.Lex();
       Operands.push_back(Z80Operand::createReg(Reg, S, E));
+      // "sp+e" of the SM83's LD HL,SP+e: the offset is an operand.
+      if (Reg == Z80::SP && (Parser.getTok().is(AsmToken::Plus) ||
+                             Parser.getTok().is(AsmToken::Minus))) {
+        SMLoc OS = Parser.getTok().getLoc();
+        const MCExpr *Off;
+        SMLoc OE;
+        if (Parser.parseExpression(Off, OE))
+          return true;
+        Operands.push_back(Z80Operand::createImm(Off, OS, OE));
+      }
       return false;
     }
   }
@@ -249,12 +268,29 @@ bool Z80AsmParser::parseOperand(OperandVector &Operands, bool AllowCond) {
     Operands.push_back(Z80Operand::createToken("(", S));
     const AsmToken &Inner = Parser.getTok();
     MCRegister Reg;
-    if (Inner.is(AsmToken::Identifier))
-      Reg = matchZ80RegisterName(Inner.getIdentifier());
+    int Step = 0;
+    if (Inner.is(AsmToken::Identifier)) {
+      StringRef Id = Inner.getIdentifier();
+      Reg = matchZ80RegisterName(Id);
+      if (Id.equals_insensitive("hli") || Id.equals_insensitive("hld")) {
+        Reg = Z80::HL;
+        Step = Id.back() == 'i' || Id.back() == 'I' ? 1 : -1;
+      }
+    }
     if (Reg) {
       SMLoc RS = Inner.getLoc(), RE = Inner.getEndLoc();
       Parser.Lex();
       Operands.push_back(Z80Operand::createReg(Reg, RS, RE));
+      // (hl+) and (hl-) of the SM83.
+      if (Reg == Z80::HL && !Step &&
+          (Parser.getTok().is(AsmToken::Plus) ||
+           Parser.getTok().is(AsmToken::Minus)) &&
+          getLexer().peekTok().is(AsmToken::RParen)) {
+        Step = Parser.getTok().is(AsmToken::Plus) ? 1 : -1;
+        Parser.Lex();
+      }
+      if (Step)
+        HLStep = Step;
       if (Reg == Z80::IX || Reg == Z80::IY) {
         // (ix+d), (ix-d) or (ix).
         SMLoc DS = Parser.getTok().getLoc();
@@ -297,6 +333,7 @@ bool Z80AsmParser::parseInstruction(ParseInstructionInfo &Info,
   Mnemonics.push_back(Name.lower());
   StringRef Mnemonic = Mnemonics.back();
   Operands.push_back(Z80Operand::createToken(Mnemonic, NameLoc));
+  HLStep = 0;
 
   // The first operand of a jump, call or return may be a condition.
   bool AllowCond = Mnemonic == "jp" || Mnemonic == "jr" ||
@@ -314,7 +351,30 @@ bool Z80AsmParser::parseInstruction(ParseInstructionInfo &Info,
     return Error(Loc, "unexpected token in operand list");
   }
   Parser.Lex();
+  rewriteSM83Mnemonic(Operands);
   return false;
+}
+
+// The SM83 has other spellings of some of its instructions: "ld a, (hl+)"
+// is "ldi a, (hl)", and "ld (c), a" is "ldh (c), a". Change the mnemonic
+// to the one of the instruction definitions.
+void Z80AsmParser::rewriteSM83Mnemonic(OperandVector &Operands) {
+  auto &Op0 = static_cast<Z80Operand &>(*Operands[0]);
+  StringRef Mnemonic = Op0.getToken();
+  StringRef New;
+  if (HLStep)
+    New = Mnemonic == "ld" ? (HLStep > 0 ? "ldi" : "ldd") : "";
+  else if (Mnemonic == "ld")
+    for (unsigned I = 1; I + 2 < Operands.size(); ++I) {
+      auto &P = static_cast<Z80Operand &>(*Operands[I]);
+      auto &R = static_cast<Z80Operand &>(*Operands[I + 1]);
+      if (P.isToken() && P.getToken() == "(" && R.isReg() &&
+          R.getReg() == Z80::C)
+        New = "ldh";
+    }
+  if (New.empty())
+    return;
+  Operands[0] = Z80Operand::createToken(New, Op0.getStartLoc());
 }
 
 bool Z80AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
@@ -323,12 +383,24 @@ bool Z80AsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                                            uint64_t &ErrorInfo,
                                            bool MatchingInlineAsm) {
   MCInst Inst;
-  switch (MatchInstructionImpl(Operands, Inst, ErrorInfo, MatchingInlineAsm)) {
+  FeatureBitset MissingFeatures;
+  switch (MatchInstructionImpl(Operands, Inst, ErrorInfo, MissingFeatures,
+                               MatchingInlineAsm)) {
   case Match_Success:
+    // The SM83 has only the conditions nz, z, nc and c.
+    if (getSTI().hasFeature(Z80::FeatureSM83) &&
+        (Inst.getOpcode() == Z80::JPcc || Inst.getOpcode() == Z80::CALLcc ||
+         Inst.getOpcode() == Z80::RETcc) &&
+        Inst.getOperand(0).getImm() > Z80::COND_C)
+      return Error(IDLoc, "the SM83 has no parity or sign condition");
     Inst.setLoc(IDLoc);
     Out.emitInstruction(Inst, getSTI());
     return false;
   case Match_MissingFeature:
+    if (getSTI().hasFeature(Z80::FeatureSM83))
+      return Error(IDLoc, "instruction is not available on the SM83");
+    if (MissingFeatures.test(Feature_HasSM83Bit))
+      return Error(IDLoc, "instruction requires an SM83");
     return Error(IDLoc, "instruction requires a Z80");
   case Match_MnemonicFail:
     return Error(IDLoc, "invalid instruction mnemonic");
@@ -352,9 +424,9 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void
 LLVMInitializeZ80AsmParser() {
   RegisterMCAsmParser<Z80AsmParser> X(getTheZ80Target());
   RegisterMCAsmParser<Z80AsmParser> Y(getTheI8080Target());
+  RegisterMCAsmParser<Z80AsmParser> Z(getTheSM83Target());
 }
 
-#define GET_REGISTER_MATCHER
 #define GET_MATCHER_IMPLEMENTATION
 #include "Z80GenAsmMatcher.inc"
 

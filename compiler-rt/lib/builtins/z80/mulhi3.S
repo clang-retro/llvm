@@ -6,7 +6,8 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// For the Z80 and the 8080: only 8080 instructions. Arguments come in HL and
+// For the Z80, the 8080 and the SM83: only 8080 instructions, and CB shifts
+// on the SM83. Arguments come in HL and
 // DE, the result goes in HL; BC is kept, A, DE and the flags are not.
 //
 //===----------------------------------------------------------------------===//
@@ -22,9 +23,15 @@ __mulhi3:
 	ld	hl, 0
 	ld	a, 16
 1:	add	hl, hl
+#ifdef __sm83__
+	// The SM83 has no EX DE,HL: DE shifts left a byte at a time.
+	sla	e
+	rl	d
+#else
 	ex	de, hl
 	add	hl, hl
 	ex	de, hl
+#endif
 	jp	nc, 2f
 	add	hl, bc
 2:	dec	a

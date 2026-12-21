@@ -152,4 +152,5 @@ INITIALIZE_PASS(Z80AsmPrinter, "z80-asm-printer", "Z80 Assembly Printer",
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeZ80AsmPrinter() {
   RegisterAsmPrinter<Z80AsmPrinter> X(getTheZ80Target());
   RegisterAsmPrinter<Z80AsmPrinter> Y(getTheI8080Target());
+  RegisterAsmPrinter<Z80AsmPrinter> Z(getTheSM83Target());
 }
