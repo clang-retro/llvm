@@ -34,15 +34,15 @@
 #  define _LIBCPP_HAS_TIMESPEC_GET
 #endif
 
-// OpenBSD, 32-bit OS/2, 32-bit DOS, AmigaOS, Atari TOS, NeXTSTEP, AIX, SCO
-// and GPU do not have a fully conformant suite of POSIX timers (or not with
-// picolibc), but they do have clock_gettime and CLOCK_MONOTONIC which is all
-// we need. 32-bit Mac OS X (PowerPC, and Intel before 10.12) has no
-// clock_gettime; it uses gettimeofday.
+// OpenBSD, 32-bit OS/2, 32-bit DOS, AmigaOS, Atari TOS, NeXTSTEP, the original
+// Xbox (picolibc), AIX, SCO and GPU do not have a fully conformant suite of
+// POSIX timers (or not with picolibc), but they do have clock_gettime and
+// CLOCK_MONOTONIC which is all we need. 32-bit Mac OS X (PowerPC, and Intel
+// before 10.12) has no clock_gettime; it uses gettimeofday.
 #if (defined(__APPLE__) && !defined(__ppc__) && !defined(__i386__)) || defined(__gnu_hurd__) ||                        \
     defined(__OpenBSD__) || defined(__AMDGPU__) || defined(__NVPTX__) || (defined(__OS2__) && defined(__i386__)) ||    \
     (defined(__MSDOS__) && defined(__i386__)) || defined(__AMIGA__) || defined(__TOS__) || defined(__NeXT__) ||        \
-    defined(_AIX) || defined(__SCO__) || (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
+    defined(_XBOX) || defined(_AIX) || defined(__SCO__) || (defined(_POSIX_TIMERS) && _POSIX_TIMERS > 0)
 #  define _LIBCPP_HAS_CLOCK_GETTIME
 #endif
 
@@ -50,7 +50,7 @@
 #  include <mach/mach_time.h> // mach_absolute_time for steady_clock
 #endif
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  define WIN32_LEAN_AND_MEAN
 #  define VC_EXTRA_LEAN
 #  include <windows.h>
@@ -82,9 +82,11 @@ namespace chrono {
 // system_clock
 //
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 
-#  if _WIN32_WINNT < _WIN32_WINNT_WIN8
+// Windows CE has no kernel32.dll to find GetSystemTimePreciseAsFileTime in.
+// There GetSystemTimeAsFileTime is the replacement of win32_ansi_files.h.
+#  if _WIN32_WINNT < _WIN32_WINNT_WIN8 && !defined(_WIN32_WCE)
 
 namespace {
 
@@ -117,7 +119,9 @@ static system_clock::time_point __libcpp_system_clock_now() {
   static constexpr const seconds nt_to_unix_epoch{11644473600};
 
   FILETIME ft;
-#  if (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                      \
+#  if defined(_WIN32_WCE)
+  GetSystemTimeAsFileTime(&ft);
+#  elif (_WIN32_WINNT >= _WIN32_WINNT_WIN8 && WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)) ||                      \
       (_WIN32_WINNT >= _WIN32_WINNT_WIN10)
   GetSystemTimePreciseAsFileTime(&ft);
 #  elif !WINAPI_FAMILY_PARTITION(WINAPI_PARTITION_DESKTOP)
@@ -213,7 +217,7 @@ static steady_clock::time_point __libcpp_steady_clock_now() {
   return steady_clock::time_point(seconds(tp.tv_sec) + nanoseconds(tp.tv_nsec));
 }
 
-#  elif defined(_WIN32)
+#  elif _LIBCPP_HAS_WIN32_API
 
 // https://msdn.microsoft.com/en-us/library/windows/desktop/ms644905(v=vs.85).aspx says:
 //    If the function fails, the return value is zero. <snip>

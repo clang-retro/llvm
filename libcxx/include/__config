@@ -51,14 +51,24 @@
 #    define _LIBCPP_WIN32_CRT 0
 #  endif
 
-#  if defined(_WIN32)
+// The original Xbox (_XBOX, which the xbox.cfg config file of the
+// clang-retro xbox-sdk defines) is a Windows target: COFF objects and the
+// Windows calling conventions. Its kernel has no Win32 API, so there the
+// library uses only the C library (picolibc), as on bare metal.
+#  if defined(_WIN32) && !defined(_XBOX)
+#    define _LIBCPP_HAS_WIN32_API 1
+#  else
+#    define _LIBCPP_HAS_WIN32_API 0
+#  endif
+
+#  if _LIBCPP_HAS_WIN32_API
 #    if defined(_MSC_VER) && !defined(__MINGW32__)
 #      define _LIBCPP_MSVCRT // Using Microsoft's C Runtime library
 #    endif
 #    define _LIBCPP_HAS_OPEN_WITH_WCHAR 1
 #  else
 #    define _LIBCPP_HAS_OPEN_WITH_WCHAR 0
-#  endif // defined(_WIN32)
+#  endif // _LIBCPP_HAS_WIN32_API
 
 // Libc++ supports various implementations of std::random_device.
 //

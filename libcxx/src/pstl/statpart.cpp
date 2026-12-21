@@ -30,7 +30,7 @@
 
 // The thread pool API starts with Windows Vista. Use the std::thread
 // scheduler for earlier versions of Windows.
-#  if defined(_WIN32)
+#  if _LIBCPP_HAS_WIN32_API
 #    define WIN32_LEAN_AND_MEAN
 #    define NOMINMAX
 #    include <windows.h>

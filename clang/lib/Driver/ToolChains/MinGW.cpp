@@ -679,7 +679,9 @@ toolchains::MinGW::getDefaultUnwindTableLevel(const ArgList &Args) const {
       ExceptionArg->getOption().matches(options::OPT_fseh_exceptions))
     return UnwindTableLevel::Asynchronous;
 
-  // Windows CE uses SjLj exceptions, which need no unwind tables.
+  // Windows CE uses SjLj exceptions, which need no unwind tables, on ARM and
+  // x86. On MIPS and SuperH it uses DWARF tables for the functions that can
+  // throw (see GetExceptionModel).
   if (getTriple().isOSWinCE())
     return UnwindTableLevel::None;
   if (getArch() == llvm::Triple::x86_64 || getArch() == llvm::Triple::arm ||
@@ -702,9 +704,15 @@ bool toolchains::MinGW::isPICDefaultForced() const { return true; }
 llvm::ExceptionHandling
 toolchains::MinGW::GetExceptionModel(const ArgList &Args) const {
   // Windows CE: the Windows NT unwind data does not apply, and the Windows CE
-  // .pdata format has no unwinder in the C++ run-time libraries.
-  if (getTriple().isOSWinCE())
+  // .pdata format has no unwinder in the C++ run-time libraries. ARM and x86
+  // use SjLj exceptions. The MIPS and SuperH back ends have no SjLj
+  // lowering, so there libunwind reads the DWARF tables (.eh_frame), whose
+  // bounds the linker gives (__eh_frame_start and __eh_frame_end).
+  if (getTriple().isOSWinCE()) {
+    if (getTriple().isMIPS() || getTriple().isSuperH())
+      return llvm::ExceptionHandling::DwarfCFI;
     return llvm::ExceptionHandling::SjLj;
+  }
   if (getArch() == llvm::Triple::x86_64 || getArch() == llvm::Triple::aarch64 ||
       getArch() == llvm::Triple::arm || getArch() == llvm::Triple::thumb)
     return llvm::ExceptionHandling::WinEH;

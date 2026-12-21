@@ -15,7 +15,7 @@
 
 #include "filesystem/error.h"
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  define WIN32_LEAN_AND_MEAN
 #  define NOMINMAX
 #  include <io.h>
@@ -38,7 +38,7 @@
 _LIBCPP_BEGIN_NAMESPACE_STD
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 
 using NtQueryVolumeInformationFileType = NTSTATUS
     NTAPI(HANDLE handle, PIO_STATUS_BLOCK ioStatus, PVOID information, ULONG length, ULONG informationClass);

@@ -189,7 +189,7 @@ struct __is_pathable<_Tp, false, true, false> : __is_pathable_char_array<_Tp> {}
 template <class _Tp>
 struct __is_pathable<_Tp, false, false, true> : __is_pathable_iter<_Tp> {};
 
-#  ifdef _WIN32
+#  if _LIBCPP_HAS_WIN32_API
 typedef wstring __path_string;
 typedef wchar_t __path_value;
 #  else
@@ -197,7 +197,7 @@ typedef string __path_string;
 typedef char __path_value;
 #  endif
 
-#  ifdef _WIN32
+#  if _LIBCPP_HAS_WIN32_API
 _LIBCPP_EXPORTED_FROM_ABI size_t __wide_to_char(const wstring&, char*, size_t);
 _LIBCPP_EXPORTED_FROM_ABI size_t __char_to_wide(const string&, wchar_t*, size_t);
 #  endif
@@ -211,12 +211,12 @@ struct _PathCVT {
   static_assert(__can_convert_char<_ECharT>::value, "Char type not convertible");
 
   typedef __narrow_to_utf8<sizeof(_ECharT) * __CHAR_BIT__> _Narrower;
-#    ifdef _WIN32
+#    if _LIBCPP_HAS_WIN32_API
   typedef __widen_from_utf8<sizeof(wchar_t) * __CHAR_BIT__> _Widener;
 #    endif
 
   _LIBCPP_HIDE_FROM_ABI static void __append_range(__path_string& __dest, _ECharT const* __b, _ECharT const* __e) {
-#    ifdef _WIN32
+#    if _LIBCPP_HAS_WIN32_API
     string __utf8;
     _Narrower()(back_inserter(__utf8), __b, __e);
     _Widener()(back_inserter(__dest), __utf8.data(), __utf8.data() + __utf8.size());
@@ -231,7 +231,7 @@ struct _PathCVT {
     if (__b == __e)
       return;
     basic_string<_ECharT> __tmp(__b, __e);
-#    ifdef _WIN32
+#    if _LIBCPP_HAS_WIN32_API
     string __utf8;
     _Narrower()(back_inserter(__utf8), __tmp.data(), __tmp.data() + __tmp.length());
     _Widener()(back_inserter(__dest), __utf8.data(), __utf8.data() + __utf8.size());
@@ -249,7 +249,7 @@ struct _PathCVT {
     basic_string<_ECharT> __tmp;
     for (; *__b != __sentinel; ++__b)
       __tmp.push_back(*__b);
-#    ifdef _WIN32
+#    if _LIBCPP_HAS_WIN32_API
     string __utf8;
     _Narrower()(back_inserter(__utf8), __tmp.data(), __tmp.data() + __tmp.length());
     _Widener()(back_inserter(__dest), __utf8.data(), __utf8.data() + __utf8.size());
@@ -292,7 +292,7 @@ struct _PathCVT<__path_value> {
   }
 };
 
-#  ifdef _WIN32
+#  if _LIBCPP_HAS_WIN32_API
 template <>
 struct _PathCVT<char> {
   _LIBCPP_HIDE_FROM_ABI static void __append_string(__path_string& __dest, const basic_string<char>& __str) {
@@ -377,7 +377,7 @@ struct _PathExport<char8_t> {
 };
 #      endif // _LIBCPP_HAS_CHAR8_T
 #    endif   // _LIBCPP_HAS_LOCALIZATION
-#  endif     // _WIN32
+#  endif     // _LIBCPP_HAS_WIN32_API
 
 class _LIBCPP_EXPORTED_FROM_ABI path {
   template <class _SourceOrIter, class _Tp = path&>
@@ -390,7 +390,7 @@ class _LIBCPP_EXPORTED_FROM_ABI path {
   using _SourceCVT _LIBCPP_NODEBUG = _PathCVT<_SourceChar<_Tp> >;
 
 public:
-#  ifdef _WIN32
+#  if _LIBCPP_HAS_WIN32_API
   typedef wchar_t value_type;
   static constexpr value_type preferred_separator = L'\\';
 #  elif _LIBCPP_FILESYSTEM_DRIVE_PATHS
@@ -678,7 +678,7 @@ public:
 
   _LIBCPP_HIDE_FROM_ABI operator string_type() const { return __pn_; }
 
-#  ifdef _WIN32
+#  if _LIBCPP_HAS_WIN32_API
   [[nodiscard]] _LIBCPP_HIDE_FROM_ABI std::wstring wstring() const { return __pn_; }
 
   [[nodiscard]] _LIBCPP_HIDE_FROM_ABI std::wstring generic_wstring() const {
@@ -733,7 +733,7 @@ public:
     return __s;
   }
 #    endif // _LIBCPP_HAS_LOCALIZATION
-#  else    // _WIN32
+#  else    // _LIBCPP_HAS_WIN32_API
 
   [[nodiscard]] _LIBCPP_HIDE_FROM_ABI std::string string() const { return __pn_; }
 #    if _LIBCPP_HAS_CHAR8_T
@@ -811,7 +811,7 @@ public:
   [[nodiscard]] _LIBCPP_HIDE_FROM_ABI std::u16string generic_u16string() const { return generic_string<char16_t>(); }
   [[nodiscard]] _LIBCPP_HIDE_FROM_ABI std::u32string generic_u32string() const { return generic_string<char32_t>(); }
 #    endif // _LIBCPP_HAS_LOCALIZATION
-#  endif   // _WIN32
+#  endif   // _LIBCPP_HAS_WIN32_API
 
 private:
   int __compare(__string_view) const;
@@ -867,9 +867,14 @@ public:
       // A drive letter with no root directory is relative, e.g. x:example.
       return !__root_dir.empty();
     }
-    // If no root name, it's relative, e.g. \example is relative to the current drive
+    // If no root name, it's relative, e.g. \example is relative to the current drive.
+    // Windows CE has no drives: there \example is absolute.
     if (__root_name_str.empty())
+#    if defined(_WIN32_WCE)
+      return !__root_dir.empty();
+#    else
       return false;
+#    endif
     if (__root_name_str.size() < 3)
       return false;
     // A server root name, like \\server, is always absolute

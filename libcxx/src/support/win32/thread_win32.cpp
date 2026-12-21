@@ -67,6 +67,15 @@ static_assert(alignof(__libcpp_thread_t) == alignof(HANDLE), "");
 static_assert(sizeof(__libcpp_tls_key) == sizeof(DWORD), "");
 static_assert(alignof(__libcpp_tls_key) == alignof(DWORD), "");
 
+// Windows CE has only the Unicode functions, and the Ex form of no wait.
+#ifdef _WIN32_WCE
+#  define _LIBCPP_WIN32_CREATE_SEMAPHORE CreateSemaphoreW
+#  define _LIBCPP_WIN32_CREATE_EVENT CreateEventW
+#else
+#  define _LIBCPP_WIN32_CREATE_SEMAPHORE CreateSemaphoreA
+#  define _LIBCPP_WIN32_CREATE_EVENT CreateEventA
+#endif
+
 #if _LIBCPP_WIN32_COUNT_MUTEX
 namespace {
 // Taking the mutex adds one to __count; a thread that finds it above zero
@@ -79,7 +88,7 @@ struct __count_mutex {
 
 bool __count_mutex_init(__count_mutex* __m) {
   __m->__count = 0;
-  __m->__sem   = CreateSemaphoreA(nullptr, 0, 0x7fffffff, nullptr);
+  __m->__sem   = _LIBCPP_WIN32_CREATE_SEMAPHORE(nullptr, 0, 0x7fffffff, nullptr);
   return __m->__sem != nullptr;
 }
 
@@ -386,7 +395,7 @@ void __condvar_wake(__libcpp_condvar_t* __cv, bool __all) {
 int __condvar_wait(__libcpp_condvar_t* __cv, __libcpp_mutex_t* __m, DWORD __ms) {
   __cv_state* __st = __condvar_state(__cv);
   __cv_waiter __w;
-  __w.__event = CreateEventA(nullptr, FALSE, FALSE, nullptr);
+  __w.__event = _LIBCPP_WIN32_CREATE_EVENT(nullptr, FALSE, FALSE, nullptr);
   if (!__w.__event)
     return GetLastError();
   __w.__signaled = false;
@@ -516,6 +525,10 @@ extern "C" IMAGE_DOS_HEADER __ImageBase;
 // the runtime runs its callbacks there. The TLS directory comes from the
 // PE header: a reference to _tls_used would give each program one.
 static void __libcpp_thread_end_9x() {
+#  ifdef _WIN32_WCE
+  // Windows CE has no TLS directory: thread_local variables are emulated.
+  return;
+#  else
   if (!(GetVersion() & 0x80000000))
     return;
   auto* __base = reinterpret_cast<const BYTE*>(&__ImageBase);
@@ -529,6 +542,7 @@ static void __libcpp_thread_end_9x() {
   auto* __cb  = reinterpret_cast<PIMAGE_TLS_CALLBACK*>(__tls->AddressOfCallBacks);
   for (; __cb && *__cb; ++__cb)
     (*__cb)(reinterpret_cast<HMODULE>(&__ImageBase), DLL_THREAD_DETACH, nullptr);
+#  endif
 }
 #endif
 
@@ -553,9 +567,17 @@ namespace {
 using __get_thread_id_t = DWORD(WINAPI*)(HANDLE);
 using __query_thread_t  = LONG(WINAPI*)(HANDLE, int, PVOID, ULONG, PULONG);
 
+// Windows CE has neither function below, so the threads made here are
+// kept in a list with their IDs, as on Windows 9x.
 FARPROC __system_function(const char* __dll, const char* __name) {
+#  ifdef _WIN32_WCE
+  (void)__dll;
+  (void)__name;
+  return nullptr;
+#  else
   HMODULE __module = GetModuleHandleA(__dll);
   return __module ? GetProcAddress(__module, __name) : nullptr;
+#  endif
 }
 
 // GetThreadId is from Server 2003 and Vista. Before that, ntdll's
@@ -668,7 +690,11 @@ __libcpp_thread_id __libcpp_thread_get_id(const __libcpp_thread_t* __t) {
 #endif
 
 int __libcpp_thread_join(__libcpp_thread_t* __t) {
+#ifdef _WIN32_WCE
+  if (WaitForSingleObject(*__t, INFINITE) == WAIT_FAILED)
+#else
   if (WaitForSingleObjectEx(*__t, INFINITE, FALSE) == WAIT_FAILED)
+#endif
     return GetLastError();
 #if !_LIBCPP_WIN32_VISTA_SYNC
   if (__keeps_thread_ids())

@@ -118,7 +118,14 @@ _LIBCPP_EXPORTED_FROM_ABI void __libcpp_thread_sleep_for(const chrono::nanosecon
 //
 typedef long __libcpp_tls_key;
 
-#define _LIBCPP_TLS_DESTRUCTOR_CC __stdcall
+// WINAPI is __cdecl on Windows CE, also on x86: there the Windows headers
+// define __stdcall as __cdecl. The library and the programs must agree on
+// the type, also where they include the headers in another order.
+#if defined(_WIN32_WCE)
+#  define _LIBCPP_TLS_DESTRUCTOR_CC
+#else
+#  define _LIBCPP_TLS_DESTRUCTOR_CC __stdcall
+#endif
 
 _LIBCPP_EXPORTED_FROM_ABI int
 __libcpp_tls_create(__libcpp_tls_key* __key, void(_LIBCPP_TLS_DESTRUCTOR_CC* __at_exit)(void*));
