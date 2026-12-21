@@ -264,6 +264,7 @@ private:
   void createECChunks();
   void insertCtorDtorSymbols();
   void insertBssDataStartEndSymbols();
+  void insertEhFrameSymbols();
   void markSymbolsWithRelocations(ObjFile *file, SymbolRVASet &usedSymbols);
   void createGuardCFTables();
   void markSymbolsForRVATable(ObjFile *file,
@@ -1400,6 +1401,7 @@ void Writer::createMiscChunks() {
   if (config->mingw) {
     insertCtorDtorSymbols();
     insertBssDataStartEndSymbols();
+    insertEhFrameSymbols();
   }
 }
 
@@ -2650,6 +2652,26 @@ void Writer::insertBssDataStartEndSymbols() {
     replaceSymbol<DefinedSynthetic>(bssEndSym, bssEndSym->getName(), endChunk,
                                     endChunk->getSize());
   }
+}
+
+// MinGW specific.
+// A program with no module list at run time (the original Xbox, Windows CE)
+// gives libunwind the bounds of its DWARF unwind tables, as a linker script
+// does on bare metal: __eh_frame_start and __eh_frame_end are the start and
+// the end of the .eh_frame section. There is no .eh_frame_hdr index:
+// __eh_frame_hdr_start and __eh_frame_hdr_end stay 0, and libunwind then
+// scans the tables. Without a .eh_frame section, all four symbols are 0.
+void Writer::insertEhFrameSymbols() {
+  OutputSection *sec = findSection(".eh_frame");
+  if (!sec || sec->chunks.empty())
+    return;
+  Symbol *startSym = ctx.symtab.findUnderscore("__eh_frame_start");
+  Symbol *endSym = ctx.symtab.findUnderscore("__eh_frame_end");
+  Chunk *endChunk = sec->chunks.back();
+  replaceSymbol<DefinedSynthetic>(startSym, startSym->getName(),
+                                  sec->chunks.front());
+  replaceSymbol<DefinedSynthetic>(endSym, endSym->getName(), endChunk,
+                                  endChunk->getSize());
 }
 
 // Handles /section options to allow users to overwrite

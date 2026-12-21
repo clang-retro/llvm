@@ -24,7 +24,11 @@
 #include "llvm/CodeGen/SelectionDAG.h"
 #include "llvm/CodeGen/TargetLoweringObjectFileImpl.h"
 #include "llvm/IR/Function.h"
+#include "llvm/IR/IRBuilder.h"
+#include "llvm/IR/InlineAsm.h"
+#include "llvm/IR/Instructions.h"
 #include "llvm/Support/ErrorHandling.h"
+#include "llvm/Transforms/Utils/LowerAtomic.h"
 
 #include "MCTargetDesc/MOSMCTargetDesc.h"
 #include "MOS.h"
@@ -50,6 +54,110 @@ MOSTargetLowering::MOSTargetLowering(const MOSTargetMachine &TM,
   // MOS jump tables use split low/high byte arrays indexed by an 8-bit register.
   // The 8-bit index register can hold values 0-255, allowing up to 256 entries.
   setMaximumJumpTableSize(std::min(256u, getMaximumJumpTableSize()));
+
+  // The AtomicExpand pass expands atomics of up to 64 bits inline (see
+  // emitExpandAtomicRMW). Larger atomics become __atomic_* library calls.
+  setMaxAtomicSizeInBitsSupported(64);
+}
+
+//===----------------------------------------------------------------------===//
+// Atomics
+//===----------------------------------------------------------------------===//
+
+/// Emit inline assembly that saves the processor status in A and then masks
+/// IRQs. Return the saved status. The assembly is also a compiler barrier.
+static Value *emitMaskInterrupts(IRBuilderBase &Builder) {
+  auto *Ty = FunctionType::get(Builder.getInt8Ty(), /*isVarArg=*/false);
+  auto *Asm = InlineAsm::get(Ty, "php\n\tpla\n\tsei", "=a,~{memory},~{cc}",
+                             /*hasSideEffects=*/true);
+  return Builder.CreateCall(Asm);
+}
+
+/// Emit inline assembly that restores the processor status that
+/// emitMaskInterrupts saved. The assembly is also a compiler barrier.
+static void emitRestoreInterrupts(IRBuilderBase &Builder, Value *Status) {
+  auto *Ty = FunctionType::get(Builder.getVoidTy(), {Builder.getInt8Ty()},
+                               /*isVarArg=*/false);
+  auto *Asm = InlineAsm::get(Ty, "pha\n\tplp", "a,~{memory},~{cc}",
+                             /*hasSideEffects=*/true);
+  Builder.CreateCall(Asm, {Status});
+}
+
+/// Emit an empty inline assembly statement that the compiler cannot move
+/// memory accesses across.
+static void emitCompilerBarrier(IRBuilderBase &Builder) {
+  auto *Ty = FunctionType::get(Builder.getVoidTy(), /*isVarArg=*/false);
+  Builder.CreateCall(InlineAsm::get(Ty, "", "~{memory}",
+                                    /*hasSideEffects=*/true));
+}
+
+/// Mask IRQs before instruction I and restore them after it.
+static void bracketWithInterruptMask(Instruction *I) {
+  IRBuilder<> Builder(I);
+  Value *Status = emitMaskInterrupts(Builder);
+  Builder.SetInsertPoint(I->getNextNode());
+  emitRestoreInterrupts(Builder, Status);
+}
+
+/// Return true if a load or store of type Ty is one 6502 instruction.
+static bool isSingleByteAccess(const DataLayout &DL, Type *Ty) {
+  return DL.getTypeStoreSize(Ty) == 1;
+}
+
+void MOSTargetLowering::emitExpandAtomicLoad(LoadInst *LI) const {
+  bool OneByte = isSingleByteAccess(LI->getDataLayout(), LI->getType());
+  AtomicOrdering Ordering = LI->getOrdering();
+  LI->setAtomic(AtomicOrdering::NotAtomic);
+  LI->setVolatile(true);
+  if (!OneByte) {
+    bracketWithInterruptMask(LI);
+    return;
+  }
+  // An acquire load must stay before the memory accesses that follow it.
+  if (isAcquireOrStronger(Ordering)) {
+    IRBuilder<> Builder(LI->getNextNode());
+    emitCompilerBarrier(Builder);
+  }
+}
+
+void MOSTargetLowering::emitExpandAtomicStore(StoreInst *SI) const {
+  bool OneByte = isSingleByteAccess(SI->getDataLayout(),
+                                    SI->getValueOperand()->getType());
+  AtomicOrdering Ordering = SI->getOrdering();
+  SI->setAtomic(AtomicOrdering::NotAtomic);
+  SI->setVolatile(true);
+  if (!OneByte) {
+    bracketWithInterruptMask(SI);
+    return;
+  }
+  // A release store must stay after the memory accesses before it.
+  if (isReleaseOrStronger(Ordering)) {
+    IRBuilder<> Builder(SI);
+    emitCompilerBarrier(Builder);
+  }
+  // A sequentially consistent store must also stay before later accesses.
+  if (Ordering == AtomicOrdering::SequentiallyConsistent) {
+    IRBuilder<> Builder(SI->getNextNode());
+    emitCompilerBarrier(Builder);
+  }
+}
+
+void MOSTargetLowering::emitExpandAtomicRMW(AtomicRMWInst *AI) const {
+  IRBuilder<> Builder(AI);
+  Value *Status = emitMaskInterrupts(Builder);
+  Instruction *Next = AI->getNextNode();
+  lowerAtomicRMWInst(AI);
+  Builder.SetInsertPoint(Next);
+  emitRestoreInterrupts(Builder, Status);
+}
+
+void MOSTargetLowering::emitExpandAtomicCmpXchg(AtomicCmpXchgInst *CI) const {
+  IRBuilder<> Builder(CI);
+  Value *Status = emitMaskInterrupts(Builder);
+  Instruction *Next = CI->getNextNode();
+  lowerAtomicCmpXchgInst(CI);
+  Builder.SetInsertPoint(Next);
+  emitRestoreInterrupts(Builder, Status);
 }
 
 bool MOSTargetLowering::isSuitableForJumpTable(const SwitchInst *SI,

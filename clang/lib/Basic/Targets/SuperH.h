@@ -87,6 +87,21 @@ public:
   /// Returns the ABI name.
   StringRef getABI() const override { return "gcc"; }
 
+  /// The back end expands integer types of all sizes, so _BitInt is
+  /// supported (libc++ uses it).
+  bool hasBitIntType() const override { return true; }
+
+  /// Returns the DWARF number of the register that holds EH data RegNo for
+  /// a landing pad: r4 for the exception pointer and r5 for the selector,
+  /// as in the back end.
+  int getEHDataRegisterNumber(unsigned RegNo) const override {
+    if (RegNo == 0)
+      return 4;
+    if (RegNo == 1)
+      return 5;
+    return -1;
+  }
+
   /// Returns the size of a cache line: 32 bytes.
   std::pair<unsigned, unsigned> hardwareInterferenceSizes() const override {
     return std::make_pair(32, 32);

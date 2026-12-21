@@ -31,7 +31,7 @@
 #include "error.h"
 #include "time_utils.h"
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  define WIN32_LEAN_AND_MEAN
 #  define NOMINMAX
 #  include <io.h>
@@ -49,7 +49,7 @@
 #include <stdlib.h>
 #include <time.h>
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 // This struct isn't defined in the normal Windows SDK, but only in the
 // Windows Driver Kit.
 struct LIBCPP_REPARSE_DATA_BUFFER {
@@ -83,7 +83,7 @@ _LIBCPP_BEGIN_NAMESPACE_FILESYSTEM
 
 namespace detail {
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 
 // Various C runtime header sets provide more or less of these. As we
 // provide our own implementation, undef all potential defines from the
@@ -169,11 +169,20 @@ enum : int {
 #    define FILE_NAME_NORMALIZED 0x0
 #    define VOLUME_NAME_DOS 0x0
 
-// Windows 95 has no ntdll.dll, and that of 98 and ME has none of these.
-inline FARPROC nt_function(const char* name) {
-  HMODULE ntdll = GetModuleHandleA("ntdll.dll");
-  return ntdll ? GetProcAddress(ntdll, name) : nullptr;
+// A function of a system DLL that the system can lack, or nullptr. Windows
+// CE has neither ntdll.dll nor kernel32.dll (only coredll.dll), so nothing is
+// found there.
+inline FARPROC system_function([[maybe_unused]] const char* dll, [[maybe_unused]] const char* name) {
+#    if defined(_WIN32_WCE)
+  return nullptr;
+#    else
+  HMODULE module = GetModuleHandleA(dll);
+  return module ? GetProcAddress(module, name) : nullptr;
+#    endif
 }
+
+// Windows 95 has no ntdll.dll, and that of 98 and ME has none of these.
+inline FARPROC nt_function(const char* name) { return system_function("ntdll.dll", name); }
 
 inline BOOL nt_file_information(bool set, HANDLE h, int cls, void* buf, DWORD size) {
   struct {
@@ -211,7 +220,7 @@ inline BOOL SetFileInformationByHandle(HANDLE h, int cls, void* buf, DWORD size)
 
 inline BOOLEAN CreateSymbolicLinkW(const wchar_t* link, const wchar_t* target, DWORD flags) {
   using create_t = BOOLEAN(WINAPI*)(const wchar_t*, const wchar_t*, DWORD);
-  static auto f  = reinterpret_cast<create_t>(GetProcAddress(GetModuleHandleA("kernel32.dll"), "CreateSymbolicLinkW"));
+  static auto f  = reinterpret_cast<create_t>(system_function("kernel32.dll", "CreateSymbolicLinkW"));
   if (f)
     return f(link, target, flags);
   SetLastError(ERROR_NOT_SUPPORTED);
@@ -528,8 +537,7 @@ inline wchar_t* realpath(const wchar_t* path, [[maybe_unused]] wchar_t* resolved
   // GetFinalPathNameByHandleW is from Vista; before it, the full path of the
   // name stands in (the file exists: it was opened above).
   using final_path_t = DWORD(WINAPI*)(HANDLE, LPWSTR, DWORD, DWORD);
-  static auto final_path =
-      reinterpret_cast<final_path_t>(GetProcAddress(GetModuleHandleA("kernel32.dll"), "GetFinalPathNameByHandleW"));
+  static auto final_path   = reinterpret_cast<final_path_t>(system_function("kernel32.dll", "GetFinalPathNameByHandleW"));
   auto GetFinalPathNameByHandleW = [&](HANDLE handle, LPWSTR out, DWORD size, DWORD flags) -> DWORD {
     if (final_path)
       return final_path(handle, out, size, flags);

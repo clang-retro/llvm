@@ -15,7 +15,7 @@
 
 #include "filesystem/error.h"
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  define WIN32_LEAN_AND_MEAN
 #  define NOMINMAX
 #  include <io.h>
@@ -25,7 +25,9 @@
 #  include <winternl.h>
 #elif __has_include(<unistd.h>)
 #  include <unistd.h>
-#  if defined(_NEWLIB_VERSION)
+#  if defined(__mos__)
+// The MOS (6502) C library has no fileno.
+#  elif defined(_NEWLIB_VERSION)
 #    if defined(_POSIX_C_SOURCE) && __has_include(<stdio.h>)
 #      include <stdio.h>
 #      define HAS_FILENO_AND_ISATTY
@@ -38,7 +40,7 @@
 _LIBCPP_BEGIN_NAMESPACE_STD
 _LIBCPP_BEGIN_EXPLICIT_ABI_ANNOTATIONS
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 
 using NtQueryVolumeInformationFileType = NTSTATUS
     NTAPI(HANDLE handle, PIO_STATUS_BLOCK ioStatus, PVOID information, ULONG length, ULONG informationClass);

@@ -104,7 +104,12 @@ template <class _CharT>
   // For ASCII assume everything above 127 is printable.
   if (__value > 127)
     return false;
-#  endif
+  // In ASCII the tables below give an escape for the control characters,
+  // space and DEL only, and no code point has Grapheme_Extend. Do not refer
+  // to the tables: they are large for small targets.
+  if (__value > 0x20 && __value != 0x7f)
+    return false;
+#  else
 
   // [format.string.escaped]/2.2.1.2.1
   //   CE is UTF-8, UTF-16, or UTF-32 and C corresponds to a Unicode scalar
@@ -120,6 +125,7 @@ template <class _CharT>
                                __extended_grapheme_custer_property_boundary::__property::__Extend)
       return false;
 
+#  endif
   __formatter::__write_well_formed_escaped_code_unit(__str, __value);
   return true;
 }

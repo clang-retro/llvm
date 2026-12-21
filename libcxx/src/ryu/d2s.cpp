@@ -48,10 +48,15 @@
 #include "include/ryu/common.h"
 #include "include/ryu/d2fixed.h"
 #include "include/ryu/d2s.h"
+#if !_LIBCPP_SMALL_TARGET
 #include "include/ryu/d2s_full_table.h"
+#endif
 #include "include/ryu/d2s_intrinsics.h"
 #include "include/ryu/digit_table.h"
 #include "include/ryu/ryu.h"
+#if _LIBCPP_SMALL_TARGET
+#include "include/ryu/small_float.h"
+#endif
 
 _LIBCPP_BEGIN_NAMESPACE_STD
 
@@ -92,6 +97,8 @@ _LIBCPP_BEGIN_NAMESPACE_STD
 //    c. Split only the first factor into 31-bit pieces, which also guarantees
 //       no internal overflow, but requires extra work since the intermediate
 //       results are not perfectly aligned.
+#if !_LIBCPP_SMALL_TARGET
+
 #ifdef _LIBCPP_INTRINSIC128
 
 [[nodiscard]] inline uint64_t __mulShift(const uint64_t __m, const uint64_t* const __mul, const int32_t __j) {
@@ -151,6 +158,8 @@ _LIBCPP_BEGIN_NAMESPACE_STD
 
 #endif // ^^^ intrinsics unavailable ^^^
 
+#endif // !_LIBCPP_SMALL_TARGET
+
 [[nodiscard]] inline uint32_t __decimalLength17(const uint64_t __v) {
   // This is slightly faster than a loop.
   // The average output length is 16.38 digits, so we check high-to-low.
@@ -181,6 +190,8 @@ struct __floating_decimal_64 {
   uint64_t __mantissa;
   int32_t __exponent;
 };
+
+#if !_LIBCPP_SMALL_TARGET
 
 [[nodiscard]] inline __floating_decimal_64 __d2d(const uint64_t __ieeeMantissa, const uint32_t __ieeeExponent) {
   int32_t __e2;
@@ -353,6 +364,8 @@ struct __floating_decimal_64 {
   __fd.__mantissa = _Output;
   return __fd;
 }
+
+#endif // !_LIBCPP_SMALL_TARGET
 
 [[nodiscard]] inline to_chars_result __to_chars(char* const _First, char* const _Last, const __floating_decimal_64 __v,
   chars_format _Fmt, const double __f) {
@@ -745,6 +758,16 @@ struct __floating_decimal_64 {
     }
   }
 
+#if _LIBCPP_SMALL_TARGET
+  // Small targets do not have room for the tables of Ryu: refer to small_float.h.
+  const bool __subnormal = __ieeeExponent == 0;
+  const uint64_t __m2 = __subnormal ? __ieeeMantissa : ((1ull << __DOUBLE_MANTISSA_BITS) | __ieeeMantissa);
+  const int32_t __e2 = (__subnormal ? 1 : static_cast<int32_t>(__ieeeExponent)) - __DOUBLE_BIAS - __DOUBLE_MANTISSA_BITS;
+  char __digits[17];
+  const __small_float::__decimal __d =
+    __small_float::__shortest(__m2, __e2, __ieeeMantissa == 0 && __ieeeExponent > 1, __digits);
+  return __small_float::__to_chars_shortest(_First, _Last, __digits, __d.__length, __d.__exponent, _Fmt, __f);
+#else // ^^^ _LIBCPP_SMALL_TARGET ^^^ / vvv !_LIBCPP_SMALL_TARGET vvv
   __floating_decimal_64 __v;
   const bool __isSmallInt = __d2d_small_int(__ieeeMantissa, __ieeeExponent, &__v);
   if (__isSmallInt) {
@@ -766,6 +789,7 @@ struct __floating_decimal_64 {
   }
 
   return __to_chars(_First, _Last, __v, _Fmt, __f);
+#endif // ^^^ !_LIBCPP_SMALL_TARGET ^^^
 }
 
 _LIBCPP_END_NAMESPACE_STD

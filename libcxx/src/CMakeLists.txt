@@ -109,6 +109,7 @@ if(WIN32)
   list(APPEND LIBCXX_SOURCES
     support/win32/ansi_files.cpp
     support/win32/compiler_rt_shims.cpp
+    support/win32/wince_files.cpp
     )
   # With picolibc as the C library, the POSIX locale paths are used and the
   # MS CRT support files are not needed.

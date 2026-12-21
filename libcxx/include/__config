@@ -51,14 +51,24 @@
 #    define _LIBCPP_WIN32_CRT 0
 #  endif
 
-#  if defined(_WIN32)
+// The original Xbox (_XBOX, which the xbox.cfg config file of the
+// clang-retro xbox-sdk defines) is a Windows target: COFF objects and the
+// Windows calling conventions. Its kernel has no Win32 API, so there the
+// library uses only the C library (picolibc), as on bare metal.
+#  if defined(_WIN32) && !defined(_XBOX)
+#    define _LIBCPP_HAS_WIN32_API 1
+#  else
+#    define _LIBCPP_HAS_WIN32_API 0
+#  endif
+
+#  if _LIBCPP_HAS_WIN32_API
 #    if defined(_MSC_VER) && !defined(__MINGW32__)
 #      define _LIBCPP_MSVCRT // Using Microsoft's C Runtime library
 #    endif
 #    define _LIBCPP_HAS_OPEN_WITH_WCHAR 1
 #  else
 #    define _LIBCPP_HAS_OPEN_WITH_WCHAR 0
-#  endif // defined(_WIN32)
+#  endif // _LIBCPP_HAS_WIN32_API
 
 // Libc++ supports various implementations of std::random_device.
 //
@@ -97,7 +107,7 @@
       defined(__DragonFly__) || defined(__BIONIC__) || defined(__NeXT__)
 #    define _LIBCPP_USING_ARC4_RANDOM
 #  elif defined(__wasi__) || defined(__EMSCRIPTEN__) || defined(__AMIGA__) || defined(__TOS__) ||                        \
-      defined(__MSDOS__) || (defined(__WINDOWS__) && defined(__I86__))
+      defined(__MSDOS__) || (defined(__WINDOWS__) && defined(__I86__)) || defined(__mos__)
 #    define _LIBCPP_USING_GETENTROPY
 #  elif defined(__Fuchsia__)
 #    define _LIBCPP_USING_FUCHSIA_CPRNG
@@ -156,11 +166,11 @@ typedef __char32_t char32_t;
 #  endif
 
 // clang-retro: in the 8086 memory models with near code (tiny, small and
-// compact), all code must fit in 64 KiB. The floating-point formatters of
+// compact), and on the 6502, all code must fit in 64 KiB. The floating-point formatters of
 // std::format take about 45 KiB. There, a floating-point argument is a
 // handle, as a user type is, so that a program links the formatter of a
 // floating-point type only if it formats a value of that type.
-#  if defined(__I86__) && (defined(__TINY__) || defined(__SMALL__) || defined(__COMPACT__))
+#  if (defined(__I86__) && (defined(__TINY__) || defined(__SMALL__) || defined(__COMPACT__))) || defined(__mos__)
 #    define _LIBCPP_FORMAT_FLOAT_AS_HANDLE 1
 #  else
 #    define _LIBCPP_FORMAT_FLOAT_AS_HANDLE 0

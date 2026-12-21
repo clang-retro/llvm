@@ -13,6 +13,7 @@
 #ifndef LLVM_LIB_TARGET_SUPERH_SUPERHISELLOWERING_H
 #define LLVM_LIB_TARGET_SUPERH_SUPERHISELLOWERING_H
 
+#include "MCTargetDesc/SuperHMCTargetDesc.h"
 #include "SuperHSelectionDAGInfo.h"
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/SelectionDAG.h"
@@ -50,6 +51,22 @@ public:
 
   /// Combine the DAG nodes before and after legalization.
   SDValue PerformDAGCombine(SDNode *N, DAGCombinerInfo &DCI) const override;
+
+  /// The register that holds the exception pointer at the start of a
+  /// landing pad: r4, the first argument register, as in GCC and libunwind.
+  Register
+  getExceptionPointerRegister(ExceptionHandling EH,
+                              const Constant *PersonalityFn) const override {
+    return SH::R4;
+  }
+
+  /// The register that holds the type selector at the start of a landing
+  /// pad: r5, the second argument register.
+  Register
+  getExceptionSelectorRegister(ExceptionHandling EH,
+                               const Constant *PersonalityFn) const override {
+    return SH::R5;
+  }
 
   /// A compare gives an i32 value 0 or 1.
   EVT getSetCCResultType(const DataLayout &DL, LLVMContext &Context,

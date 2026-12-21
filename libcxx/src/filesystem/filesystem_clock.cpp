@@ -14,11 +14,11 @@
 #include <ratio>
 #include <time.h>
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  include "time_utils.h"
 #endif
 
-#ifdef _WIN32
+#if _LIBCPP_HAS_WIN32_API
 #  define WIN32_LEAN_AND_MEAN
 #  define NOMINMAX
 #  include <windows.h>
@@ -34,7 +34,8 @@
 #  include <sys/time.h> // for gettimeofday and timeval
 #endif
 
-#if _LIBCPP_LIBC_LLVM_LIBC
+// The MOS (6502) C library has timespec_get, but no gettimeofday.
+#if _LIBCPP_LIBC_LLVM_LIBC || defined(__mos__)
 #  define _LIBCPP_HAS_TIMESPEC_GET
 #endif
 
@@ -55,7 +56,7 @@ _LIBCPP_DIAGNOSTIC_POP
 
 _FilesystemClock::time_point _FilesystemClock::now() noexcept {
   typedef chrono::duration<rep> __secs;
-#if defined(_WIN32)
+#if _LIBCPP_HAS_WIN32_API
   typedef chrono::duration<rep, nano> __nsecs;
   FILETIME time;
   GetSystemTimeAsFileTime(&time);

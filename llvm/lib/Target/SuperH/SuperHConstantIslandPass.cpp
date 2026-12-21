@@ -40,6 +40,7 @@
 #include "SuperHInstrInfo.h"
 #include "SuperHSubtarget.h"
 #include "llvm/ADT/DenseMap.h"
+#include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/SmallSet.h"
 #include "llvm/ADT/Statistic.h"
 #include "llvm/CodeGen/LivePhysRegs.h"
@@ -81,7 +82,6 @@ public:
 
   bool runOnMachineFunction(MachineFunction &MF) override;
 
-private:
   /// A user of a constant pool entry.
   struct CPUser {
     MachineInstr *MI;
@@ -89,6 +89,7 @@ private:
     int64_t Deadline = 0; ///< The last address that the entry can have.
   };
 
+private:
   MachineFunction *MF = nullptr;
   const SuperHInstrInfo *TII = nullptr;
   MachineConstantPool *MCP = nullptr;
@@ -124,6 +125,9 @@ private:
   int64_t getPoolSize(const std::vector<CPUser> &Pending) const;
   /// Return true if the users of Pending accept a pool at Offset.
   bool poolFits(const std::vector<CPUser> &Pending, int64_t Offset) const;
+  /// Return the offset of a pool that is put at the next place where the
+  /// pass can split a block, if it does not split before I.
+  int64_t nextSplitPool(MachineBasicBlock::iterator I, int64_t Offset) const;
 };
 
 } // namespace
@@ -348,16 +352,37 @@ static std::pair<unsigned, Align> getEntrySize(const MachineConstantPool &MCP,
   return {Size, E.getAlign()};
 }
 
+/// Return the constant pool indices of Pending that must be aligned to 4:
+/// the entries with an alignment of 4 or more, and the entries of a user
+/// other than mov.w. mova and mov.l need a 4-byte aligned address, also
+/// for an entry with a smaller alignment (for example a string). Only the
+/// 2-byte entries of mov.w can be at an address that is not aligned to 4.
+static DenseSet<unsigned>
+getWideEntries(const MachineConstantPool &MCP, const DataLayout &DL,
+               ArrayRef<SuperHConstantIslands::CPUser> Pending) {
+  DenseSet<unsigned> Wide;
+  for (const auto &U : Pending)
+    if (getEntrySize(MCP, DL, U.CPI).second.value() >= 4 ||
+        U.MI->getOpcode() != SH::MOVW_PC)
+      Wide.insert(U.CPI);
+  return Wide;
+}
+
 /// Return the size of a pool for the users in Pending, with the worst
-/// alignment padding (2 bytes).
+/// alignment padding.
 int64_t
 SuperHConstantIslands::getPoolSize(const std::vector<CPUser> &Pending) const {
   const DataLayout &DL = MF->getDataLayout();
   SmallSet<unsigned, 16> Seen;
+  DenseSet<unsigned> Wide = getWideEntries(*MCP, DL, Pending);
   int64_t Size = 2;
-  for (const CPUser &U : Pending)
-    if (Seen.insert(U.CPI).second)
-      Size += getEntrySize(*MCP, DL, U.CPI).first;
+  for (const CPUser &U : Pending) {
+    if (!Seen.insert(U.CPI).second)
+      continue;
+    // A 4-byte aligned entry can need up to 3 bytes of padding after it.
+    unsigned EntrySize = getEntrySize(*MCP, DL, U.CPI).first;
+    Size += Wide.count(U.CPI) ? alignTo(EntrySize, 4) : EntrySize;
+  }
   return Size;
 }
 
@@ -369,14 +394,15 @@ bool SuperHConstantIslands::poolFits(const std::vector<CPUser> &Pending,
   const DataLayout &DL = MF->getDataLayout();
   int64_t Addr = alignTo(Offset, 4);
   DenseMap<unsigned, int64_t> EntryAddr;
+  DenseSet<unsigned> WideSet = getWideEntries(*MCP, DL, Pending);
   for (unsigned Pass = 0; Pass != 2; ++Pass) {
-    if (Pass == 1)
-      Addr = alignTo(Addr, 4);
     for (const CPUser &U : Pending) {
-      auto [Size, A] = getEntrySize(*MCP, DL, U.CPI);
-      bool Wide = A.value() >= 4;
+      unsigned Size = getEntrySize(*MCP, DL, U.CPI).first;
+      bool Wide = WideSet.count(U.CPI);
       if (Wide != (Pass == 1) || EntryAddr.count(U.CPI))
         continue;
+      if (Wide)
+        Addr = alignTo(Addr, 4);
       EntryAddr[U.CPI] = Addr;
       Addr += Size;
     }
@@ -385,6 +411,30 @@ bool SuperHConstantIslands::poolFits(const std::vector<CPUser> &Pending,
     if (EntryAddr[U.CPI] > U.Deadline)
       return false;
   return true;
+}
+
+/// Return the offset of a pool that is put at the next place where the
+/// pass can split a block, if it does not split before I. I is at Offset.
+/// The pass splits only before an instruction that is not the first of
+/// its block. Thus, when I is the last instruction of its block, the next
+/// place is after the first instruction of a later block.
+int64_t
+SuperHConstantIslands::nextSplitPool(MachineBasicBlock::iterator I,
+                                     int64_t Offset) const {
+  MachineBasicBlock *MBB = I->getParent();
+  int64_t O = Offset + TII->getInstSizeInBytes(*I);
+  if (std::next(I) == MBB->end()) {
+    for (auto NI = std::next(MBB->getIterator()); NI != MF->end(); ++NI) {
+      O = alignTo(O, NI->getAlignment());
+      if (NI->empty())
+        continue;
+      O += TII->getInstSizeInBytes(NI->front());
+      if (std::next(NI->begin()) != NI->end())
+        break;
+    }
+  }
+  // The bra and its delay slot nop before the pool.
+  return O + 4;
 }
 
 /// Make a pool after block After for the users in Pending. The users get
@@ -401,10 +451,11 @@ void SuperHConstantIslands::emitPool(MachineBasicBlock *After,
   // The 2-byte entries first (see poolFits). The size operand of an entry
   // includes the padding before it.
   int64_t Addr = 0;
+  DenseSet<unsigned> WideSet = getWideEntries(*MCP, DL, Pending);
   for (unsigned Pass = 0; Pass != 2; ++Pass) {
     for (CPUser &U : Pending) {
-      auto [Size, A] = getEntrySize(*MCP, DL, U.CPI);
-      bool Wide = A.value() >= 4;
+      unsigned Size = getEntrySize(*MCP, DL, U.CPI).first;
+      bool Wide = WideSet.count(U.CPI);
       if (Wide != (Pass == 1))
         continue;
       auto It = Label.find(U.CPI);
@@ -450,10 +501,10 @@ void SuperHConstantIslands::placePools() {
     for (MachineBasicBlock::iterator I = MBB->begin(); I != MBB->end(); ++I) {
       MachineInstr &MI = *I;
       int64_t Size = TII->getInstSizeInBytes(MI);
-      // Split before MI if the pool cannot wait after MI: a bra and its
-      // nop (4 bytes), then the pool.
-      if (!Pending.empty() && !poolFits(Pending, Offset + Size + 4) &&
-          I != MBB->begin()) {
+      // Split before MI if the pool cannot wait for the next place to
+      // split: a bra and its nop (4 bytes), then the pool.
+      if (!Pending.empty() && I != MBB->begin() &&
+          !poolFits(Pending, nextSplitPool(I, Offset))) {
         ++NumSplits;
         MachineBasicBlock *Rest =
             MF->CreateMachineBasicBlock(MBB->getBasicBlock());

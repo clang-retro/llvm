@@ -131,18 +131,22 @@ struct __lce_ta<__a, __c, 0ull, (unsigned long long)(-1), _LCE_Full> {
 };
 
 // 32
+//
+// These use the 32-bit and 16-bit types of the target, not unsigned and
+// unsigned short: on targets with a 16-bit int (the MOS 6502), unsigned is
+// 16 bits and unsigned long is 32 bits.
 
 template <unsigned long long __a, unsigned long long __c, unsigned long long __m>
-struct __lce_ta<__a, __c, __m, unsigned(-1), _LCE_Promote> {
-  typedef unsigned result_type;
+struct __lce_ta<__a, __c, __m, (__UINT32_TYPE__)(-1), _LCE_Promote> {
+  typedef __UINT32_TYPE__ result_type;
   static result_type next(result_type __x) {
     return static_cast<result_type>(__lce_ta<__a, __c, __m, (unsigned long long)(-1)>::next(__x));
   }
 };
 
 template <unsigned long long _Ap, unsigned long long _Cp, unsigned long long _Mp>
-struct __lce_ta<_Ap, _Cp, _Mp, unsigned(-1), _LCE_Schrage> {
-  typedef unsigned result_type;
+struct __lce_ta<_Ap, _Cp, _Mp, (__UINT32_TYPE__)(-1), _LCE_Schrage> {
+  typedef __UINT32_TYPE__ result_type;
   static result_type next(result_type __x) {
     const result_type __a = static_cast<result_type>(_Ap);
     const result_type __c = static_cast<result_type>(_Cp);
@@ -159,8 +163,8 @@ struct __lce_ta<_Ap, _Cp, _Mp, unsigned(-1), _LCE_Schrage> {
 };
 
 template <unsigned long long _Ap, unsigned long long _Mp>
-struct __lce_ta<_Ap, 0ull, _Mp, unsigned(-1), _LCE_Schrage> {
-  typedef unsigned result_type;
+struct __lce_ta<_Ap, 0ull, _Mp, (__UINT32_TYPE__)(-1), _LCE_Schrage> {
+  typedef __UINT32_TYPE__ result_type;
   static result_type next(result_type __x) {
     const result_type __a = static_cast<result_type>(_Ap);
     const result_type __m = static_cast<result_type>(_Mp);
@@ -175,8 +179,8 @@ struct __lce_ta<_Ap, 0ull, _Mp, unsigned(-1), _LCE_Schrage> {
 };
 
 template <unsigned long long _Ap, unsigned long long _Cp, unsigned long long _Mp>
-struct __lce_ta<_Ap, _Cp, _Mp, unsigned(-1), _LCE_Part> {
-  typedef unsigned result_type;
+struct __lce_ta<_Ap, _Cp, _Mp, (__UINT32_TYPE__)(-1), _LCE_Part> {
+  typedef __UINT32_TYPE__ result_type;
   static result_type next(result_type __x) {
     const result_type __a = static_cast<result_type>(_Ap);
     const result_type __c = static_cast<result_type>(_Cp);
@@ -189,8 +193,8 @@ struct __lce_ta<_Ap, _Cp, _Mp, unsigned(-1), _LCE_Part> {
 };
 
 template <unsigned long long _Ap, unsigned long long _Cp, unsigned long long _Mp>
-struct __lce_ta<_Ap, _Cp, _Mp, unsigned(-1), _LCE_Full> {
-  typedef unsigned result_type;
+struct __lce_ta<_Ap, _Cp, _Mp, (__UINT32_TYPE__)(-1), _LCE_Full> {
+  typedef __UINT32_TYPE__ result_type;
   static result_type next(result_type __x) {
     const result_type __a = static_cast<result_type>(_Ap);
     const result_type __c = static_cast<result_type>(_Cp);
@@ -200,8 +204,8 @@ struct __lce_ta<_Ap, _Cp, _Mp, unsigned(-1), _LCE_Full> {
 };
 
 template <unsigned long long _Ap, unsigned long long _Cp>
-struct __lce_ta<_Ap, _Cp, 0ull, unsigned(-1), _LCE_Full> {
-  typedef unsigned result_type;
+struct __lce_ta<_Ap, _Cp, 0ull, (__UINT32_TYPE__)(-1), _LCE_Full> {
+  typedef __UINT32_TYPE__ result_type;
   static result_type next(result_type __x) {
     const result_type __a = static_cast<result_type>(_Ap);
     const result_type __c = static_cast<result_type>(_Cp);
@@ -212,10 +216,10 @@ struct __lce_ta<_Ap, _Cp, 0ull, unsigned(-1), _LCE_Full> {
 // 16
 
 template <unsigned long long __a, unsigned long long __c, unsigned long long __m, __lce_alg_type __mode>
-struct __lce_ta<__a, __c, __m, (unsigned short)(-1), __mode> {
-  typedef unsigned short result_type;
+struct __lce_ta<__a, __c, __m, (__UINT16_TYPE__)(-1), __mode> {
+  typedef __UINT16_TYPE__ result_type;
   static result_type next(result_type __x) {
-    return static_cast<result_type>(__lce_ta<__a, __c, __m, unsigned(-1)>::next(__x));
+    return static_cast<result_type>(__lce_ta<__a, __c, __m, (__UINT32_TYPE__)(-1)>::next(__x));
   }
 };
 

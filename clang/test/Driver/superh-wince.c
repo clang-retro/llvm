@@ -16,7 +16,7 @@
 // SH4-SAME: "-target-feature" "+fpu-single"
 // SH3: "-cc1" "-triple" "sh3-pc-wince5.0-gnu"
 // SH3-SAME: "-target-cpu" "sh3"
-// CHECK-SAME: "-exception-model=sjlj"
+// CHECK-SAME: "-exception-model=dwarf"
 // SH4: "-m" "sh4pe"
 // SH3: "-m" "shpe"
 // CHECK-SAME: "--subsystem" "windowsce"
