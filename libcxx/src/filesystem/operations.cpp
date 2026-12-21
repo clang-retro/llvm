@@ -829,9 +829,9 @@ bool __remove(const path& p, error_code* ec) {
 //
 // The second implementation is used on platforms where `openat()` & friends are available,
 // and it threads file descriptors through recursive calls to avoid such race conditions.
-// 32-bit Mac OS X before 10.10 (PowerPC and Intel) has no openat.
+// 32-bit Mac OS X before 10.10 (PowerPC and Intel) and NeXTSTEP have no openat.
 // newlib and picolibc have openat and unlinkat on few systems.
-#if defined(_WIN32) || defined(__MVS__) || defined(__I86__) ||                                                        \
+#if defined(_WIN32) || defined(__MVS__) || defined(__I86__) || defined(__NeXT__) ||                                   \
     (defined(__APPLE__) && (defined(__ppc__) || defined(__i386__))) || _LIBCPP_LIBC_NEWLIB
 #  define REMOVE_ALL_USE_DIRECTORY_ITERATOR
 #endif

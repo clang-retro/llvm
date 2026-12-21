@@ -213,6 +213,9 @@ void MCMachOStreamer::emitLinkerOptions(ArrayRef<std::string> Options) {
 }
 
 void MCMachOStreamer::emitDataRegion(MCDataRegionType Kind) {
+  // ld_classic, the linker of NeXTSTEP, does not know LC_DATA_IN_CODE.
+  if (getContext().getTargetTriple().isOSNeXTSTEP())
+    return;
   switch (Kind) {
   case MCDR_DataRegion:
     emitDataRegion(MachO::DataRegionType::DICE_KIND_DATA);

@@ -281,7 +281,8 @@ static LValueOrRValue emitSuspendExpression(CodeGenFunction &CGF, CGCoroData &Co
 
   llvm::Function *AwaitSuspendIntrinsic = CGF.CGM.getIntrinsic(
       AwaitSuspendIID, {SuspendIntrinsicCallArgs[0]->getType(),
-                        SuspendIntrinsicCallArgs[1]->getType()});
+                        SuspendIntrinsicCallArgs[1]->getType(),
+                        SuspendIntrinsicCallArgs[2]->getType()});
 
   // SuspendHandle might throw since it also resumes the returned handle.
   const bool AwaitSuspendCanThrow =
@@ -640,7 +641,9 @@ struct CallCoroDelete final : public EHScopeStack::Cleanup {
     CGF.Builder.SetInsertPoint(InsertPt);
 
     // Add if (auto *mem = coro.free) Deallocate;
-    auto *NullPtr = llvm::ConstantPointerNull::get(CGF.Int8PtrTy);
+    // Use the type of coro.free: it can be a far pointer.
+    auto *NullPtr = llvm::ConstantPointerNull::get(
+        cast<llvm::PointerType>(CoroFree->getType()));
     auto *Cond = CGF.Builder.CreateICmpNE(CoroFree, NullPtr);
     CGF.Builder.CreateCondBr(Cond, FreeBB, AfterFreeBB);
 
@@ -952,7 +955,8 @@ void CodeGenFunction::EmitCoroutineBody(const CoroutineBodyStmt &S) {
     auto *RetOnFailureBB = createBasicBlock("coro.ret.on.failure");
 
     // See if allocation was successful.
-    auto *NullPtr = llvm::ConstantPointerNull::get(Int8PtrTy);
+    auto *NullPtr = llvm::ConstantPointerNull::get(
+        cast<llvm::PointerType>(AllocateCall->getType()));
     auto *Cond = Builder.CreateICmpNE(AllocateCall, NullPtr);
     // Expect the allocation to be successful.
     emitCondLikelihoodViaExpectIntrinsic(Cond, Stmt::LH_Likely);
@@ -969,8 +973,10 @@ void CodeGenFunction::EmitCoroutineBody(const CoroutineBodyStmt &S) {
   EmitBlock(InitBB);
 
   // Pass the result of the allocation to coro.begin.
+  // The frame pointer type is void *. It can be a far pointer, so the null
+  // value on the entry edge must have the same type.
   auto *Phi = Builder.CreatePHI(VoidPtrTy, 2);
-  Phi->addIncoming(NullPtr, EntryBB);
+  Phi->addIncoming(llvm::ConstantPointerNull::get(VoidPtrTy), EntryBB);
   Phi->addIncoming(AllocateCall, AllocOrInvokeContBB);
   auto *CoroBegin = Builder.CreateCall(
       CGM.getIntrinsic(llvm::Intrinsic::coro_begin, {VoidPtrTy}),
@@ -1023,7 +1029,17 @@ void CodeGenFunction::EmitCoroutineBody(const CoroutineBodyStmt &S) {
     Address PromiseAddr = GetAddrOfLocalVar(S.getPromiseDecl());
     // Update CoroId to refer to the promise. We could not do it earlier because
     // promise local variable was not emitted yet.
-    CoroId->setArgOperand(1, PromiseAddr.emitRawPointer(*this));
+    // coro.id must refer to the promise alloca itself. When the alloca
+    // address space is not the default one (for example, near stack and far
+    // data on i8086), the address is a cast of the alloca: remove the cast.
+    // The alloca can then have another type than the null placeholder that
+    // coro.id was made with, so select the matching overload.
+    llvm::Value *PromisePtr =
+        PromiseAddr.emitRawPointer(*this)->stripPointerCasts();
+    if (PromisePtr->getType() != CoroId->getArgOperand(1)->getType())
+      CoroId->setCalledFunction(
+          CGM.getIntrinsic(llvm::Intrinsic::coro_id, {PromisePtr->getType()}));
+    CoroId->setArgOperand(1, PromisePtr);
 
     // Now we have the promise, initialize the GRO
     GroManager.EmitGroAlloca();
@@ -1182,6 +1198,11 @@ RValue CodeGenFunction::EmitCoroutineIntrinsic(const CallExpr *E,
   // argument.
   if (IID == llvm::Intrinsic::coro_end)
     Args.push_back(llvm::ConstantTokenNone::get(getLLVMContext()));
+  // The alignment operand of @llvm.coro.promise is i32, but the builtin takes
+  // an int. An int is smaller than 32 bits on some targets (for example
+  // i8086), so extend it.
+  if (IID == llvm::Intrinsic::coro_promise)
+    Args[1] = Builder.CreateZExtOrTrunc(Args[1], Builder.getInt32Ty());
 
   SmallVector<llvm::Type *, 2> OverloadTys;
   switch (IID) {

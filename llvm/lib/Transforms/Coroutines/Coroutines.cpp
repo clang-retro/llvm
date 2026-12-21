@@ -43,13 +43,16 @@ coro::LowererBase::LowererBase(Module &M)
 // Creates a call to llvm.coro.subfn.addr to obtain a resume function address.
 // It generates the following:
 //
-//    call ptr @llvm.coro.subfn.addr(ptr %Arg, i8 %index)
+//    call ptr @llvm.coro.subfn.addr.p0.p0(ptr %Arg, i8 %index)
 
 CallInst *coro::LowererBase::makeSubFnCall(Value *Arg, int Index,
                                            Instruction *InsertPt) {
   auto *IndexVal = ConstantInt::get(Type::getInt8Ty(Context), Index);
+  // The result is a function pointer, in the program address space.
+  auto *FnPtrTy = PointerType::get(
+      Context, TheModule.getDataLayout().getProgramAddressSpace());
   auto *Fn = Intrinsic::getOrInsertDeclaration(
-      &TheModule, Intrinsic::coro_subfn_addr, {Arg->getType()});
+      &TheModule, Intrinsic::coro_subfn_addr, {FnPtrTy, Arg->getType()});
 
   assert(Index >= CoroSubFnInst::IndexFirst &&
          Index < CoroSubFnInst::IndexLast &&

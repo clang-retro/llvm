@@ -90,6 +90,15 @@ bool M68kTargetInfo::setCPU(StringRef Name) {
   return CPU != CK_Unknown;
 }
 
+/// On NeXTSTEP, the 68020 and later processors make 8-, 16- and 32-bit
+/// atomic operations with CAS, so these are lock-free. _Atomic objects of
+/// these sizes are aligned to their size. (The other 68k systems keep
+/// their ABI, with library calls for all atomic operations.)
+void M68kTargetInfo::setMaxAtomicWidth() {
+  if (getTriple().isOSNeXTSTEP() && CPU >= CK_68020)
+    MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 32;
+}
+
 void M68kTargetInfo::fillValidCPUList(
     SmallVectorImpl<StringRef> &Values) const {
   Values.append(

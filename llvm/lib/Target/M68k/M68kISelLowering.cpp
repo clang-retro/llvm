@@ -1667,13 +1667,12 @@ SDValue M68kTargetLowering::LowerTLSLocalExec(GlobalAddressSDNode *GA,
 
 SDValue M68kTargetLowering::LowerGlobalTLSAddress(SDValue Op,
                                                   SelectionDAG &DAG) const {
-  assert(Subtarget.isTargetELF());
-
   auto *GA = cast<GlobalAddressSDNode>(Op);
-  // The classic Mac OS has no thread pointer: each access calls
-  // __emutls_get_address.
+  // The classic Mac OS and NeXTSTEP (Mach-O) have no thread pointer: each
+  // access calls __emutls_get_address.
   if (DAG.getTarget().useEmulatedTLS())
     return LowerToTLSEmulatedModel(GA, DAG);
+  assert(Subtarget.isTargetELF());
   TLSModel::Model AccessModel = DAG.getTarget().getTLSModel(GA->getGlobal());
 
   switch (AccessModel) {
