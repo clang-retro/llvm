@@ -292,6 +292,38 @@ A `switch` with five or more cases uses a jump table of block addresses.
 The assembler sets bit 0 of each address (the SHmedia mode bit), and
 `ptabs` and `blink` jump to the entry.
 
+SHmedia optimizations:
+
+- Branch target loads out of loops. A loop with no call gets a target
+  register (`tr1` to `tr4`) for each of its branch targets. The `pt`
+  instructions go in the block before the loop, and the branches in the
+  loop use these registers. The `pt` of an inner loop also goes before
+  the outer loop. This is the last pass (`SuperHTargetLoads.cpp`), after
+  the block layout. A loop with a call keeps its `pt` instructions,
+  because a call can change `tr0` to `tr4`.
+- Loop exit tests. A loop that steps through an array compares the
+  address with the end address (`bne`), and has no separate counter, as
+  GCC does. The cost model of the loop induction variables counts the
+  instructions first, and the LoopTermFold pass runs when the target
+  features include `+shmedia` (`-m5-32media` gives this feature).
+- Multiply and add. `llvm.fmuladd.f32` (`a * b + c` in one C expression)
+  is `fmac.s`. The GNU simulator rounds the product of `fmac.s`, so the
+  result is the same as `fmul.s` and `fadd.s`. `fma()` must not round the
+  product, so it calls `fmaf`.
+- Multiply by a constant. A constant (2^n + 1) * 2^k or (2^n - 1) * 2^k
+  is shifts and an add or a subtract (`x * 10` is `shlli.l`, `shlli.l`,
+  `add.l`).
+
+The code does not use the indexed loads and stores (`ldx`, `stx`). In
+32-bit mode an address is a 32-bit value with a sign extension. The sum
+of two such registers in `ldx` can be outside this range when the
+32-bit sum overflows. GCC does not use them in 32-bit mode either.
+
+With these optimizations, a test of four loops (sum, dot product, switch,
+polynomial) on 1000 elements runs 630,000 instructions in the simulator.
+The GCC 6.5 `-O2` code runs 623,000 instructions. Without the change to
+the loop exit tests, the clang code ran 710,000 instructions.
+
 The FPU has separate single-precision and double-precision instructions,
 so the SHmedia code does not change `FPSCR`. An unsigned 32-bit
 conversion uses the 64-bit conversion (`ftrc.dq`, `float.qd`). A select of
@@ -312,8 +344,6 @@ Limits (later work):
 - Division. The code calls the compiler-rt division routines, which do
   not have an SHmedia version yet.
 - Calls between SHmedia and SHcompact functions.
-- Optimizations: `pt` out of loops, indexed loads (`ldx`, `fldx`), `fmac`
-  and more than one branch target register.
 
 GCC 6.5 cannot make SHmedia code without a correction: GCC 6 inverted a
 test in `sh_legitimate_constant_p`, and the compiler stops at each symbol

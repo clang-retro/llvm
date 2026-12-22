@@ -144,6 +144,10 @@ public:
   /// Return the SHmedia register class of the physical register Reg.
   static const TargetRegisterClass *getSMRegClass(MCRegister Reg);
 
+  /// Return the opcode of the SHmedia branch with condition CC that
+  /// branches through a target register (beq, bnei, ...).
+  static unsigned getSMBranchOpcode(int64_t CC, bool Imm);
+
 private:
   /// Return the SHmedia store and load opcodes that spill a register of RC.
   static std::pair<unsigned, unsigned>

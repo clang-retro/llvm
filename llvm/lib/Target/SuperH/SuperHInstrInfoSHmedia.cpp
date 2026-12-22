@@ -12,6 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/SuperHBaseInfo.h"
 #include "SuperHInstrInfo.h"
 #include "llvm/CodeGen/MachineInstrBuilder.h"
 #include "llvm/Support/MathExtras.h"
@@ -53,6 +54,31 @@ bool SuperHInstrInfo::copySMRegister(MachineBasicBlock &MBB,
   BuildMI(MBB, MI, DL, get(Opc), DestReg)
       .addReg(SrcReg, getKillRegState(KillSrc));
   return true;
+}
+
+/// Return the opcode of the SHmedia branch with condition CC
+/// (SHmedia::CondCode) that branches through a target register. With Imm, the
+/// second operand is an immediate (beqi, bnei).
+unsigned SuperHInstrInfo::getSMBranchOpcode(int64_t CC, bool Imm) {
+  using namespace SHmedia;
+  if (Imm)
+    return CC == CondEQ ? SH::SM_BEQI : SH::SM_BNEI;
+  switch (CC) {
+  case CondEQ:
+    return SH::SM_BEQ;
+  case CondNE:
+    return SH::SM_BNE;
+  case CondGT:
+    return SH::SM_BGT;
+  case CondGE:
+    return SH::SM_BGE;
+  case CondGTU:
+    return SH::SM_BGTU;
+  case CondGEU:
+    return SH::SM_BGEU;
+  default:
+    llvm_unreachable("unexpected SHmedia condition");
+  }
 }
 
 /// Return the SHmedia register class of the physical register Reg: SMGPR,

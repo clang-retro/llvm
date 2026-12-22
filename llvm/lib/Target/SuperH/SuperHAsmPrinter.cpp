@@ -122,33 +122,11 @@ void SuperHAsmPrinter::emitConstPoolEntry(const MachineInstr &MI) {
     emitGlobalConstant(MF->getDataLayout(), MCPE.Val.ConstVal);
 }
 
-/// Return the opcode of the SHmedia branch with condition CC.
-static unsigned getSMBranchOpcode(int64_t CC, bool Imm) {
-  using namespace SHmedia;
-  if (Imm)
-    return CC == CondEQ ? SH::SM_BEQI : SH::SM_BNEI;
-  switch (CC) {
-  case CondEQ:
-    return SH::SM_BEQ;
-  case CondNE:
-    return SH::SM_BNE;
-  case CondGT:
-    return SH::SM_BGT;
-  case CondGE:
-    return SH::SM_BGE;
-  case CondGTU:
-    return SH::SM_BGTU;
-  case CondGEU:
-    return SH::SM_BGEU;
-  default:
-    llvm_unreachable("unexpected SHmedia condition");
-  }
-}
-
 /// Write an SHmedia branch, call or return. Each one loads tr0 with "pt"
 /// (a label or a symbol) or "ptabs" (a register), then branches through
 /// tr0: blink (r18 gets the return address of a call; r63 discards it) or
-/// a conditional branch.
+/// a conditional branch. SM_BRT is only the blink: the branch target load
+/// pass put its "pt" before the loop.
 bool SuperHAsmPrinter::emitSHmediaPseudo(const MachineInstr &MI) {
   SuperHMCInstLower Lower(OutContext, *this);
   auto Emit = [&](unsigned Opc, ArrayRef<MCOperand> Ops) {
@@ -174,9 +152,12 @@ bool SuperHAsmPrinter::emitSHmediaPseudo(const MachineInstr &MI) {
   case SH::SM_BCC:
   case SH::SM_BCCI:
     Emit(SH::SM_PT, {TR0, Lowered(MI.getOperand(3))});
-    Emit(getSMBranchOpcode(MI.getOperand(0).getImm(),
-                           MI.getOpcode() == SH::SM_BCCI),
+    Emit(SuperHInstrInfo::getSMBranchOpcode(MI.getOperand(0).getImm(),
+                                            MI.getOpcode() == SH::SM_BCCI),
          {Lowered(MI.getOperand(1)), Lowered(MI.getOperand(2)), TR0});
+    return true;
+  case SH::SM_BRT:
+    Emit(SH::SM_BLINK, {Reg(SH::R63), Lowered(MI.getOperand(0))});
     return true;
   case SH::SM_BRIND:
     Emit(SH::SM_PTABS, {TR0, Lowered(MI.getOperand(0))});

@@ -115,6 +115,11 @@ let isReturn = 1, isTerminator = 1, isBarrier = 1 in
 def SM_RET : SMCodeGenPseudo<(outs), (ins), 8, [(SHSMret)]>;
 } // Defs = [TR0]
 
+// "blink tr,r63": a branch through a target register that the branch target
+// load pass loaded with "pt label,tr" before the loop. $dst is the label.
+let isBranch = 1, isTerminator = 1, isBarrier = 1, hasSideEffects = 0 in
+def SM_BRT : SMCodeGenPseudo<(outs), (ins TRC:$tr, smbrtarget:$dst), 4>;
+
 // The address of a frame object plus an offset, as add.l (addi.l when the
 // offset fits).
 def SM_FRAMEADDR : SMCodeGenPseudo<(outs SMGPR:$rd),
@@ -315,6 +320,8 @@ defm : SMFPArith<f32, SM_FADD_S, SM_FSUB_S, SM_FMUL_S, SM_FDIV_S, SM_FNEG_S,
                  SM_FABS_S, SM_FSQRT_S>;
 defm : SMFPArith<f64, SM_FADD_D, SM_FSUB_D, SM_FMUL_D, SM_FDIV_D, SM_FNEG_D,
                  SM_FABS_D, SM_FSQRT_D>;
+// fmac.s fr_g,fr_h,fr_f: fr_f = fr_g * fr_h + fr_f, with two roundings.
+def : Pat<(fmuladd f32:$a, f32:$b, f32:$c), (SM_FMAC_S $a, $b, $c)>;
 
 // The compares give 0 or 1 in a general register. The FPU has "equal",
 // "greater than", "greater or equal" and "unordered". The other conditions
