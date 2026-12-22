@@ -1089,7 +1089,8 @@ static unsigned getLibCallAddressSpace(const Module &M) {
         ABIName.starts_with("cheriot"))
       return M.getDataLayout().getDefaultGlobalsAddressSpace();
   }
-  return 0;
+  // The i8086 memory models with far data take far pointers.
+  return getLibCallPointerAddrSpace(M);
 }
 
 // Return true if ArgTy matches Ty.
