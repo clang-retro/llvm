@@ -59,7 +59,7 @@ jobs:
       - name: Install build tools
         run: |
           sudo apt-get update -q
-          sudo apt-get install -y -q ninja-build ccache clang lld zstd
+          sudo apt-get install -y -q ninja-build ccache clang lld zstd libclang-rt-18-dev
           pip install --user 'cmake>=3.31'
           # The cache hits outside CI only with the same compiler and
           # libstdc++ (refer to dev-build.sh).

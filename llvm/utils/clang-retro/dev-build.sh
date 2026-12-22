@@ -22,8 +22,10 @@
 # latest main commit (the llvm-devcache release, which
 # .github/workflows/clang-retro-devcache.yml fills). Thus a new checkout
 # compiles only the files that are different from main. The cache works
-# only on a Linux host with the same clang and libstdc++ as CI (Ubuntu
-# 24.04: clang 18 and GCC 13).
+# only on a Linux host with the same clang, libstdc++ and clang runtime
+# headers as CI (Ubuntu 24.04: clang 18, GCC 13 and libclang-rt-18-dev).
+# The script turns off LLVM's optional libraries (zlib, LZMA and others),
+# so that the generated config headers do not depend on what is installed.
 #
 # With no NINJA-TARGET, the script builds DEV_TOOLS: clang, lld, llc, opt,
 # llvm-mc, the object tools and the lit test tools.
@@ -79,6 +81,10 @@ export CCACHE_DEPEND=1
 export CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
 export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-5G}
 export CCACHE_COMPRESSLEVEL=${CCACHE_COMPRESSLEVEL:-3}
+# ccache puts the locale in the hash, because it changes the compiler's
+# messages. GitHub's runners set LANG=C.UTF-8.
+unset LC_ALL LC_CTYPE LC_MESSAGES
+export LANG=C.UTF-8
 
 # experimental_targets
 #   Print the experimental targets of the toolchain that this checkout has.
@@ -130,6 +136,11 @@ if [ -z "${GCC_DIR+x}" ] && [ -d /usr/lib/gcc/x86_64-linux-gnu/13 ]; then
   GCC_DIR=/usr/lib/gcc/x86_64-linux-gnu/13
 fi
 gcc_flag=${GCC_DIR:+--gcc-install-dir=$GCC_DIR}
+# LLVM's headers use the sanitizer headers of clang when they exist. CI has
+# them, so without them every object is different from the cache of main.
+if [ "$SEED" != 0 ] && [ ! -f "$(clang -print-resource-dir)/include/sanitizer/tsan_interface.h" ]; then
+  echo "dev-build.sh: warning: install libclang-rt-18-dev, or the cache of main gives no objects" >&2
+fi
 EXPERIMENTAL_TARGETS=${EXPERIMENTAL_TARGETS-$(experimental_targets)}
 seed_cache
 
@@ -151,7 +162,10 @@ if [ ! -f "$BUILD/build.ninja" ]; then
     -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
     -DLLVM_INCLUDE_DOCS=OFF -DCLANG_ENABLE_CIR=OFF \
     -DCLANG_ENABLE_STATIC_ANALYZER=OFF \
-    -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+    -DLLVM_ENABLE_ZLIB=OFF -DLLVM_ENABLE_ZSTD=OFF -DLLVM_ENABLE_LIBXML2=OFF \
+    -DLLVM_ENABLE_LIBEDIT=OFF -DLLVM_ENABLE_TERMINFO=OFF \
+    -DLLVM_ENABLE_Z3_SOLVER=OFF -DLLVM_ENABLE_CURL=OFF \
+    -DLLVM_ENABLE_HTTPLIB=OFF -DLLVM_ENABLE_FFI=OFF -DLLVM_ENABLE_LZMA=OFF \
     -DLLVM_ENABLE_BINDINGS=OFF -DLLVM_ENABLE_LIBPFM=OFF \
     -DLLVM_PARALLEL_LINK_JOBS=2
 fi

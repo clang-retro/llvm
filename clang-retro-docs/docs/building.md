@@ -14,7 +14,7 @@ builds clang, lld, llc, opt, llvm-mc, the object tools and the lit test
 tools, with all the targets of the toolchain package:
 
 ```sh
-sudo apt-get install ninja-build ccache clang lld zstd
+sudo apt-get install ninja-build ccache clang lld zstd libclang-rt-18-dev
 pip install --user 'cmake>=3.31'
 llvm/utils/clang-retro/dev-build.sh            # the tools in build-dev/bin
 build-dev/bin/llvm-lit -sv llvm/test/CodeGen/SuperH
@@ -37,8 +37,10 @@ On a computer with 4 cores:
 
 The last row was measured with precompiled headers.
 
-The cache works only on a Linux host with the same clang and libstdc++ as
-CI (Ubuntu 24.04: clang 18 and GCC 13). On other hosts, the first build compiles every file,
+The cache works only on a Linux host with the same clang, libstdc++ and
+clang runtime headers as CI (Ubuntu 24.04: clang 18, GCC 13 and
+`libclang-rt-18-dev`). The script sets the locale and turns off the
+optional libraries of LLVM, because both change the hash of each object. On other hosts, the first build compiles every file,
 and later builds use the local cache.
 
 The script has these settings:
