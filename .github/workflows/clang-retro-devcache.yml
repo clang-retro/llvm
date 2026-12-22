@@ -29,10 +29,14 @@ on:
 permissions:
   contents: read
 
-# Only the newest commit of main matters.
+# A run is not cancelled by a newer push: a cold build takes more than an
+# hour, and a cancelled run publishes nothing, so frequent pushes would
+# never give a cache. GitHub keeps only the newest waiting run, so the next
+# run builds the newest commit of main. Pull requests cancel their older
+# runs.
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: true
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
   devcache:
