@@ -279,6 +279,19 @@ prologue saves each callee-saved general register with `st.q` (64 bits)
 and each callee-saved floating-point pair with `fst.d`. GCC saves only the
 low 32 bits of `r10` to `r14`. The two methods are compatible.
 
+A structure of more than 8 bytes goes in its 8-byte words: first in the
+next argument registers, then in the stack slots, as GCC does. The caller
+copies the structure to an aligned object and loads the register words
+with `ld.q`. The callee stores the register words in a save area just
+below the incoming stack pointer, so that they continue into the stack
+words. A variable-argument function stores its unnamed argument registers
+in the same area, and `va_list` is a pointer to the next 8-byte slot. A
+caller puts an unnamed `double` in a general register (all 64 bits).
+
+A `switch` with five or more cases uses a jump table of block addresses.
+The assembler sets bit 0 of each address (the SHmedia mode bit), and
+`ptabs` and `blink` jump to the entry.
+
 The FPU has separate single-precision and double-precision instructions,
 so the SHmedia code does not change `FPSCR`. An unsigned 32-bit
 conversion uses the 64-bit conversion (`ftrc.dq`, `float.qd`). A select of
@@ -296,10 +309,6 @@ Limits (later work):
   soft-float routines of compiler-rt, which do not have an SHmedia version
   yet.
 - Complex numbers are not checked against GCC.
-- Structures of more than 8 bytes as arguments, and functions with
-  variable arguments. These give an error. A call to a function with
-  variable arguments, for example `printf`, is permitted.
-- Switch tables. A `switch` becomes a tree of compares.
 - Division. The code calls the compiler-rt division routines, which do
   not have an SHmedia version yet.
 - Calls between SHmedia and SHcompact functions.
@@ -407,8 +416,8 @@ SH-5 simulator of GDB 8.1.1. These are the last releases with the SH-5.
 The script corrects a defect of the simulator: it converted the
 single-precision FPU registers between `float` and `double`. It also
 corrects the SHmedia constants of GCC 6.5. Then `run.sh` runs the ABI
-test. `MODE=media` runs the SHmedia test (integers, pointers, `float`,
-`double` and structures of 8 bytes or less). It also runs `fp.c`, which
+test. `MODE=media` runs the same test with SHmedia code. It also runs
+`fp.c`, which
 prints the results of floating-point arithmetic, conversions and compares:
 
 ```sh

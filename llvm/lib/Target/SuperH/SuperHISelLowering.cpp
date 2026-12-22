@@ -1985,8 +1985,13 @@ bool SuperHTargetLowering::isLegalAddressingMode(const DataLayout &DL,
   // SHmedia: a register plus a 10-bit displacement times the size. The
   // indexed forms (ldx) are not used, as in GCC without
   // -mindexed-addressing.
+  // A base register alone is always legal.
   if (Subtarget.inSHmedia()) {
-    if (AM.Scale != 0 || (Size != 1 && Size != 2 && Size != 4 && Size != 8))
+    if (AM.Scale != 0)
+      return false;
+    if (AM.BaseOffs == 0)
+      return true;
+    if (Size != 1 && Size != 2 && Size != 4 && Size != 8)
       return false;
     return AM.BaseOffs % Size == 0 && isInt<10>(AM.BaseOffs / Size);
   }

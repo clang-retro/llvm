@@ -30,6 +30,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "SuperHISelLowering.h"
+#include "SuperHMachineFunctionInfo.h"
 #include "SuperHSubtarget.h"
 #include "llvm/CodeGen/CallingConvLower.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -69,7 +70,7 @@ void SuperHTargetLowering::initSHmedia() {
   // The addresses: movi and shori (SuperHDAGToDAGISel::selectSMSymbol).
   // Thread-local variables use emulated TLS.
   for (unsigned Op : {ISD::GlobalAddress, ISD::ExternalSymbol,
-                      ISD::BlockAddress, ISD::ConstantPool})
+                      ISD::BlockAddress, ISD::ConstantPool, ISD::JumpTable})
     setOperationAction(Op, MVT::i32, Legal);
   setOperationAction(ISD::GlobalTLSAddress, MVT::i32, Custom);
 
@@ -94,6 +95,9 @@ void SuperHTargetLowering::initSHmedia() {
   // A branch on a boolean is "bne c,r63". It is Legal, so that a branch
   // on a floating-point compare is not made into an FP BR_CC.
   setOperationAction(ISD::BRCOND, MVT::Other, Legal);
+  // A switch table: the entries are the addresses of the blocks (the
+  // assembler sets bit 0 of a local SHmedia label). BR_JT is a load and an
+  // indirect branch (ptabs and blink).
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setOperationAction(ISD::MULHS, MVT::i64, Expand);
   setOperationAction(ISD::MULHU, MVT::i64, Expand);
@@ -102,6 +106,7 @@ void SuperHTargetLowering::initSHmedia() {
   setOperationAction(ISD::DYNAMIC_STACKALLOC, MVT::i32, Expand);
   setOperationAction(ISD::STACKSAVE, MVT::Other, Expand);
   setOperationAction(ISD::STACKRESTORE, MVT::Other, Expand);
+  setOperationAction(ISD::VASTART, MVT::Other, Custom);
   setOperationAction(ISD::VAARG, MVT::Other, Expand);
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
@@ -114,9 +119,7 @@ void SuperHTargetLowering::initSHmedia() {
   setMinFunctionAlignment(Align(4));
   setPrefFunctionAlignment(Align(8));
   setPrefLoopAlignment(Align(8));
-  // A jump table needs the SHmedia mode bit in its entries. That comes in a
-  // later change.
-  setMinimumJumpTableEntries(UINT_MAX);
+  setMinimumJumpTableEntries(5);
 
   MaxStoresPerMemset = 16;
   MaxStoresPerMemsetOptSize = 4;
@@ -170,33 +173,56 @@ void SuperHTargetLowering::initSHmediaFP() {
   setTruncStoreAction(MVT::f64, MVT::f32, Expand);
 }
 
-/// Assign the arguments with the SH-5 slot rules. Report an error for an
-/// argument that SHmedia code generation does not support yet: a structure
-/// of more than 8 bytes or an array.
+/// Assign the arguments with the SH-5 slot rules. A structure of more than
+/// 8 bytes (byval) is a memory image (see analyzeSH5Arguments): its 8-byte
+/// words go in the argument registers, then in the stack slots. Report an
+/// error for a value in more than one part (no C type makes one).
+///
+/// \param Plan  Gets the images and the save area of the function.
 ///
 /// \param VTs, Flags, OrigIdx  The parts of the arguments.
 void SuperHTargetLowering::analyzeSHmediaArguments(
     CCState &State, ArrayRef<MVT> VTs, ArrayRef<ISD::ArgFlagsTy> Flags,
-    ArrayRef<unsigned> OrigIdx, const SDLoc &DL, SelectionDAG &DAG) const {
-  for (unsigned I = 0, E = VTs.size(); I != E; ++I) {
-    const bool MultiPart = I + 1 != E && OrigIdx[I + 1] == OrigIdx[I];
-    if (Flags[I].isByVal() || MultiPart) {
+    ArrayRef<unsigned> OrigIdx, ArrayRef<bool> Named, const SDLoc &DL,
+    SelectionDAG &DAG, SH5Plan &Plan) const {
+  for (unsigned I = 0, E = VTs.size(); I + 1 < E; ++I) {
+    if (OrigIdx[I + 1] == OrigIdx[I]) {
       DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
           DAG.getMachineFunction().getFunction(),
-          "SHmedia arguments of structure (more than 8 bytes) or array "
-          "type are not supported yet",
+          "SHmedia arguments in more than one part are not supported",
           DL.getDebugLoc()));
       break;
     }
   }
-  SH5Plan Plan;
-  analyzeSH5Arguments(State, VTs, Flags, OrigIdx, {}, Plan);
+  analyzeSH5Arguments(State, VTs, Flags, OrigIdx, Named, Plan);
+}
+
+/// Return the argument register of slot Idx (r2 to r9).
+static MCRegister getSMSlotReg(unsigned Idx) {
+  static const MCPhysReg SlotRegs[] = {SH::R2, SH::R3, SH::R4, SH::R5,
+                                       SH::R6, SH::R7, SH::R8, SH::R9};
+  return SlotRegs[Idx];
+}
+
+/// Return the slot of the argument register Reg.
+static unsigned getSMSlot(MCRegister Reg) {
+  for (unsigned I = 0; I != 8; ++I)
+    if (getSMSlotReg(I) == Reg)
+      return I;
+  llvm_unreachable("not an SHmedia argument register");
 }
 
 /// Copy the arguments of an SHmedia function out of the registers and the
 /// stack. A register argument is a copy from its register: a 64-bit
 /// general register (i32 or i64), or an FPU register. A stack argument is
 /// a load from its slot.
+///
+/// The save area is just below the incoming stack pointer (as GCC does
+/// it). The function stores in it the register words of each structure
+/// image, and the unnamed argument registers of a variable-argument
+/// function. The words of a structure that is partly on the stack, and the
+/// unnamed registers, are at the top of the area, so that they continue
+/// into the stack slots. va_list is a pointer to the next 8-byte slot.
 SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
     SDValue Chain, bool IsVarArg, const SmallVectorImpl<ISD::InputArg> &Ins,
     const SDLoc &DL, SelectionDAG &DAG,
@@ -204,11 +230,7 @@ SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
   MachineFunction &MF = DAG.getMachineFunction();
   MachineFrameInfo &MFI = MF.getFrameInfo();
   MachineRegisterInfo &RegInfo = MF.getRegInfo();
-  if (IsVarArg)
-    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
-        MF.getFunction(),
-        "SHmedia functions with variable arguments are not supported yet",
-        DL.getDebugLoc()));
+  auto *FuncInfo = MF.getInfo<SuperHFunctionInfo>();
 
   SmallVector<MVT, 16> VTs;
   SmallVector<ISD::ArgFlagsTy, 16> Flags;
@@ -221,12 +243,51 @@ SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(MF.getFunction().getCallingConv(), IsVarArg, MF, ArgLocs,
                  *DAG.getContext());
-  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, DL, DAG);
+  SH5Plan Plan;
+  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, {}, DL, DAG, Plan);
+
+  // The area is aliased: the code reads the structures through IR values
+  // (byval pointers), so the scheduler must keep these reads after the
+  // stores.
+  int AreaFI = 0;
+  if (Plan.AreaSize)
+    AreaFI = MFI.CreateFixedObject(Plan.AreaSize, -(int64_t)Plan.AreaSize,
+                                   /*IsImmutable=*/false, /*isAliased=*/true);
+  SmallVector<SDValue, 8> Stores;
+  // Store the argument registers from slot First, Num registers, at Off in
+  // the save area.
+  auto SaveRegs = [&](unsigned First, unsigned Num, unsigned Off) {
+    for (unsigned K = 0; K != Num; ++K) {
+      Register VReg = RegInfo.createVirtualRegister(&SH::SMGPRRegClass);
+      RegInfo.addLiveIn(getSMSlotReg(First + K), VReg);
+      SDValue V = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i64);
+      SDValue Addr =
+          DAG.getMemBasePlusOffset(DAG.getFrameIndex(AreaFI, MVT::i32),
+                                   TypeSize::getFixed(Off + K * 8), DL);
+      Stores.push_back(DAG.getStore(
+          Chain, DL, V, Addr,
+          MachinePointerInfo::getFixedStack(MF, AreaFI, Off + K * 8)));
+    }
+  };
 
   for (const CCValAssign &VA : ArgLocs) {
-    // An unsupported argument (see analyzeSHmediaArguments) is undefined.
     if (VA.getLocInfo() == CCValAssign::Indirect) {
-      InVals.push_back(DAG.getUNDEF(VA.getValVT()));
+      // A structure: its register words go in the save area. The words on
+      // the stack continue them.
+      const SH5Image &Im = Plan.getImage(VA.getValNo());
+      SDValue Addr;
+      if (Im.NumRegs) {
+        unsigned First =
+            VA.isRegLoc() ? getSMSlot(VA.getLocReg()) : 8 - Im.NumRegs;
+        SaveRegs(First, Im.NumRegs, Im.AreaOff);
+        Addr = DAG.getMemBasePlusOffset(DAG.getFrameIndex(AreaFI, MVT::i32),
+                                        TypeSize::getFixed(Im.AreaOff), DL);
+      } else {
+        int FI = MFI.CreateFixedObject(alignTo(Im.Size, 8),
+                                       VA.getLocMemOffset(), false);
+        Addr = DAG.getFrameIndex(FI, MVT::i32);
+      }
+      loadSH5Image(Chain, DL, DAG, Im, Ins, Addr, InVals);
       continue;
     }
     SDValue V;
@@ -243,6 +304,24 @@ SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
     }
     InVals.push_back(convertFromLoc(V, VA, DL, DAG));
   }
+
+  // va_list starts at the unnamed registers in the save area, or at the
+  // first unnamed stack slot.
+  if (IsVarArg) {
+    int FI;
+    if (Plan.NumUnnamedRegs) {
+      SaveRegs(8 - Plan.NumUnnamedRegs, Plan.NumUnnamedRegs,
+               Plan.UnnamedAreaOff);
+      FI = MFI.CreateFixedObject(Plan.NumUnnamedRegs * 8,
+                                 (int64_t)Plan.UnnamedAreaOff - Plan.AreaSize,
+                                 false, /*isAliased=*/true);
+    } else {
+      FI = MFI.CreateFixedObject(8, CCInfo.getStackSize(), true);
+    }
+    FuncInfo->setVarArgsSaveIndex(FI);
+  }
+  if (!Stores.empty())
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
   return Chain;
 }
 
@@ -250,7 +329,10 @@ SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
 /// above the stack pointer. SM_CALL loads the callee into tr0 (pt or
 /// ptabs) and calls it with blink, which puts the return address in r18.
 /// The unnamed arguments of a variable-argument call use the slots as the
-/// named ones do.
+/// named ones do (an unnamed double goes in a general register). A
+/// structure of more than 8 bytes is copied to a temporary 8-byte aligned
+/// object, which gives its register words (ld.q); the rest of it is copied
+/// to its stack slots.
 SDValue
 SuperHTargetLowering::lowerSHmediaCall(CallLoweringInfo &CLI,
                                        SmallVectorImpl<SDValue> &InVals) const {
@@ -267,35 +349,89 @@ SuperHTargetLowering::lowerSHmediaCall(CallLoweringInfo &CLI,
   SmallVector<MVT, 16> VTs;
   SmallVector<ISD::ArgFlagsTy, 16> Flags;
   SmallVector<unsigned, 16> OrigIdx;
+  SmallVector<bool, 16> Named;
   for (const ISD::OutputArg &Out : Outs) {
     VTs.push_back(Out.VT);
     Flags.push_back(Out.Flags);
     OrigIdx.push_back(Out.OrigArgIndex);
+    Named.push_back(!Out.Flags.isVarArg());
   }
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
-  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, DL, DAG);
+  SH5Plan Plan;
+  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, Named, DL, DAG, Plan);
   unsigned NumBytes = alignTo(CCInfo.getStackSize(), 8);
+
+  // Copy Size bytes from Src to Dst. The copy is in the call sequence, so
+  // it must not call memcpy.
+  auto CopyBytes = [&](SDValue Chain, SDValue Dst, SDValue Src, unsigned Size,
+                       Align SrcAlign) {
+    return DAG.getMemcpy(Chain, DL, Dst, Src,
+                         DAG.getConstant(Size, DL, MVT::i32), Align(8),
+                         SrcAlign, /*isVol=*/false,
+                         /*AlwaysInline=*/true, /*CI=*/nullptr, std::nullopt,
+                         MachinePointerInfo(), MachinePointerInfo());
+  };
+
+  // The register words of the structures, from temporary objects.
+  SmallVector<std::pair<Register, SDValue>, 8> RegsToPass;
+  SmallVector<SDValue, 4> Copies;
+  for (const CCValAssign &VA : ArgLocs) {
+    if (VA.getLocInfo() != CCValAssign::Indirect)
+      continue;
+    const SH5Image &Im = Plan.getImage(VA.getValNo());
+    if (!Im.NumRegs)
+      continue;
+    MachineFrameInfo &MFI = MF.getFrameInfo();
+    int TmpFI = MFI.CreateStackObject(Im.NumRegs * 8, Align(8), false);
+    SDValue Tmp = DAG.getFrameIndex(TmpFI, MVT::i32);
+    SDValue Copy = CopyBytes(Chain, Tmp, OutVals[VA.getValNo()],
+                             std::min(Im.Size, Im.NumRegs * 8),
+                             Outs[VA.getValNo()].Flags.getNonZeroByValAlign());
+    unsigned First = VA.isRegLoc() ? getSMSlot(VA.getLocReg()) : 8 - Im.NumRegs;
+    for (unsigned K = 0; K != Im.NumRegs; ++K) {
+      SDValue Word = DAG.getLoad(
+          MVT::i64, DL, Copy,
+          DAG.getMemBasePlusOffset(Tmp, TypeSize::getFixed(K * 8), DL),
+          MachinePointerInfo::getFixedStack(MF, TmpFI, K * 8));
+      Copies.push_back(Word.getValue(1));
+      RegsToPass.push_back({getSMSlotReg(First + K), Word});
+    }
+  }
+  if (!Copies.empty())
+    Chain = DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Copies);
 
   Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
 
-  SmallVector<std::pair<Register, SDValue>, 8> RegsToPass;
   SmallVector<SDValue, 8> MemOps;
   SDValue SP;
+  auto StackAddr = [&](int64_t Off) {
+    if (!SP)
+      SP = DAG.getCopyFromReg(Chain, DL, SH::R15, MVT::i32);
+    return DAG.getNode(ISD::ADD, DL, MVT::i32, SP,
+                       DAG.getIntPtrConstant(Off, DL));
+  };
   for (const CCValAssign &VA : ArgLocs) {
-    if (VA.getLocInfo() == CCValAssign::Indirect)
+    if (VA.getLocInfo() == CCValAssign::Indirect) {
+      // The words of a structure after its register words.
+      const SH5Image &Im = Plan.getImage(VA.getValNo());
+      if (VA.isRegLoc())
+        continue;
+      SDValue Src = DAG.getMemBasePlusOffset(
+          OutVals[VA.getValNo()], TypeSize::getFixed(Im.NumRegs * 8), DL);
+      MemOps.push_back(CopyBytes(
+          Chain, StackAddr(VA.getLocMemOffset()), Src, Im.Size - Im.NumRegs * 8,
+          commonAlignment(Outs[VA.getValNo()].Flags.getNonZeroByValAlign(),
+                          Im.NumRegs * 8)));
       continue;
+    }
     SDValue Arg = convertToLoc(OutVals[VA.getValNo()], VA, DL, DAG);
     if (VA.isRegLoc()) {
       RegsToPass.push_back({VA.getLocReg(), Arg});
       continue;
     }
-    if (!SP)
-      SP = DAG.getCopyFromReg(Chain, DL, SH::R15, MVT::i32);
-    SDValue Addr = DAG.getNode(ISD::ADD, DL, MVT::i32, SP,
-                               DAG.getIntPtrConstant(VA.getLocMemOffset(), DL));
     MemOps.push_back(
-        DAG.getStore(Chain, DL, Arg, Addr,
+        DAG.getStore(Chain, DL, Arg, StackAddr(VA.getLocMemOffset()),
                      MachinePointerInfo::getStack(MF, VA.getLocMemOffset())));
   }
   if (!MemOps.empty())
