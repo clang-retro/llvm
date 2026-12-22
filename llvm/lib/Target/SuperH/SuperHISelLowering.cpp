@@ -2023,10 +2023,29 @@ SuperHTargetLowering::shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const {
 
 /// Returns true for f32 on a CPU with an FPU: fmac is one instruction. With
 /// no FPU, a fused operation is a call to fmaf, which is slower than the
-/// soft-float multiply and add.
+/// soft-float multiply and add. The SHmedia fmac.s rounds the product (the
+/// GNU simulator does this), so it is not a fused operation. There, a
+/// multiply-add that can be fused or not (llvm.fmuladd) is ISD::FMULADD,
+/// which becomes fmac.s.
 bool SuperHTargetLowering::isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
                                                       EVT VT) const {
-  return VT == MVT::f32 && Subtarget.hasFPU();
+  return VT == MVT::f32 && Subtarget.hasFPU() && !Subtarget.inSHmedia();
+}
+
+/// Returns true in SHmedia code for an integer constant C = (2^n +- 1) * 2^k:
+/// the multiply becomes one or two shifts and an add or a subtract (shlli,
+/// add), as in GCC. These have a shorter latency than muls.l, and there is
+/// no constant to load. The SHcompact multiply (mul.l) is fast, so it stays.
+bool SuperHTargetLowering::decomposeMulByConstant(LLVMContext &Context, EVT VT,
+                                                  SDValue C) const {
+  auto *N = dyn_cast<ConstantSDNode>(C);
+  if (!Subtarget.inSHmedia() || !N || !VT.isScalarInteger())
+    return false;
+  APInt M = N->getAPIntValue().abs();
+  if (M.ule(2))
+    return false;
+  M.lshrInPlace(M.countr_zero());
+  return (M - 1).isPowerOf2() || (M + 1).isPowerOf2();
 }
 
 /// A truncate of an i32 to a smaller integer is free.

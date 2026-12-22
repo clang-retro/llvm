@@ -98,7 +98,8 @@ SuperH ABI.
 - The code generator makes SHmedia code for the SH-5 (`-m5-32media`):
   all the argument types, including `float`, `double`, structures and
   variable arguments, and switch tables. The code links and runs with GCC
-  objects. Refer to
+  objects. Loop optimizations bring its instruction count near the GCC
+  `-O2` count. Refer to
   [SuperH code generation](superh-codegen.md#sh-5-shmedia).
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and

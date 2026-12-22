@@ -129,6 +129,11 @@ public:
   bool isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
                                   EVT VT) const override;
 
+  /// Return true if a multiply by the constant C is faster as shifts and an
+  /// add or a subtract.
+  bool decomposeMulByConstant(LLVMContext &Context, EVT VT,
+                              SDValue C) const override;
+
   /// The J2 makes the atomic read-modify-write operations with cas.l.
   AtomicExpansionKind
   shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const override;

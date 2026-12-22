@@ -40,6 +40,20 @@ public:
 
   /// The SH-4 operand cache uses lines of 32 bytes.
   unsigned getCacheLineSize() const override { return 32; }
+
+  /// Compare two loop induction variable solutions. In SHmedia code, the
+  /// number of instructions comes first: an address register and a compare
+  /// with the end address (as GCC makes) are better than a separate
+  /// counter. SHcompact code uses the default order.
+  bool isLSRCostLess(const TargetTransformInfo::LSRCost &C1,
+                     const TargetTransformInfo::LSRCost &C2) const override {
+    if (!ST->inSHmedia())
+      return BaseT::isLSRCostLess(C1, C2);
+    return std::tie(C1.Insns, C1.NumRegs, C1.AddRecCost, C1.NumIVMuls,
+                    C1.NumBaseAdds, C1.ScaleCost, C1.ImmCost, C1.SetupCost) <
+           std::tie(C2.Insns, C2.NumRegs, C2.AddRecCost, C2.NumIVMuls,
+                    C2.NumBaseAdds, C2.ScaleCost, C2.ImmCost, C2.SetupCost);
+  }
 };
 
 } // namespace llvm

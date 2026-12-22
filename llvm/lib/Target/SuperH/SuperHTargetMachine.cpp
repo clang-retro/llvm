@@ -39,6 +39,7 @@ extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeSuperHTarget() {
   initializeSuperHFixedRegsPass(PR);
   initializeSuperHConstantIslandsPass(PR);
   initializeSuperHDelaySlotFillerPass(PR);
+  initializeSuperHTargetLoadsPass(PR);
 }
 
 /// Return the relocation model. The default is static code.
@@ -110,10 +111,14 @@ namespace {
 class SuperHPassConfig : public TargetPassConfig {
 public:
   /// Make the pass configuration. The machine scheduler also runs after
-  /// register allocation.
+  /// register allocation. In SHmedia code, the loop exit test can compare
+  /// an address with the end address in place of a separate counter
+  /// (LoopTermFold), as GCC does: SHmedia has no "dt" instruction.
   SuperHPassConfig(SuperHTargetMachine &TM, PassManagerBase &PM)
       : TargetPassConfig(TM, PM) {
     substitutePass(&PostRASchedulerID, &PostMachineSchedulerID);
+    if (TM.getTargetFeatureString().contains("+shmedia"))
+      EnableLoopTermFold = true;
   }
 
   SuperHTargetMachine &getSuperHTargetMachine() const {
@@ -157,11 +162,14 @@ void SuperHPassConfig::addPreRegAlloc() {
 }
 
 /// Put the constant pools in the code, make the out-of-range branches
-/// longer, then fill the delay slots. The delay slot filler runs last: it
-/// can only make the code shorter, so the ranges stay correct.
+/// longer, then fill the delay slots. The delay slot filler can only make
+/// the code shorter, so the ranges stay correct. In SHmedia code, the last
+/// pass moves the branch target loads out of loops (after the layout).
 void SuperHPassConfig::addPreEmitPass() {
   addPass(createSuperHConstantIslandPass());
   addPass(createSuperHDelaySlotFillerPass());
+  if (getOptLevel() != CodeGenOptLevel::None)
+    addPass(createSuperHTargetLoadsPass());
 }
 
 /// Nothing runs after the delay slot filler.

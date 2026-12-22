@@ -157,6 +157,8 @@ void SuperHTargetLowering::initSHmediaFP() {
           ISD::LROUND, ISD::LLROUND, ISD::LRINT, ISD::LLRINT})
       setOperationAction(Op, VT, Expand);
   }
+  // fmac.s does a multiply and an add with two roundings.
+  setOperationAction(ISD::FMULADD, MVT::f32, Legal);
   // A select of a floating-point value is a select (cmvne) of its bits.
   setOperationAction(ISD::SELECT, MVT::f32, Promote);
   AddPromotedToType(ISD::SELECT, MVT::f32, MVT::i32);

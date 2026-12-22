@@ -34,6 +34,7 @@ FunctionPass *createSuperHFPSCRModePass();
 FunctionPass *createSuperHConstantIslandPass();
 /// Make the pass that fills the delay slots.
 FunctionPass *createSuperHDelaySlotFillerPass();
+FunctionPass *createSuperHTargetLoadsPass();
 
 void initializeSuperHDAGToDAGISelLegacyPass(PassRegistry &);
 void initializeSuperHAsmPrinterPass(PassRegistry &);
@@ -41,6 +42,7 @@ void initializeSuperHFPSCRModePass(PassRegistry &);
 void initializeSuperHFixedRegsPass(PassRegistry &);
 void initializeSuperHConstantIslandsPass(PassRegistry &);
 void initializeSuperHDelaySlotFillerPass(PassRegistry &);
+void initializeSuperHTargetLoadsPass(PassRegistry &);
 } // namespace llvm
 
 #endif // LLVM_LIB_TARGET_SUPERH_SUPERH_H

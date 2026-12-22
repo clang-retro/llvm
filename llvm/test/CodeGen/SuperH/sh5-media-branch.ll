@@ -142,15 +142,16 @@ define i32 @sum(ptr %p, i32 %n) {
 ; CHECK-NEXT:  ! %bb.2: ! %loop.preheader
 ; CHECK-NEXT:    add r63,r63,r1
 ; CHECK-NEXT:    add r63,r63,r0
+; CHECK-NEXT:    pt .LBB8_3,tr1
 ; CHECK-NEXT:    .p2align 3
 ; CHECK-NEXT:  .LBB8_3: ! %loop
 ; CHECK-NEXT:    ! =>This Inner Loop Header: Depth=1
+; CHECK-NEXT:    ! Label of block must be emitted
 ; CHECK-NEXT:    ld.l r2,0,r4
 ; CHECK-NEXT:    addi.l r1,1,r1
 ; CHECK-NEXT:    addi.l r2,4,r2
 ; CHECK-NEXT:    add.l r0,r4,r0
-; CHECK-NEXT:    pt .LBB8_3,tr0
-; CHECK-NEXT:    bgt r3,r1,tr0
+; CHECK-NEXT:    bgt r3,r1,tr1
 ; CHECK-NEXT:  ! %bb.4: ! %done
 ; CHECK-NEXT:    add r0,r63,r2
 ; CHECK-NEXT:    ptabs r18,tr0

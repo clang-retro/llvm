@@ -34,6 +34,7 @@ add_llvm_target(SuperHCodeGen
   SuperHRegisterInfo.cpp
   SuperHSelectionDAGInfo.cpp
   SuperHSubtarget.cpp
+  SuperHTargetLoads.cpp
   SuperHTargetMachine.cpp
 
   LINK_COMPONENTS
