@@ -609,6 +609,12 @@ enum : unsigned {
   EF_SH2A_SH3E = 0x18,
 };
 
+// Special values for the st_other field in the symbol table entry for the
+// SuperH SH-5.
+enum {
+  STO_SH5_ISA32 = 0x04, // The symbol is in SHmedia code.
+};
+
 // ELF Relocation types for S390/zSeries
 enum {
 #include "ELFRelocs/SystemZ.def"

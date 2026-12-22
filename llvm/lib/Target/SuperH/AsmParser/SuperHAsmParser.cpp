@@ -21,9 +21,12 @@
 
 #include "MCTargetDesc/SuperHBaseInfo.h"
 #include "MCTargetDesc/SuperHDSPCodec.h"
+#include "MCTargetDesc/SuperHELFStreamer.h"
+#include "MCTargetDesc/SuperHMCAsmInfo.h"
 #include "MCTargetDesc/SuperHMCTargetDesc.h"
 #include "TargetInfo/SuperHTargetInfo.h"
 #include "llvm/ADT/StringExtras.h"
+#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
 #include "llvm/MC/MCInst.h"
@@ -35,6 +38,7 @@
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCSymbolELF.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/Support/MathExtras.h"
@@ -75,6 +79,17 @@ class SuperHAsmParser : public MCTargetAsmParser {
 
   /// Return true if the parser reads SHmedia instructions.
   bool inSHmedia() const { return getSTI().hasFeature(SuperH::FeatureSHmedia); }
+
+  /// In SHmedia mode, mark the label with STO_SH5_ISA32, as GNU as does.
+  void onLabelParsed(MCSymbol *Symbol) override;
+
+  /// Return \p E with "(x >> N) & 65535" changed to an SHmedia specifier
+  /// expression, if x is not a constant. Mark the "." symbols in \p E as
+  /// SHmedia labels.
+  const MCExpr *foldSMExpr(const MCExpr *E);
+
+  /// Mark the label \p Sym as SHmedia code, in an ELF object.
+  void markSHmedia(MCSymbol *Sym);
 
   /// Parse an SHmedia control register: a name such as "sr", or "crN".
   ParseStatus parseSMCReg(OperandVector &Operands);
@@ -227,6 +242,30 @@ public:
       return false;
     int64_t F = *V / int64_t(Scale);
     return Signed ? isIntN(Bits, F) : isUIntN(Bits, F);
+  }
+
+  /// The immediate of movi: a constant from -32768 to 32767, or an
+  /// expression that is not a constant.
+  bool isSMMovi16() const {
+    if (Kind != Expression)
+      return false;
+    std::optional<int64_t> V = getConstant();
+    return !V || isInt<16>(*V);
+  }
+
+  /// The immediate of movi as movi and shori: a 32-bit constant.
+  bool isSMMovi32() const {
+    std::optional<int64_t> V = getConstant();
+    return V && *V >= INT32_MIN && *V <= int64_t(UINT32_MAX);
+  }
+
+  /// The immediate of shori: a constant from 0 to 65535, or an expression
+  /// that is not a constant.
+  bool isSMShori16() const {
+    if (Kind != Expression)
+      return false;
+    std::optional<int64_t> V = getConstant();
+    return !V || isUInt<16>(*V);
   }
 
   /// The target of pta, ptb or pt: a label or another expression.
@@ -528,11 +567,84 @@ ParseStatus SuperHAsmParser::parseDirective(AsmToken DirectiveID) {
   MCSubtargetInfo &STI = copySTI();
   setAvailableFeatures(
       ComputeAvailableFeatures(STI.ToggleFeature(SuperH::FeatureSHmedia)));
+  // The object streamer records the code ranges of each mode.
+  if (auto *TS = static_cast<SuperHTargetStreamer *>(
+          getStreamer().getTargetStreamer()))
+    TS->setSH5Mode(ToSHmedia);
   // SHmedia instructions are 32-bit words on a 4-byte boundary, as in GNU
   // as.
   if (ToSHmedia)
     getStreamer().emitCodeAlignment(Align(4), getSTI());
   return ParseStatus::Success;
+}
+
+void SuperHAsmParser::markSHmedia(MCSymbol *Sym) {
+  if (!getContext().isELF())
+    return;
+  auto *ESym = static_cast<MCSymbolELF *>(Sym);
+  ESym->setOther(ESym->getOther() | ELF::STO_SH5_ISA32);
+}
+
+void SuperHAsmParser::onLabelParsed(MCSymbol *Symbol) {
+  if (inSHmedia())
+    markSHmedia(Symbol);
+}
+
+/// Call \p Fn for each symbol in \p E.
+static void forEachSymbol(const MCExpr *E,
+                          function_ref<void(const MCSymbol &)> Fn) {
+  switch (E->getKind()) {
+  case MCExpr::SymbolRef:
+    Fn(cast<MCSymbolRefExpr>(E)->getSymbol());
+    break;
+  case MCExpr::Unary:
+    forEachSymbol(cast<MCUnaryExpr>(E)->getSubExpr(), Fn);
+    break;
+  case MCExpr::Binary:
+    forEachSymbol(cast<MCBinaryExpr>(E)->getLHS(), Fn);
+    forEachSymbol(cast<MCBinaryExpr>(E)->getRHS(), Fn);
+    break;
+  case MCExpr::Specifier:
+    forEachSymbol(cast<MCSpecifierExpr>(E)->getSubExpr(), Fn);
+    break;
+  default:
+    break;
+  }
+}
+
+const MCExpr *SuperHAsmParser::foldSMExpr(const MCExpr *E) {
+  // "." is a temporary label at the current position. GNU as takes it as
+  // an SHmedia label (its address gets 1 added).
+  MCFragment *Cur = getStreamer().getCurrentFragment();
+  forEachSymbol(E, [&](const MCSymbol &Sym) {
+    if (Cur && Sym.isTemporary() && Sym.isDefined() &&
+        Sym.getFragment() == Cur &&
+        Sym.getOffset() == getStreamer().getCurFragSize())
+      markSHmedia(const_cast<MCSymbol *>(&Sym));
+  });
+
+  // "x & 65535" or "(x >> N) & 65535" with N = 16, 32 or 48.
+  const auto *And = dyn_cast<MCBinaryExpr>(E);
+  if (!And || And->getOpcode() != MCBinaryExpr::And)
+    return E;
+  int64_t Mask;
+  if (!And->getRHS()->evaluateAsAbsolute(Mask) || Mask != 0xffff)
+    return E;
+  const MCExpr *X = And->getLHS();
+  int64_t Shift = 0;
+  if (const auto *Sh = dyn_cast<MCBinaryExpr>(X);
+      Sh && (Sh->getOpcode() == MCBinaryExpr::AShr ||
+             Sh->getOpcode() == MCBinaryExpr::LShr)) {
+    if (!Sh->getRHS()->evaluateAsAbsolute(Shift) ||
+        (Shift != 16 && Shift != 32 && Shift != 48))
+      return E;
+    X = Sh->getLHS();
+  }
+  int64_t V;
+  if (X->evaluateAsAbsolute(V))
+    return E;
+  return MCSpecifierExpr::create(X, SH::S_IMM_LOW16 + Shift / 16, getContext(),
+                                 E->getLoc());
 }
 
 bool SuperHAsmParser::parseOperand(OperandVector &Operands) {
@@ -565,7 +677,7 @@ bool SuperHAsmParser::parseOperand(OperandVector &Operands) {
     const MCExpr *Expr;
     if (P.parseExpression(Expr, E))
       return true;
-    Operands.push_back(SuperHOperand::createExpr(Expr, S, E));
+    Operands.push_back(SuperHOperand::createExpr(foldSMExpr(Expr), S, E));
     return false;
   }
 

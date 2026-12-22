@@ -37,11 +37,16 @@ protected:
   unsigned getRelocType(const MCFixup &Fixup, const MCValue &Target,
                         bool IsPCRel) const override;
 
+  /// Return the relocation type of an SHmedia movi or shori field.
+  unsigned getImm16RelocType(const MCFixup &Fixup, const MCValue &Target,
+                             bool IsPCRel) const;
+
   /// Keep the symbol in relocations with a specifier, so that the linker
   /// finds its GOT or TLS entry.
   bool needsRelocateWithSymbol(const MCValue &Val,
                                unsigned Type) const override {
-    return Val.getSpecifier() != SH::S_None;
+    return Val.getSpecifier() != SH::S_None &&
+           !SH::isImm16Specifier(Val.getSpecifier());
   }
 
   /// The GNU linker reads the addend of the 32-bit relocations from the
@@ -68,6 +73,33 @@ protected:
 };
 } // end anonymous namespace
 
+unsigned SuperHELFObjectWriter::getImm16RelocType(const MCFixup &Fixup,
+                                                  const MCValue &Target,
+                                                  bool IsPCRel) const {
+  // The R_SH_IMM_* types come in pairs: the absolute type, then the
+  // PC-relative type.
+  switch (Target.getSpecifier()) {
+  case SH::S_None:
+    if (IsPCRel)
+      break;
+    return Fixup.getKind() == SH::fixup_sh_imm16s ? ELF::R_SH_IMMS16
+                                                  : ELF::R_SH_IMMU16;
+  case SH::S_IMM_LOW16:
+    return IsPCRel ? ELF::R_SH_IMM_LOW16_PCREL : ELF::R_SH_IMM_LOW16;
+  case SH::S_IMM_MEDLOW16:
+    return IsPCRel ? ELF::R_SH_IMM_MEDLOW16_PCREL : ELF::R_SH_IMM_MEDLOW16;
+  case SH::S_IMM_MEDHI16:
+    return IsPCRel ? ELF::R_SH_IMM_MEDHI16_PCREL : ELF::R_SH_IMM_MEDHI16;
+  case SH::S_IMM_HI16:
+    return IsPCRel ? ELF::R_SH_IMM_HI16_PCREL : ELF::R_SH_IMM_HI16;
+  default:
+    break;
+  }
+  getContext().reportError(Fixup.getLoc(),
+                           "invalid relocation for movi or shori");
+  return ELF::R_SH_NONE;
+}
+
 unsigned SuperHELFObjectWriter::getRelocType(const MCFixup &Fixup,
                                              const MCValue &Target,
                                              bool IsPCRel) const {
@@ -81,6 +113,11 @@ unsigned SuperHELFObjectWriter::getRelocType(const MCFixup &Fixup,
     return ELF::R_SH_DIR8WPZ;
   case SH::fixup_sh_pcrel8l:
     return ELF::R_SH_DIR8WPL;
+  case SH::fixup_sh_pt16:
+    return ELF::R_SH_PT_16;
+  case SH::fixup_sh_imm16s:
+  case SH::fixup_sh_imm16u:
+    return getImm16RelocType(Fixup, Target, IsPCRel);
   default:
     break;
   }

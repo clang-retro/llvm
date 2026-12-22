@@ -79,7 +79,9 @@ SuperH ABI.
 - The assembler and the disassembler accept all the SH-5 SHmedia
   instructions (`-mcpu=sh5 -mattr=+shmedia`, or `.mode SHmedia`). They
   give the same bytes and text as GNU binutils 2.30, the last release with
-  the SH-5. The code generator does not make SH-5 code yet.
+  the SH-5. The object files have the same SHmedia relocations, symbol
+  flags and code ranges (`.cranges`) as GNU, so the GNU linker can link
+  them. The code generator does not make SH-5 code yet.
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and
   `va_arg`. Programs built with clang and GCC objects run correctly in
