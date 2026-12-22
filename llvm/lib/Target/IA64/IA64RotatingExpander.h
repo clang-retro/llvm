@@ -90,6 +90,10 @@ private:
   // The code after the loop reads the result of the first instruction of
   // ExitChain.
   bool CondLiveOut = false;
+  // The loop condition is an "or" of compares, and its first compare can be
+  // a parallel compare: then all of the compares go in one instruction
+  // group.
+  bool OrChain = false;
   // The number of rotating general registers of the loop.
   int NumRotGRs = 0;
   // The blocks that the PHIs of the loop name: the block before the loop

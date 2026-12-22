@@ -29,6 +29,15 @@
 // tests. Then the header can run early, but the latch cannot. The pass runs
 // the header once before the loop, and moves the header into the latch.
 //
+// A loop that skips some characters exits in a switch, and its latch only
+// goes back to the header:
+//
+//   header: c = load p; switch c, end [' ', latch; '\t', latch]
+//   latch:  p2 = p + 1; br header
+//
+// The pass makes the switch a compare for each case and an "or", and moves
+// the latch into the header.
+//
 //===----------------------------------------------------------------------===//
 
 #include "IA64.h"
@@ -57,6 +66,11 @@ static cl::opt<unsigned>
     MaxLatchInstrs("ia64-loop-exit-merge-max", cl::Hidden, cl::init(8),
                    cl::desc("The most instructions in the latch of a loop "
                             "whose exits IA-64 merges"));
+
+static cl::opt<unsigned>
+    MaxSwitchCases("ia64-loop-exit-merge-max-cases", cl::Hidden, cl::init(4),
+                   cl::desc("The most cases of a switch that IA-64 changes "
+                            "to compares in a small loop"));
 
 namespace {
 /// The legacy pass that merges the exits of small search loops.
@@ -201,6 +215,51 @@ static void mergeBlocks(BasicBlock *First, BasicBlock *Second,
   Second->eraseFromParent();
 }
 
+/// Change the switch at the end of \p BB, a block of the loop \p L, to a
+/// conditional branch if all of its cases go to one block, and only one of
+/// this block and the default block is in \p L. The condition is an "or" of
+/// a compare for each case. Return true if the block changed.
+static bool switchToCompare(BasicBlock *BB, Loop &L) {
+  auto *SI = dyn_cast<SwitchInst>(BB->getTerminator());
+  if (!SI || SI->getNumCases() == 0 || SI->getNumCases() > MaxSwitchCases)
+    return false;
+  BasicBlock *Dest = SI->case_begin()->getCaseSuccessor();
+  BasicBlock *Default = SI->getDefaultDest();
+  if (Dest == Default || L.contains(Dest) == L.contains(Default) ||
+      llvm::any_of(SI->cases(), [&](const SwitchInst::CaseHandle &C) {
+        return C.getCaseSuccessor() != Dest;
+      }))
+    return false;
+  IRBuilder<> B(SI);
+  Value *Any = nullptr;
+  for (const SwitchInst::CaseHandle &C : SI->cases()) {
+    Value *Eq = B.CreateICmpEQ(SI->getCondition(), C.getCaseValue());
+    Any = Any ? B.CreateOr(Any, Eq) : Eq;
+  }
+  // Each case is an edge to Dest: keep the PHI values of one of them.
+  for (unsigned I = 1, E = SI->getNumCases(); I < E; ++I)
+    Dest->removePredecessor(BB, /*KeepOneInputPHIs=*/true);
+  B.CreateCondBr(Any, Dest, Default);
+  SI->eraseFromParent();
+  return true;
+}
+
+/// Move \p Latch, the latch of a loop that only goes back to the header
+/// \p H, into \p H. \p Latch has no PHI and no effect other than its
+/// results. Then the loop is one block, which exits at the branch of \p H.
+static void mergeLatch(BasicBlock *H, BasicBlock *Latch) {
+  Instruction *LBr = Latch->getTerminator();
+  // The moved instructions also run in the iteration that exits.
+  for (Instruction &I : make_range(Latch->begin(), LBr->getIterator()))
+    I.dropPoisonGeneratingAnnotations();
+  Instruction *HBr = H->getTerminator();
+  H->splice(HBr->getIterator(), Latch, Latch->begin(), LBr->getIterator());
+  HBr->replaceSuccessorWith(Latch, H);
+  H->replacePhiUsesWith(Latch, H);
+  LBr->dropDbgRecords();
+  Latch->eraseFromParent();
+}
+
 /// Run the header \p H of a loop once before the loop, in a new block
 /// after \p Preheader. Then the latch \p Latch is the header, and \p H
 /// (with no PHI) is the latch. \p Exit is the exit of \p H.
@@ -265,20 +324,29 @@ bool IA64LoopExitMerge::mergeExits(Loop &L) {
   BasicBlock *H = L.getHeader();
   BasicBlock *Latch = L.getLoopLatch();
   BasicBlock *Preheader = L.getLoopPreheader();
+  // A switch can have more than one edge to the latch.
   if (!Latch || !Preheader || Latch == H ||
-      Latch->getSinglePredecessor() != H || !isa<PHINode>(H->front()))
+      Latch->getUniquePredecessor() != H || !isa<PHINode>(H->front()))
     return false;
+  bool Changed = switchToCompare(H, L);
   auto *HBr = dyn_cast<CondBrInst>(H->getTerminator());
+  if (HBr && Latch->getSingleSuccessor() == H &&
+      !isa<PHINode>(Latch->front()) && canSpeculate(*Latch)) {
+    mergeLatch(H, Latch);
+    LLVM_DEBUG(dbgs() << "IA64: merged the latch of a loop in "
+                      << H->getParent()->getName() << "\n");
+    return true;
+  }
   auto *LBr = dyn_cast<CondBrInst>(Latch->getTerminator());
   if (!HBr || !LBr || isa<PHINode>(Latch->front()))
-    return false;
+    return Changed;
   BasicBlock *Exit1 = HBr->getSuccessor(0) == Latch ? HBr->getSuccessor(1)
                                                     : HBr->getSuccessor(0);
   BasicBlock *Exit2 =
       LBr->getSuccessor(0) == H ? LBr->getSuccessor(1) : LBr->getSuccessor(0);
   if (L.contains(Exit1) || L.contains(Exit2) || Exit1->isEHPad() ||
       Exit2->isEHPad())
-    return false;
+    return Changed;
 
   Function &F = *H->getParent();
   if (canSpeculate(*Latch)) {
@@ -290,7 +358,7 @@ bool IA64LoopExitMerge::mergeExits(Loop &L) {
     peelHeader(H, Latch, Preheader, Exit1);
     mergeBlocks(Latch, H, Exit2, Exit1);
   } else {
-    return false;
+    return Changed;
   }
   LLVM_DEBUG(dbgs() << "IA64: merged the exits of a loop in " << F.getName()
                     << "\n");

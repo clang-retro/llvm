@@ -110,3 +110,53 @@ while.end:
   %i.0.lcssa = phi i64 [ 0, %entry ], [ %n, %while.body ], [ %i.05, %land.rhs ]
   ret i64 %i.0.lcssa
 }
+
+; A loop that skips spaces and tabs exits in a switch, and its latch only
+; goes back to the header. The pass makes the switch an "or" of two compares
+; and moves the latch into the header. br.wtop puts 0 in p16, so the first
+; compare is also a parallel compare (cmp.eq.or), and the kernel is one
+; instruction group.
+; IR-LABEL:  define ptr @skipsp(
+; IR:        while.cond:
+; IR:          [[C:%.*]] = load i8, ptr
+; IR-NEXT:     [[E1:%.*]] = icmp eq i8 [[C]], 32
+; IR-NEXT:     [[E2:%.*]] = icmp eq i8 [[C]], 9
+; IR-NEXT:     [[ANY:%.*]] = or i1 [[E1]], [[E2]]
+; IR-NEXT:     %incdec.ptr = getelementptr i8, ptr
+; IR-NEXT:     br i1 [[ANY]], label %while.cond, label %while.end
+; IR-NOT:    while.body:
+; IR:        }
+
+; CHECK-LABEL: skipsp#:
+; CHECK:       mov pr.rot = 0x10000
+; CHECK:       .LBB2_2:
+; CHECK:       ;;
+; CHECK-NEXT:  (p17) chk.s.m r33,
+; CHECK-NOT:   ;;
+; CHECK:       (p17) cmp.eq.or [[Q:p[0-9]+]], p0 = 32, r33
+; CHECK-NEXT:  ld1.s r32 = [{{r[0-9]+}}], 1
+; CHECK-NEXT:  (p17) cmp.eq.or [[Q]], p0 = 9, r33
+; CHECK-NEXT:  ([[Q]]) br.wtop.sptk .LBB2_2
+
+; OFF-LABEL:   skipsp#:
+; OFF-NOT:     br.wtop
+; OFF:         .endp skipsp#
+define ptr @skipsp(ptr %s) {
+entry:
+  br label %while.cond
+
+while.cond:
+  %p = phi ptr [ %s, %entry ], [ %incdec.ptr, %while.body ]
+  %c = load i8, ptr %p, align 1
+  switch i8 %c, label %while.end [
+    i8 32, label %while.body
+    i8 9, label %while.body
+  ]
+
+while.body:
+  %incdec.ptr = getelementptr inbounds nuw i8, ptr %p, i64 1
+  br label %while.cond
+
+while.end:
+  ret ptr %p
+}
