@@ -204,6 +204,23 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
     // The 8-bit and 16-bit atomic loads extend like the usual loads.
     setAtomicLoadExtAction({ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD},
                            MVT::i32, {MVT::i8, MVT::i16}, Legal);
+  } else if (STI.hasJ2()) {
+    // The J2 has cas.l. An aligned load or store of 32 bits or less is
+    // atomic. The atomic expand pass makes the read-modify-write operations
+    // into cas.l loops, and the 8-bit and 16-bit compare-and-swap into a
+    // 32-bit cas.l with a mask.
+    setMaxAtomicSizeInBitsSupported(32);
+    setMinCmpXchgSizeInBits(32);
+    for (MVT VT : {MVT::i8, MVT::i16, MVT::i32}) {
+      setOperationAction(ISD::ATOMIC_LOAD, VT, Legal);
+      setOperationAction(ISD::ATOMIC_STORE, VT, Legal);
+    }
+    // cas.l sets T to the result of the compare, so the success bit needs
+    // no second compare.
+    setOperationAction(ISD::ATOMIC_CMP_SWAP, MVT::i32, Custom);
+    setOperationAction(ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS, MVT::i32, Custom);
+    setAtomicLoadExtAction({ISD::EXTLOAD, ISD::SEXTLOAD, ISD::ZEXTLOAD},
+                           MVT::i32, {MVT::i8, MVT::i16}, Legal);
   } else {
     setMaxAtomicSizeInBitsSupported(0);
   }
@@ -260,6 +277,9 @@ SDValue SuperHTargetLowering::LowerOperation(SDValue Op,
     return lowerBRCOND(Op, DAG);
   case ISD::BR_JT:
     return lowerBR_JT(Op, DAG);
+  case ISD::ATOMIC_CMP_SWAP:
+  case ISD::ATOMIC_CMP_SWAP_WITH_SUCCESS:
+    return lowerATOMIC_CMP_SWAP(Op, DAG);
   case ISD::SREM:
   case ISD::UREM:
     return lowerREM(Op, DAG);
@@ -561,6 +581,12 @@ static bool isNativeFPCond(ISD::CondCode CC) {
 static SDValue getConditionGlue(const SuperHTargetLowering &TLI, SDValue Cond,
                                 const SDLoc &DL, SelectionDAG &DAG,
                                 bool &Invert) {
+  // T is already set (for example by cas.l): use it, with no movt.
+  if ((Cond.getOpcode() == SHISD::MOVT || Cond.getOpcode() == SHISD::MOVNT) &&
+      Cond.hasOneUse()) {
+    Invert = Cond.getOpcode() == SHISD::MOVNT;
+    return Cond.getOperand(0);
+  }
   if (Cond.getOpcode() == ISD::SETCC && Cond.hasOneUse() &&
       (!Cond.getOperand(0).getValueType().isFloatingPoint() ||
        isNativeFPCond(cast<CondCodeSDNode>(Cond.getOperand(2))->get())))
@@ -590,6 +616,24 @@ SDValue SuperHTargetLowering::lowerBRCOND(SDValue Op, SelectionDAG &DAG) const {
   SDValue Glue = getConditionGlue(*this, Op.getOperand(1), DL, DAG, Invert);
   return DAG.getNode(Invert ? SHISD::BF : SHISD::BT, DL, MVT::Other,
                      Op.getOperand(0), Op.getOperand(2), Glue);
+}
+
+/// A J2 compare-and-swap: cas.l. The old value is the result. cas.l sets
+/// T when it stores, so the success bit is movt of T.
+SDValue SuperHTargetLowering::lowerATOMIC_CMP_SWAP(SDValue Op,
+                                                   SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  auto *N = cast<AtomicSDNode>(Op);
+  SDValue Ops[] = {N->getChain(), N->getBasePtr(), N->getOperand(2),
+                   N->getOperand(3)};
+  SDVTList VTs = DAG.getVTList(MVT::i32, MVT::Other, MVT::Glue);
+  SDValue Cas = DAG.getMemIntrinsicNode(SHISD::CASL, DL, VTs, Ops, MVT::i32,
+                                        N->getMemOperand());
+  if (Op.getOpcode() == ISD::ATOMIC_CMP_SWAP)
+    return DAG.getMergeValues({Cas, Cas.getValue(1)}, DL);
+  SDValue Ok = DAG.getNode(SHISD::MOVT, DL, Op.getValue(1).getValueType(),
+                           Cas.getValue(2));
+  return DAG.getMergeValues({Cas, Ok, Cas.getValue(1)}, DL);
 }
 
 /// A remainder: a - (a / b) * b.
@@ -1483,6 +1527,15 @@ bool SuperHTargetLowering::isLegalAddressingMode(const DataLayout &DL,
   }
   // @(r0,rn): base + index, no offset.
   return AM.Scale == 1 && AM.HasBaseReg && AM.BaseOffs == 0 && Size <= 4;
+}
+
+/// On the J2, makes each atomic read-modify-write operation a cas.l loop.
+/// The other CPUs use the default of the base class.
+TargetLowering::AtomicExpansionKind
+SuperHTargetLowering::shouldExpandAtomicRMWInIR(const AtomicRMWInst *AI) const {
+  if (Subtarget.hasJ2())
+    return AtomicExpansionKind::CmpXChg;
+  return TargetLowering::shouldExpandAtomicRMWInIR(AI);
 }
 
 /// Returns true for f32 on a CPU with an FPU: fmac is one instruction. With

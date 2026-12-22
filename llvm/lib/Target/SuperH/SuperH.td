@@ -24,13 +24,20 @@ include "llvm/Target/Target.td"
 def FeatureSH2 : SubtargetFeature<"sh2", "HasSH2", "true",
     "SH-2 instructions (mul.l, dmuls.l, dt, bt/s, braf, mac.l)">;
 def FeatureDynShift : SubtargetFeature<"dyn-shift", "HasDynShift", "true",
-    "Dynamic shifts and prefetch (shad, shld, pref)">;
+    "Dynamic shifts (shad, shld)">;
+def FeaturePref : SubtargetFeature<"pref", "HasPref", "true",
+    "Prefetch (pref)">;
 def FeatureSH2A : SubtargetFeature<"sh2a", "HasSH2A", "true",
     "SH-2A instructions (32-bit moves, movi20, bit operations, divs, "
     "register banks)",
-    [FeatureSH2, FeatureDynShift]>;
+    [FeatureSH2, FeatureDynShift, FeaturePref]>;
 def FeatureSH3 : SubtargetFeature<"sh3", "HasSH3", "true",
     "SH-3 instructions (shad, shld, pref, banked registers, ldtlb)",
+    [FeatureSH2, FeatureDynShift, FeaturePref]>;
+// The J-core J2 is an open SH-2 with the dynamic shifts of the SH-3 and the
+// compare-and-swap instruction cas.l. It does not have pref.
+def FeatureJ2 : SubtargetFeature<"j2", "HasJ2", "true",
+    "J-core J2 instructions (shad, shld, cas.l)",
     [FeatureSH2, FeatureDynShift]>;
 def FeatureSH4 : SubtargetFeature<"sh4", "HasSH4", "true",
     "SH-4 instructions (movca.l, ocbi, ocbp, ocbwb, sgr, dbr)",
@@ -79,6 +86,10 @@ def HasSH2A : Predicate<"Subtarget->hasSH2A()">,
               AssemblerPredicate<(all_of FeatureSH2A), "sh2a">;
 def HasDynShift : Predicate<"Subtarget->hasDynShift()">,
                   AssemblerPredicate<(all_of FeatureDynShift), "dyn-shift">;
+def HasPref : Predicate<"Subtarget->hasPref()">,
+              AssemblerPredicate<(all_of FeaturePref), "pref">;
+def HasJ2 : Predicate<"Subtarget->hasJ2()">,
+            AssemblerPredicate<(all_of FeatureJ2), "j2">;
 def HasSH3 : Predicate<"Subtarget->hasSH3()">,
              AssemblerPredicate<(all_of FeatureSH3), "sh3">;
 def HasSH4 : Predicate<"Subtarget->hasSH4()">,
@@ -145,6 +156,7 @@ def : SHProc<"sh2e", [FeatureSH2, FeatureFPU]>;
 def : SHProc<"sh2a", [FeatureSH2A, FeatureFPUDouble]>;
 def : SHProc<"sh2a-nofpu", [FeatureSH2A]>;
 def : SHProc<"sh3", [FeatureSH3]>;
+def : SHProc<"j2", [FeatureJ2]>;
 def : SHProc<"sh-dsp", [FeatureSH2, FeatureDSP]>;
 def : SHProc<"sh3-dsp", [FeatureSH3, FeatureDSP]>;
 def : SHProc<"sh4al-dsp", [FeatureSH4A, FeatureDSP]>;

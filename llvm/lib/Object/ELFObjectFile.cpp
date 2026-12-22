@@ -481,6 +481,18 @@ std::optional<StringRef> ELFObjectFileBase::getSuperHCPUName() const {
     return StringRef("sh2");
   case ELF::EF_SH2E:
     return StringRef("sh2e");
+  case ELF::EF_SH2A:
+    return StringRef("sh2a");
+  case ELF::EF_SH2A_NOFPU:
+    return StringRef("sh2a-nofpu");
+  case ELF::EF_SHJ2:
+    return StringRef("j2");
+  case ELF::EF_SH_DSP:
+    return StringRef("sh-dsp");
+  case ELF::EF_SH3_DSP:
+    return StringRef("sh3-dsp");
+  case ELF::EF_SH4AL_DSP:
+    return StringRef("sh4al-dsp");
   case ELF::EF_SH3:
     return StringRef("sh3");
   case ELF::EF_SH3E:

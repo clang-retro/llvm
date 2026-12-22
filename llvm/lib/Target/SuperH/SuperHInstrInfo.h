@@ -90,6 +90,17 @@ public:
   /// Expand the pseudo instructions after register allocation.
   bool expandPostRAPseudo(MachineInstr &MI) const override;
 
+  /// cmp/eq #imm,r0 is a compare: give its register and immediate.
+  bool analyzeCompare(const MachineInstr &MI, Register &SrcReg,
+                      Register &SrcReg2, int64_t &Mask,
+                      int64_t &Value) const override;
+
+  /// Remove "cmp/eq #1,r0" when r0 is a copy of "movt": T is already the
+  /// result. This occurs after cas.l in the J2 atomic loops.
+  bool optimizeCompareInstr(MachineInstr &CmpInstr, Register SrcReg,
+                            Register SrcReg2, int64_t Mask, int64_t Value,
+                            const MachineRegisterInfo *MRI) const override;
+
   /// Put the constant Imm in Reg: mov #imm, two instructions, or a load
   /// from the constant pool.
   void loadImmediate(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,

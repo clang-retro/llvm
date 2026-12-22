@@ -1,4 +1,4 @@
-# SuperH (SH-1 to SH-4A, SH-2A and SH-DSP)
+# SuperH (SH-1 to SH-4A, SH-2A, SH-DSP and J2)
 
 The fork has a back end for the Hitachi and Renesas SuperH architecture
 (`llvm/lib/Target/SuperH`). The back end is experimental. To build it, use
@@ -8,7 +8,8 @@ The SH-4 is the CPU of the Sega Dreamcast and of many Windows CE devices.
 The SH-3 is the CPU of earlier Windows CE devices. The SH-2A is a
 microcontroller CPU with 32-bit instructions and a double-precision FPU.
 The SH-DSP CPUs (SH-DSP, SH3-DSP and SH4AL-DSP) have a DSP unit in place
-of the FPU.
+of the FPU. The J-core J2 is an open-source SH-2 with the dynamic shifts of
+the SH-3 and a compare-and-swap instruction (`cas.l`).
 For Windows CE on SuperH, see [Windows CE on SuperH](superh-wince.md).
 
 The first version came from the
@@ -44,13 +45,14 @@ clang accepts the GCC options:
 | `-m4a`, `-m4a-single`, `-m4a-single-only`, `-m4a-nofpu` | The same for the SH-4A. |
 | `-m2a`, `-m2a-single`, `-m2a-single-only`, `-m2a-nofpu` | The same for the SH-2A. GCC permits only big endian for the SH-2A. |
 | `-m4al` | SH4AL-DSP: the SH-4A with the DSP. No FPU. |
+| `-mj2` | J-core J2. No FPU. |
 | `-mb`, `-ml` | Big endian, little endian. |
 
 On a triple with no OS (for example `sh4-unknown-elf`), C names get a `_`
 prefix, as with GCC `sh-elf`. Refer to
 [SuperH code generation](superh-codegen.md#symbol-names).
 
-`-mcpu=` also accepts `sh2a-nofpu`, `sh-dsp`, `sh3-dsp`, `sh4al-dsp`,
+`-mcpu=` also accepts `sh2a-nofpu`, `j2`, `sh-dsp`, `sh3-dsp`, `sh4al-dsp`,
 `sh7091` (Dreamcast), `sh7750`, `sh7751` and `sh7780`. The code generator
 uses the base CPU for the DSP CPUs (SH-2, SH-3 or SH-4A with no FPU). It
 does not use the DSP instructions. Write DSP code in assembly.
@@ -67,8 +69,8 @@ SuperH ABI.
 
 ## Status
 
-- The assembler and the disassembler accept all the SH-1 to SH-4A, SH-2A
-  and SH-DSP instructions. They give the same bytes and text as GNU
+- The assembler and the disassembler accept all the SH-1 to SH-4A, SH-2A,
+  SH-DSP and J2 instructions. They give the same bytes and text as GNU
   binutils for all 65,536 16-bit encodings on each CPU, for 786,432 32-bit
   SH-2A encodings and for 529,408 32-bit DSP encodings. Refer to
   [SuperH assembler](superh-assembler.md).

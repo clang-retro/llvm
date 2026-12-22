@@ -7635,6 +7635,8 @@ let Flags = [TargetSpecific] in {
     HelpText<"Generate code for the SH-1 (SuperH only)">;
   def m2 : Flag<["-"], "m2">, Group<m_superh_Features_Group>,
     HelpText<"Generate code for the SH-2 (SuperH only)">;
+  def mj2 : Flag<["-"], "mj2">, Group<m_superh_Features_Group>,
+    HelpText<"Generate code for the J-core J2: SH-2 with shad, shld and cas.l (SuperH only)">;
   def m2e : Flag<["-"], "m2e">, Group<m_superh_Features_Group>,
     HelpText<"Generate code for the SH-2E; double is float (SuperH only)">;
   def m2a : Flag<["-"], "m2a">, Group<m_superh_Features_Group>,

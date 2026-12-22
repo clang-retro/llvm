@@ -73,6 +73,15 @@ def SHmovnt : SDNode<"SHISD::MOVNT", SDT_SHGetT, [SDNPInGlue]>;
 // The 16 x 16 unsigned multiply of the SH-1 (mulu.w).
 def SHmuluw : SDNode<"SHISD::MULUW", SDTIntBinOp, [SDNPCommutative]>;
 
+// The J2 compare-and-swap (cas.l): the operands are the address, the
+// compare value and the new value. The result is the old value. T is the
+// glue output.
+def SHcasl : SDNode<"SHISD::CASL",
+                    SDTypeProfile<1, 3, [SDTCisVT<0, i32>, SDTCisVT<1, i32>,
+                                         SDTCisVT<2, i32>, SDTCisVT<3, i32>]>,
+                    [SDNPHasChain, SDNPOutGlue, SDNPMayLoad, SDNPMayStore,
+                     SDNPMemOperand]>;
+
 // T ? op1 : op2.
 def SHselect : SDNode<"SHISD::SELECT", SDT_SHSelect, [SDNPInGlue]>;
 
@@ -331,7 +340,7 @@ defm : SHTruncStores<truncstorei16, MOVW_STD, MOVW_STX, MOVW_ST, addrDispW,
 
 // The atomic loads and stores of 32 bits and less. An aligned mov is
 // atomic, so these are the usual loads and stores. Only targets that set
-// the maximum atomic size to 32 bits (Windows CE) make these nodes.
+// the maximum atomic size to 32 bits (Windows CE, J2) make these nodes.
 def : Pat<(i32 (atomic_load_asext_8 (addrReg GPR:$b))), (MOVB_LD GPR:$b)>;
 def : Pat<(i32 (atomic_load_zext_8 (addrReg GPR:$b))),
           (EXTUB (MOVB_LD GPR:$b))>;
@@ -349,6 +358,13 @@ def : Pat<(atomic_store_32 GPR:$v, (addrReg GPR:$b)),
 // SH-2, SH-3 and SH-4 have one processor and do memory operations in
 // program order.
 def : Pat<(atomic_fence (timm), (timm)), (MEMBARRIER)>;
+
+// The J2 compare-and-swap. cas.l returns the old value of the memory word.
+// The address must be in r0. The other atomic operations of the J2 are
+// loops of cas.l, which the atomic expand pass makes.
+let Predicates = [HasJ2] in
+def : Pat<(SHcasl GPR:$b, GPR:$cmp, GPR:$new),
+          (CASL GPR:$cmp, GPR:$new, GPR:$b)>;
 
 //===----------------------------------------------------------------------===//
 // SH-2A

@@ -596,6 +596,7 @@ enum : unsigned {
   EF_SH2E = 0xb,
   EF_SH4A = 0xc,
   EF_SH2A = 0xd,
+  EF_SHJ2 = 0xe,
   EF_SH4_NOFPU = 0x10,
   EF_SH4A_NOFPU = 0x11,
   EF_SH4_NOMMU_NOFPU = 0x12,

@@ -20,8 +20,8 @@ using namespace llvm::opt;
 /// Returns the last GCC CPU option (-m1 to -m4al), or null.
 static const Arg *getCPUOption(const ArgList &Args) {
   return Args.getLastArg(
-      options::OPT_m1, options::OPT_m2, options::OPT_m2e, options::OPT_m2a,
-      options::OPT_m2a_nofpu, options::OPT_m2a_single,
+      options::OPT_m1, options::OPT_m2, options::OPT_mj2, options::OPT_m2e,
+      options::OPT_m2a, options::OPT_m2a_nofpu, options::OPT_m2a_single,
       options::OPT_m2a_single_only, options::OPT_m3, options::OPT_m3e,
       options::OPT_m4, options::OPT_m4_nofpu, options::OPT_m4_single,
       options::OPT_m4_single_only, options::OPT_m4a, options::OPT_m4a_nofpu,
@@ -65,6 +65,8 @@ std::string superh::getSuperHTargetCPU(const ArgList &Args,
       return "sh1";
     case options::OPT_m2:
       return "sh2";
+    case options::OPT_mj2:
+      return "j2";
     case options::OPT_m2e:
       return "sh2e";
     case options::OPT_m2a:
