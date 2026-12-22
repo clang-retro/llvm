@@ -197,6 +197,28 @@ bool IA64RotatingExpander::analyzeValue(Register Reg, Value &V) {
   return true;
 }
 
+bool IA64RotatingExpander::isReadInLastStage(Register Reg) const {
+  // The value of a PHI result is the loop value that feeds the PHI.
+  if (MachineInstr *Def = MRI.getVRegDef(Reg);
+      Def && Def->isPHI() && Def->getParent() == &Loop)
+    Reg =
+        Def->getOperand(Def->getOperand(2).getMBB() == &Loop ? 1 : 3).getReg();
+  auto It = Values.find(Reg);
+  if (It == Values.end())
+    return true; // A loop invariant: it is not NaT.
+  if (It->second.LiveOut)
+    return true;
+  SmallVector<Register, 2> Regs = {Reg};
+  if (It->second.Phi)
+    Regs.push_back(It->second.Phi->getOperand(0).getReg());
+  for (Register R : Regs)
+    for (MachineInstr &UseMI : MRI.use_nodbg_instructions(R))
+      if (const Slot *U = getSlot(&UseMI);
+          U && !UseMI.isPHI() && U->Stage == NumStages - 1)
+        return true;
+  return false;
+}
+
 /// Return true if an instruction after the loop reads \p Reg.
 bool IA64RotatingExpander::hasUseAfterLoop(Register Reg) const {
   return llvm::any_of(
@@ -207,6 +229,8 @@ bool IA64RotatingExpander::hasUseAfterLoop(Register Reg) const {
 MCRegister IA64RotatingExpander::rotReg(const Value &V, int Off) const {
   if (V.IsFP)
     return IA64::FRRotRegClass.getRegister(V.Rot + Off);
+  if (V.RotPR)
+    return IA64::PRRotRegClass.getRegister(V.Rot + Off);
   return getIA64StackedGPR(V.Rot + Off);
 }
 
@@ -314,8 +338,9 @@ bool IA64RotatingExpander::analyze() {
       V.Def = &MI;
       V.Stage = S->Stage;
       V.IsFP = isFPClass(RC);
-      if (!V.IsFP && !isGRClass(RC))
-        return reject("a predicate value"); // It needs rotation too: not yet.
+      V.IsPred = IA64::PRRegClass.hasSubClassEq(RC);
+      if (!V.IsFP && !V.IsPred && !isGRClass(RC))
+        return reject("a register class without rotation");
       if (Unpredicated || (OldIdx && MO.getOperandNo() == 0))
         KeepsValue[Reg] = true;
       else if (!MO.isTied() || V.IsFP)
@@ -385,10 +410,50 @@ bool IA64RotatingExpander::analyze() {
     return OA != OB ? OA < OB : A < B;
   });
   int Next = 0;
+  // The rotating predicates after the stage predicates p16 to p(15+N).
+  int NextPR = NumStages;
   for (Register Reg : Order) {
     Value &V = Values[Reg];
     if (!analyzeValue(Reg, V))
       return false;
+    // A predicate value that only its stage reads stays in a static
+    // predicate register. If a later stage reads it, it goes to rotating
+    // predicates after the stage predicates. A compare writes 0 if a source
+    // is NaT, and chk.s cannot check a predicate: in a while loop, stage L
+    // must check the sources of a speculative compare.
+    if (V.IsPred) {
+      if (V.Phi || V.LiveOut)
+        return reject("a predicate value from the last iteration");
+      if (V.MaxDist == 0)
+        continue;
+      if (IsWhile && isSpeculative(V.Stage))
+        for (const MachineOperand &MO : V.Def->uses())
+          if (MO.isReg() && MO.getReg().isVirtual() &&
+              !isReadInLastStage(MO.getReg()))
+            return reject("a predicate value whose sources are not checked");
+      // The definition and the uses must take a rotating predicate. A
+      // speculative compare gets its predicated form with p0 (rewriteBody).
+      const TargetRegisterInfo *TRI = MRI.getTargetRegisterInfo();
+      unsigned OldIdx;
+      unsigned PredOpc = TII.getPredicatedOpcode(*V.Def, OldIdx);
+      const TargetRegisterClass *DefRC =
+          PredOpc ? TII.getRegClass(TII.get(PredOpc), 0) : nullptr;
+      if (!DefRC || !DefRC->contains(IA64::p16))
+        return reject("a predicate value that cannot rotate");
+      for (MachineOperand &MO : MRI.use_nodbg_operands(Reg)) {
+        const TargetRegisterClass *RC =
+            MO.getParent()->getRegClassConstraint(MO.getOperandNo(), &TII, TRI);
+        if (!RC || !RC->contains(IA64::p16))
+          return reject("a predicate value that cannot rotate");
+      }
+      if (NextPR + V.MaxDist + 1 > NumRotPRs)
+        return reject("too many rotating predicates");
+      V.RotPR = true;
+      V.Rot = NextPR;
+      V.Hi = V.MaxDist;
+      NextPR += V.MaxDist + 1;
+      continue;
+    }
     // A general register value that a later iteration reads goes to a
     // rotating register, as an FP value. In a virtual register it would need
     // a copy in each iteration, unless the use comes before the new
@@ -548,6 +613,15 @@ IA64RotatingExpander::rewriteBody(SmallVectorImpl<MachineInstr *> &New) {
       if (unsigned Spec =
               IA64InstrInfo::getSpeculativeLoadOpcode(MI->getOpcode()))
         MI->setDesc(TII.get(Spec));
+      // Only the predicated form of a compare can write a rotating
+      // predicate: p0 makes it run always.
+      if (MI->getNumExplicitDefs() == 1 && MI->getOperand(0).isReg() &&
+          IA64::PRRotRegClass.contains(MI->getOperand(0).getReg())) {
+        unsigned OldIdx;
+        unsigned Opc = TII.getPredicatedOpcode(*MI, OldIdx);
+        TII.setPredicatedForm(*MI, Opc, OldIdx, MI->getOperand(0).getReg(),
+                              IA64::p0);
+      }
       continue;
     }
     unsigned OldIdx;
@@ -805,7 +879,9 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
   const int L = NumStages - 1;
   SmallVector<Register, 4> Checks;
   for (auto &[Reg, V] : Values) {
-    if (!isSpeculative(V.Stage) || !MayBeNaT.contains(Reg))
+    // A predicate cannot hold NaT: analyze() made sure that stage L checks
+    // the sources of a speculative compare.
+    if (V.IsPred || !isSpeculative(V.Stage) || !MayBeNaT.contains(Reg))
       continue;
     bool Read = V.LiveOut;
     for (MachineInstr &UseMI : MRI.use_nodbg_instructions(Reg))

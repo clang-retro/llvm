@@ -141,18 +141,74 @@ static Value *exitCondition(CondBrInst &Br, BasicBlock *Exit) {
   return B.CreateNot(C, C->getName() + ".exit");
 }
 
+/// Return true if \p I is a load that can read from the address of \p Safe
+/// instead: both are simple, in the same address space, and \p I reads no
+/// more bytes.
+static bool canUseSafeAddress(const Instruction &I, const LoadInst *Safe) {
+  auto *LI = dyn_cast<LoadInst>(&I);
+  if (!LI || !Safe || !LI->isSimple() ||
+      LI->getPointerAddressSpace() != Safe->getPointerAddressSpace())
+    return false;
+  const DataLayout &DL = I.getDataLayout();
+  return DL.getTypeStoreSize(LI->getType()).getFixedValue() <=
+         DL.getTypeStoreSize(Safe->getType()).getFixedValue();
+}
+
 /// Return true if the non-PHI instructions of \p BB (but its terminator) have
-/// no effect other than their results, and are not more than the limit.
-static bool canSpeculate(BasicBlock &BB) {
+/// no effect other than their results, and are not more than the limit. A
+/// load can fault, but it is correct if it can read from the address of
+/// \p Safe in the iterations that do not need it (see makeLoadsSafe).
+static bool canSpeculate(BasicBlock &BB, const LoadInst *Safe = nullptr) {
   unsigned N = 0;
   for (Instruction &I : BB) {
     if (isa<PHINode>(I) || I.isTerminator())
       continue;
-    if (++N > MaxLatchInstrs || !isSafeToSpeculativelyExecute(&I) ||
-        I.mayHaveSideEffects())
+    if (++N > MaxLatchInstrs)
+      return false;
+    if (canUseSafeAddress(I, Safe))
+      continue;
+    if (!isSafeToSpeculativelyExecute(&I) || I.mayHaveSideEffects())
       return false;
   }
   return true;
+}
+
+/// Return the simple load of \p BB that reads the most bytes, or null.
+/// The block runs in each iteration of the loop, so the address of this load
+/// is valid in each iteration.
+static LoadInst *findSafeLoad(BasicBlock &BB) {
+  const DataLayout &DL = BB.getDataLayout();
+  LoadInst *Best = nullptr;
+  for (Instruction &I : BB)
+    if (auto *LI = dyn_cast<LoadInst>(&I);
+        LI && LI->isSimple() &&
+        (!Best || DL.getTypeStoreSize(LI->getType()).getFixedValue() >
+                      DL.getTypeStoreSize(Best->getType()).getFixedValue()))
+      Best = LI;
+  return Best;
+}
+
+/// Make the loads of \p Second, which now run after \p Safe in each
+/// iteration, read from the address of \p Safe when \p E1 is true. Then they
+/// cannot fault in the iteration that leaves through the first exit, where
+/// their results are not used.
+///
+///   v = load p    becomes    q = select E1, safe, p; v = load q
+static void makeLoadsSafe(ArrayRef<Instruction *> Moved, LoadInst *Safe,
+                          Value *E1) {
+  for (Instruction *I : Moved) {
+    auto *LI = dyn_cast<LoadInst>(I);
+    if (!LI || isSafeToSpeculativelyExecute(LI))
+      continue;
+    IRBuilder<> B(LI);
+    Value *Q =
+        B.CreateSelect(E1, Safe->getPointerOperand(), LI->getPointerOperand(),
+                       LI->getPointerOperand()->getName() + ".safe");
+    LI->setOperand(LI->getPointerOperandIndex(), Q);
+    LI->setAlignment(std::min(LI->getAlign(), Safe->getAlign()));
+    // The load can read other memory now: its type information is wrong.
+    LI->dropUnknownNonDebugMetadata();
+  }
 }
 
 /// Make \p First and \p Second one block. \p First is the loop header and
@@ -160,17 +216,23 @@ static bool canSpeculate(BasicBlock &BB) {
 /// PHI, can run before the condition of \p First is known, exits to
 /// \p Exit2, and else goes back to \p First.
 static void mergeBlocks(BasicBlock *First, BasicBlock *Second,
-                        BasicBlock *Exit1, BasicBlock *Exit2) {
+                        BasicBlock *Exit1, BasicBlock *Exit2,
+                        LoadInst *Safe = nullptr) {
   auto *FBr = cast<CondBrInst>(First->getTerminator());
   auto *SBr = cast<CondBrInst>(Second->getTerminator());
+  Value *E1 = exitCondition(*FBr, Exit1);
   // Move the second block into the first. The moved instructions also run
   // in the iteration that leaves through the first exit: drop their poison
   // flags.
-  for (Instruction &I : make_range(Second->begin(), SBr->getIterator()))
+  SmallVector<Instruction *, 8> Moved;
+  for (Instruction &I : make_range(Second->begin(), SBr->getIterator())) {
     I.dropPoisonGeneratingAnnotations();
+    Moved.push_back(&I);
+  }
   First->splice(FBr->getIterator(), Second, Second->begin(),
                 SBr->getIterator());
-  Value *E1 = exitCondition(*FBr, Exit1);
+  if (Safe)
+    makeLoadsSafe(Moved, Safe, E1);
   Value *E2 = exitCondition(*SBr, Exit2);
   if (auto *I = dyn_cast<Instruction>(E2); I && I->getParent() == Second)
     I->moveBefore(FBr->getIterator());
@@ -181,6 +243,10 @@ static void mergeBlocks(BasicBlock *First, BasicBlock *Second,
   Function &F = *First->getParent();
   BasicBlock *Dispatch =
       BasicBlock::Create(F.getContext(), First->getName() + ".exit", &F, Exit1);
+  // The loop falls through to the dispatch block. Then instruction
+  // selection branches back to the loop on the inverse condition, as the
+  // pipeliner needs.
+  Dispatch->moveAfter(First);
   IRBuilder<> B(Dispatch);
   if (Exit1 == Exit2) {
     // One exit block: its PHI gets the value of the first exit if E1 is
@@ -349,14 +415,22 @@ bool IA64LoopExitMerge::mergeExits(Loop &L) {
     return Changed;
 
   Function &F = *H->getParent();
+  LoadInst *LatchLoad = findSafeLoad(*Latch);
+  LoadInst *HeaderLoad = findSafeLoad(*H);
   if (canSpeculate(*Latch)) {
     mergeBlocks(H, Latch, Exit1, Exit2);
-  } else if (canSpeculate(*H)) {
+  } else if (canSpeculate(*H) || canSpeculate(*H, LatchLoad)) {
     // The latch loads the value that the header tests (a rotated loop).
     // Run the header once before the loop: then the latch comes first in
-    // the iteration, and the header can run early.
+    // the iteration, and the header can run early. If the header also
+    // loads (strcmp), its loads read a valid address of the latch when
+    // they are not necessary. Their addresses then do not depend on a
+    // value of the iteration before.
+    LoadInst *Safe = canSpeculate(*H) ? nullptr : LatchLoad;
     peelHeader(H, Latch, Preheader, Exit1);
-    mergeBlocks(Latch, H, Exit2, Exit1);
+    mergeBlocks(Latch, H, Exit2, Exit1, Safe);
+  } else if (canSpeculate(*Latch, HeaderLoad)) {
+    mergeBlocks(H, Latch, Exit1, Exit2, HeaderLoad);
   } else {
     return Changed;
   }

@@ -160,3 +160,68 @@ while.body:
 while.end:
   ret ptr %p
 }
+
+; A strcmp loop loads in both blocks. The header loads b[i]; the latch loads
+; a[i+1] and tests it. The pass runs the header once before the loop, then
+; moves the header into the latch. The moved load of b reads a[i+1] when the
+; loop leaves at the end of a, where its value is not used. Thus it cannot
+; fault in an iteration that does not need it.
+; IR-LABEL:  define i32 @scmp(
+; IR:        while.body:
+; IR:          [[A:%.*]] = load i8, ptr [[PA:%[a-z0-9.]+]], align 1
+; IR-NEXT:     [[END:%.*]] = icmp eq i8 [[A]], 0
+; IR:          [[Q:%.*]] = select i1 [[END]], ptr [[PA]], ptr [[PB:%[a-z0-9.]+]]
+; IR-NEXT:     [[B:%.*]] = load i8, ptr [[Q]], align 1
+; IR-NEXT:     [[NE:%.*]] = icmp ne i8 [[A]], [[B]]
+; IR-NEXT:     [[F:%.*]] = freeze i1 [[NE]]
+; IR-NEXT:     %exit.any = or i1 [[END]], [[F]]
+; IR-NEXT:     br i1 %exit.any, label %while.body.exit, label %while.body
+
+; The select reads the compare of the iteration before, so its predicate is
+; in a rotating predicate after the stage predicates. Only the predicated
+; form of a compare can write a rotating predicate: (p0).
+; CHECK-LABEL: scmp#:
+; CHECK:       mov pr.rot = 0x10000
+; CHECK:       ([[PREV:p[0-9]+]]) mov
+; CHECK:       ld1.s {{r[0-9]+}} = [{{r[0-9]+}}], 1
+; CHECK:       (p0) cmp.eq [[CUR:p[0-9]+]], p0 = 0,
+; CHECK:       br.wtop.sptk
+
+; OFF-LABEL:   scmp#:
+; OFF-NOT:     br.wtop
+; OFF:         .endp scmp#
+define i32 @scmp(ptr %a, ptr %b) {
+entry:
+  %0 = load i8, ptr %a, align 1
+  %tobool.not12 = icmp eq i8 %0, 0
+  br i1 %tobool.not12, label %while.end, label %land.rhs
+
+land.rhs:                                         ; preds = %entry, %while.body
+  %1 = phi i8 [ %3, %while.body ], [ %0, %entry ]
+  %b.addr.014 = phi ptr [ %incdec.ptr4, %while.body ], [ %b, %entry ]
+  %a.addr.013 = phi ptr [ %incdec.ptr, %while.body ], [ %a, %entry ]
+  %2 = load i8, ptr %b.addr.014, align 1
+  %cmp = icmp eq i8 %1, %2
+  br i1 %cmp, label %while.body, label %while.end.loopexit
+
+while.body:                                       ; preds = %land.rhs
+  %incdec.ptr = getelementptr inbounds nuw i8, ptr %a.addr.013, i64 1
+  %incdec.ptr4 = getelementptr inbounds nuw i8, ptr %b.addr.014, i64 1
+  %3 = load i8, ptr %incdec.ptr, align 1
+  %tobool.not = icmp eq i8 %3, 0
+  br i1 %tobool.not, label %while.end.loopexit, label %land.rhs
+
+while.end.loopexit:                               ; preds = %while.body, %land.rhs
+  %b.addr.0.lcssa.ph = phi ptr [ %b.addr.014, %land.rhs ], [ %incdec.ptr4, %while.body ]
+  %.lcssa.ph = phi i8 [ %1, %land.rhs ], [ 0, %while.body ]
+  %4 = zext i8 %.lcssa.ph to i32
+  br label %while.end
+
+while.end:                                        ; preds = %while.end.loopexit, %entry
+  %b.addr.0.lcssa = phi ptr [ %b, %entry ], [ %b.addr.0.lcssa.ph, %while.end.loopexit ]
+  %.lcssa = phi i32 [ 0, %entry ], [ %4, %while.end.loopexit ]
+  %5 = load i8, ptr %b.addr.0.lcssa, align 1
+  %conv6 = zext i8 %5 to i32
+  %sub = sub nsw i32 %.lcssa, %conv6
+  ret i32 %sub
+}

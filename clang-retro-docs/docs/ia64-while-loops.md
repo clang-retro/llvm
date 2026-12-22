@@ -91,8 +91,10 @@ makes the two blocks one block before instruction selection.
 - The moved block runs in the iteration that leaves through the first
   exit. Its instructions do not fault, and the pass removes their poison
   flags.
-- The pass moves at most 8 instructions. Loads cannot move in IR, so a
-  loop that loads in both blocks (`strcmp`) does not change.
+- The pass moves at most 8 instructions.
+- A load can move only if it cannot fault. A loop that loads in both
+  blocks (`strcmp`) uses a valid address of the other block, see
+  [Loops that load in both blocks](#loops-that-load-in-both-blocks).
 
 The backend makes the `or` a compare and a parallel compare. Example
 (`strchr`, 4 stages):
@@ -111,6 +113,35 @@ The backend makes the `or` a compare and a parallel compare. Example
 ```
 
 The kernel is two instruction groups: one element each 2 cycles.
+
+### Loops that load in both blocks
+
+The `strcmp` loop loads `b[i]` in the header and `a[i+1]` in the latch.
+A load in the moved block can fault if it runs in the iteration that
+leaves through the first exit. Thus the pass changes its address:
+
+```
+v = load p        becomes        q = select e1, safe, p
+                                 v = load q
+```
+
+- `safe` is the address of the load of the other block that reads the
+  most bytes. That block runs in each iteration, so `safe` is a valid
+  address. The moved load must read the same number of bytes or fewer.
+- When `e1` is true, the loop leaves, and the code does not use `v`.
+- The load loses its type-based alias information, because it can read
+  other memory.
+- If the header loads and the latch also loads, the pass runs the header
+  once before the loop and moves the header into the latch. Then the
+  address of the moved load does not depend on a value of the iteration
+  before.
+
+The `select` reads the compare of an earlier stage. A predicate value
+that a later stage reads goes to rotating predicates after the stage
+predicates. Only the predicated form of a compare can write a rotating
+predicate: a compare in a speculative stage gets `(p0)`. A compare writes
+0 if a source is NaT, and `chk.s` cannot check a predicate. Thus the
+pipeliner accepts such a compare only if stage L checks its sources.
 
 ### Loops that skip characters
 
@@ -205,7 +236,10 @@ iteration, and a Ski test can compare its results with the plain loop.
   writes 0 to each rotating general register.
 - A loop condition that is an "and" of compares (`strchr`) needs two
   instruction groups: the compare, then the parallel compares. An "or"
-  of compares needs one group.
+  of compares needs one group. One group for an "and" needs one more
+  instruction, which sets the target before the compares. The usual
+  kernels use all 6 issue slots of a cycle, so this does not make them
+  faster.
 - If a general register value of a speculative stage is NaT and the
   register allocator spills it with `st8`, the store causes a NaT
   consumption fault. Kernels are small, so the allocator usually does
