@@ -71,7 +71,7 @@ or all of them with toolchain's `packaging/build-sysroot.sh`.
 with each pull request's commit and runs its smoke test on every target,
 using the toolchain workflow of clang-retro/toolchain. A push to `main` builds both hosts and
 publishes the LLVM tools in the `llvm-prebuilt` release, where the
-toolchain workflows of clang-retro/toolchain, picolibc and JWlink find them instead of
+toolchain workflows of clang-retro/toolchain and picolibc find them instead of
 building LLVM again.
 
 `.github/workflows/clang-retro-libcxx-nightly.yml` runs the libc++ test

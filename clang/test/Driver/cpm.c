@@ -18,9 +18,11 @@
 // TINY-SAME: "file" "{{.*}}lib{{/|\\\\}}tiny{{/|\\\\}}crt0.obj"
 // TINY-NEXT: "{{.*}}llvm-exe2cmd{{(\.exe)?}}" "[[COM]]" "-o" "hello.cmd"
 
-// With lld, omf-ld writes the .EXE file.
+// With lld, the default, omf-ld writes the .EXE file.
 // RUN: %clang --target=i8086-unknown-cpm --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=lld -### %s 2>&1 | FileCheck %s --check-prefix=LLD
+// RUN: %clang --target=i8086-unknown-cpm --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -### %s 2>&1 | FileCheck %s --check-prefix=LLD
 // LLD:      "{{.*}}omf-ld{{(\.exe)?}}" "--gc-sections" "-o" "[[EXE:.*\.exe]]"
 // LLD-NEXT: "{{.*}}llvm-exe2cmd{{(\.exe)?}}" "[[EXE]]" "-o" "a.cmd"
 

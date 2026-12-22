@@ -1,5 +1,5 @@
 // The i8086-pc-win16 toolchain: 16-bit Windows programs and DLLs in the NE
-// format, linked with a Watcom-style linker (wlink or JWlink), with the
+// format, linked with lld (omf-ld) or a Watcom-style linker, with the
 // libraries in <sysroot>/lib/win16/<model>.
 
 // RUN: %clang --target=i8086-pc-win16 --sysroot=%S/Inputs/msdos_tree \
@@ -144,9 +144,11 @@
 // QUICKWINCC-NOT: warning:
 // QUICKWINCC-NOT: error:
 
-// -fuse-ld=lld links with omf-ld, which writes NE files too.
+// omf-ld is the default linker (also -fuse-ld=lld).
 // RUN: %clang --target=i8086-pc-win16 --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=lld -### %s 2>&1 | FileCheck %s --check-prefix=LLD
+// RUN: %clang --target=i8086-pc-win16 --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -### %s 2>&1 | FileCheck %s --check-prefix=LLD
 // LLD:      "{{.*}}omf-ld{{(\.exe)?}}" "--format=windows" "--heap=4096" "--stack=8192" "--protmode" "--gc-sections" "-o" "a.exe"
 // LLD-SAME: "{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}win16{{/|\\\\}}small{{/|\\\\}}crt0.obj"
 // LLD-SAME: "{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}win16{{/|\\\\}}small{{/|\\\\}}libc.lib"

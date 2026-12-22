@@ -56,6 +56,8 @@
 // The LLVM linker links LE programs from ELF objects, with the DOS/32A stub.
 // RUN: %clang --target=i386-pc-msdos --sysroot=%S/Inputs/msdos32_tree \
 // RUN:   -fuse-ld=lld -### %s 2>&1 | FileCheck %s --check-prefix=LELLD
+// RUN: %clang --target=i386-pc-msdos --sysroot=%S/Inputs/msdos32_tree \
+// RUN:   -### %s 2>&1 | FileCheck %s --check-prefix=LELLD
 // LELLD:      "{{.*}}omf-ld{{(.exe)?}}" "--format=le" "--gc-sections" "-o" "a.exe"
 // LELLD-SAME: "--stub={{.*}}msdos32_tree{{/|\\\\}}lib{{/|\\\\}}dos32a.exe" "--stack=65536"
 // LELLD-SAME: "{{.*}}msdos32_tree{{/|\\\\}}lib{{/|\\\\}}crt0.o" "--entry=_start"

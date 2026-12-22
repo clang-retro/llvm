@@ -1,6 +1,6 @@
 // The i8086-pc-msdos toolchain: -mcmodel= is the memory model, objects are
-// OMF, and programs are linked with a Watcom-style linker (wlink or JWlink),
-// or with lld (omf-ld) with -fuse-ld=lld.
+// OMF, and programs are linked with lld (omf-ld), the default, or with a
+// Watcom-style linker (-fuse-ld=wlink or jwlink).
 
 // RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=wlink -### %s 2>&1 | FileCheck %s --check-prefix=SMALL
@@ -22,9 +22,13 @@
 // TINY:      "format" "dos" "com" "option" "quiet" "option" "eliminate" "disable" "1087" "name" "hello.com"
 // TINY-SAME: "file" "{{.*}}lib{{/|\\\\}}tiny{{/|\\\\}}crt0.obj"
 
-// -fuse-ld=lld links with omf-ld, which takes GNU-style options.
+// omf-ld is the default linker (also -fuse-ld=lld). It takes GNU-style
+// options.
 // RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=lld -L/some/dir -lfoo -lbar -Wl,--Map=a.map -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=LLD
+// RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -L/some/dir -lfoo -lbar -Wl,--Map=a.map -### %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=LLD
 // LLD:      "{{.*}}omf-ld{{(\.exe)?}}" "--gc-sections" "-o" "a.exe" "-L/some/dir"
 // LLD-SAME: "-L{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}small"

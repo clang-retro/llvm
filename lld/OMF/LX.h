@@ -47,8 +47,10 @@ void linkLX(llvm::ArrayRef<std::string> elfArgs,
 /// lays out the code and data. This function then writes its result as an
 /// LE file for the Windows VMM.
 ///
-/// \param inputs The objects and archives, in order.
-void linkVxD(llvm::ArrayRef<std::string> inputs);
+/// \param inputs  The objects and archives, in order.
+/// \param aliases NAME=TARGET: NAME is another name for TARGET (--alias).
+void linkVxD(llvm::ArrayRef<std::string> inputs,
+             llvm::ArrayRef<std::string> aliases);
 } // namespace lld::omf
 
 #endif

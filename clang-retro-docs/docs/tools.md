@@ -52,7 +52,7 @@ memory the program needs, and in an `.EXE` file it is the data group's
 paragraph, the one segment relocation allowed. `-max=N` is the most
 paragraphs (decimal) the data group may be given (default 4096, 64 KiB),
 and `-v` prints the groups. clang's `i8086-unknown-cpm` driver runs it
-after linking, with JWlink or with lld (`-fuse-ld=lld`).
+after linking.
 
 ## omf-ld
 

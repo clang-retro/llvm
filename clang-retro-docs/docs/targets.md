@@ -9,12 +9,12 @@ puts it.
 
 | System | Triple | Objects | Linker | Output | SDK |
 | --- | --- | --- | --- | --- | --- |
-| MS-DOS | `i8086-pc-msdos` | OMF | JWlink, Open Watcom `wlink` or lld | `.COM` (tiny model) or MZ `.EXE` | [dos-sdk](https://clang-retro.github.io/dos-sdk/) |
-| Windows 1.x to 3.x | `i8086-pc-win16`, `i8086-pc-win16X.YY` | OMF | JWlink, `wlink` or lld | NE program or DLL | [win16-sdk](https://clang-retro.github.io/win16-sdk/) |
-| CP/M-86 | `i8086-unknown-cpm` | OMF | JWlink or `wlink`, then `llvm-exe2cmd` | CMD program (8080 or small model) | [cpm-sdk](https://github.com/clang-retro/cpm-sdk) |
+| MS-DOS | `i8086-pc-msdos` | OMF | lld (`omf-ld`) | `.COM` (tiny model) or MZ `.EXE` | [dos-sdk](https://clang-retro.github.io/dos-sdk/) |
+| Windows 1.x to 3.x | `i8086-pc-win16`, `i8086-pc-win16X.YY` | OMF | lld (`omf-ld`) | NE program or DLL | [win16-sdk](https://clang-retro.github.io/win16-sdk/) |
+| CP/M-86 | `i8086-unknown-cpm` | OMF | lld (`omf-ld`), then `llvm-exe2cmd` | CMD program (8080 or small model) | [cpm-sdk](https://github.com/clang-retro/cpm-sdk) |
 | CP/M-80 (Z80, 8080) | `z80-unknown-cpm`, `i8080-unknown-cpm` | ELF | lld with `cpm80.ld`, then `llvm-objcopy` | `.COM` program | [cpm-sdk](https://github.com/clang-retro/cpm-sdk) |
-| OS/2 1.x | `i8086-pc-os2` | OMF | JWlink, `wlink` or lld | NE program | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
-| OS/2 2.0 to 4.x, ArcaOS | `i386-pc-os2` | ELF | JWlink, `wlink` or lld | LX program or DLL | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
+| OS/2 1.x | `i8086-pc-os2` | OMF | lld (`omf-ld`) | NE program | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
+| OS/2 2.0 to 4.x, ArcaOS | `i386-pc-os2` | ELF | lld (`omf-ld`) | LX program or DLL | [os2-sdk](https://clang-retro.github.io/os2-sdk/) |
 | Win32s, NT 3.1 to 11, 95/98/ME | `i386-pc-windowsX.Y-gnu` (and `i486`, `i586`, `i686`, `x86_64`) | COFF | lld | PE | [win32-sdk](https://clang-retro.github.io/win32-sdk/) |
 | Windows CE 5.0 to 7, Windows Mobile 5 to 6.5 | `armv4t-pc-wince5.0-gnu` (and later ARM), `i486-pc-wince5.0-gnu`, `mipsel-pc-wince5.0-gnu`, `sh3-pc-wince5.0-gnu`, `sh4-pc-wince5.0-gnu` | COFF | lld | PE (subsystem Windows CE) | [wince-sdk](https://github.com/clang-retro/wince-sdk) |
 | AmigaOS (Kickstart 1.3 to 3.x) | `m68k-amigaos` | ELF | lld with `amiga.ld`, then `llvm-elf2hunk` | Hunk executable | [amiga-sdk](https://clang-retro.github.io/amiga-sdk/) |
@@ -38,9 +38,9 @@ puts it.
 
 One toolchain builds all three. Code is compiled to OMF objects for the
 memory model given by `-mcmodel=` (`tiny`, `small`, the default,
-`medium`, `compact`, `large` or `huge`), and linked by a Watcom-style
-linker: `--ld-path=`, or `-fuse-ld=wlink`, `jwlink` or a path, or else
-`wlink` or `jwlink` next to clang or on `PATH`. The sysroot has one library
+`medium`, `compact`, `large` or `huge`), and linked by lld (`omf-ld`,
+next to clang). `-fuse-ld=wlink` uses the Open Watcom linker instead,
+which takes Watcom directives. The sysroot has one library
 directory per model, `lib/<model>/`, with `crt0.obj` and the default
 libraries; Windows uses `lib/win16/<model>/`, and OS/2 `lib/os2/<model>/`.
 
@@ -77,8 +77,8 @@ ELF object.
 
 ## 32-bit OS/2
 
-`i386-pc-os2` compiles to ELF objects and links them with JWlink's
-`format os2 lx`. `-mwindows` marks a Presentation Manager program, and
+`i386-pc-os2` compiles to ELF objects and links them into an LX file with
+lld (`omf-ld --format=lx`). `-mwindows` marks a Presentation Manager program, and
 `-shared` makes a DLL. `__thread` and `thread_local` variables use
 emulated TLS (`__emutls_get_address`, in the C library), and C++
 exceptions use SjLj function contexts, since an LX program keeps no
