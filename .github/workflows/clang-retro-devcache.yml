@@ -61,6 +61,10 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build ccache clang lld zstd
           pip install --user 'cmake>=3.31'
+          # The cache hits outside CI only with the same compiler and
+          # libstdc++ (refer to dev-build.sh).
+          clang++ --version
+          ls /usr/lib/gcc/x86_64-linux-gnu
       - name: Build
         run: |
           date +%s > start-time

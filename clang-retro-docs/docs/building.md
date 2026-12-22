@@ -37,8 +37,8 @@ On a computer with 4 cores:
 
 The last row was measured with precompiled headers.
 
-The cache works only on a Linux host with the same clang as CI (Ubuntu
-24.04, clang 18). On other hosts, the first build compiles every file,
+The cache works only on a Linux host with the same clang and libstdc++ as
+CI (Ubuntu 24.04: clang 18 and GCC 13). On other hosts, the first build compiles every file,
 and later builds use the local cache.
 
 The script has these settings:
