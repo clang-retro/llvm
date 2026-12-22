@@ -12,31 +12,9 @@
 //
 //===----------------------------------------------------------------------===//
 
-// The assembly.h macros put several directives on a line with ";", which
-// starts a comment in m68k assembly, so the directives are spelled out.
+#include "asm.h"
 
-// Mach-O (NeXTSTEP) has no .type, .size or .hidden, and C names have a
-// leading underscore there.
-#ifdef __MACH__
-#define NAME ___mulsi3
-#else
-#define NAME __mulsi3
-#endif
-
-	.text
-	.p2align 1
-	.globl NAME
-#ifdef __MACH__
-#ifdef VISIBILITY_HIDDEN
-	.private_extern NAME
-#endif
-#else
-	.type NAME,@function
-#ifdef VISIBILITY_HIDDEN
-	.hidden NAME
-#endif
-#endif
-NAME:
+	FUNCTION SYM(__mulsi3)
 	move.l %d2, -(%sp)
 	move.l (8,%sp), %d0	// a
 	move.l (12,%sp), %d1	// b
@@ -53,8 +31,6 @@ NAME:
 	add.l %d2, %d0
 	move.l (%sp)+, %d2
 	rts
-#ifndef __MACH__
-	.size NAME, .-NAME
+	END SYM(__mulsi3)
 
-	.section .note.GNU-stack,"",@progbits
-#endif
+	NOEXECSTACK

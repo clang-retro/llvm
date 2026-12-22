@@ -1161,7 +1161,11 @@ if(NOT WIN32)
 endif()
 
 set(m68k_SOURCES
+  m68k/divsi3.S
+  m68k/modsi3.S
   m68k/mulsi3.S
+  m68k/udivsi3.S
+  m68k/umodsi3.S
   ${GENERIC_SOURCES}
 )
 
