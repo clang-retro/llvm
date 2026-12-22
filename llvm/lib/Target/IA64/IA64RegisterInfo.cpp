@@ -115,6 +115,10 @@ BitVector IA64RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   if (MF.getInfo<IA64FunctionInfo>()->usesRotatingRegs())
     for (MCPhysReg R : IA64::FRRotRegClass)
       Reserved.set(R);
+  // The rotating general registers of the loops: r32 and up.
+  for (unsigned I = 0, E = MF.getInfo<IA64FunctionInfo>()->getRotatingGRs();
+       I != E; ++I)
+    Reserved.set(getIA64StackedGPR(I));
 
   // Reserve the last 8 + 2 registers for out0-out7 + the saved return pointer +
   // the saved ar.pfs.

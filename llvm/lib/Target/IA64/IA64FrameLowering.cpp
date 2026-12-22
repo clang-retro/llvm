@@ -80,6 +80,10 @@ void IA64FrameLowering::emitPrologue(MachineFunction &MF,
       NumStackedGPRsUsed = i + 1; // i+1, not ++ - consider fn(fp, fp, int)
   }
 
+  // The rotating area (r32 and up) is part of the locals.
+  unsigned NumRotatingGRs = MF.getInfo<IA64FunctionInfo>()->getRotatingGRs();
+  NumStackedGPRsUsed = std::max(NumStackedGPRsUsed, NumRotatingGRs);
+
   unsigned NumOutRegsUsed = MF.getInfo<IA64FunctionInfo>()->OutRegsUsed;
 
   IA64FunctionInfo *FInfo = MF.getInfo<IA64FunctionInfo>();
@@ -136,7 +140,7 @@ void IA64FrameLowering::emitPrologue(MachineFunction &MF,
       .addImm(0)
       .addImm(NumStackedGPRsUsed)
       .addImm(NumOutRegsUsed)
-      .addImm(0)
+      .addImm(NumRotatingGRs)
       .setMIFlag(MachineInstr::FrameSetup);
 
   // The ar.pfs local is defined by 'alloc' here and used by emitEpilogue's
@@ -230,6 +234,17 @@ void IA64FrameLowering::emitEpilogue(MachineFunction &MF,
   // function has this save (see emitPrologue), so the register is always valid.
   // Keeping it live here anchors the '.save ar.pfs' unwind region across the
   // whole body.
+  // A rotating general register can hold NaT from a speculative load of a
+  // while loop. After br.ret it is an output register of the caller: clear
+  // it (see IA64FunctionInfo::RotatingGRsMayBeNaT).
+  const IA64FunctionInfo *FI = MF.getInfo<IA64FunctionInfo>();
+  if (FI->rotatingGRsMayBeNaT())
+    for (unsigned I = 0, E = FI->getRotatingGRs(); I != E; ++I)
+      BuildMI(MBB, MBBI, DL, TII->get(IA64::ADDS), getIA64StackedGPR(I))
+          .addReg(IA64::r0)
+          .addImm(0)
+          .setMIFlag(MachineInstr::FrameDestroy);
+
   Register SavedPFSReg = MF.getInfo<IA64FunctionInfo>()->getSavedPFSReg();
   BuildMI(MBB, MBBI, DL, TII->get(IA64::MOV_TO_AR_PFS), IA64::AR_PFS)
       .addReg(SavedPFSReg)

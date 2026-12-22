@@ -14,9 +14,11 @@
 ; RUN: od -A x -t x1 -v %t.bin | FileCheck %s --check-prefix=OBJ
 
 ; The kernel is one group: the add of an iteration and the load of the next
-; iteration. The add reads the load result of the last iteration: a general
-; register value stays in a virtual register, and the add reads its PHI.
+; iteration. The add reads the load result of the last iteration: the load
+; writes the rotating register r32, and the add reads it as r33 after br.ctop
+; renames it. alloc gives 8 rotating registers.
 ; CHECK-LABEL: sum#:
+; CHECK:       alloc {{r[0-9]+}} = ar.pfs,0,{{[0-9]+}},0,8
 ; CHECK:       mov ar.lc = [[N:r[0-9]+]]
 ; CHECK:       mov ar.ec = [[EC:r[0-9]+]]
 ; CHECK-NEXT:  mov [[PR:r[0-9]+]] = pr
@@ -24,8 +26,8 @@
 ; CHECK-NEXT:  [[KERNEL:.LBB0_[0-9]+]]:
 ; CHECK-NEXT:  // =>This Inner Loop Header
 ; CHECK-NEXT:  ;;
-; CHECK-NEXT:  (p17) add [[S:r[0-9]+]] = [[S]], [[V:r[0-9]+]]
-; CHECK-NEXT:  (p16) ld8 [[V]] = [r32], 8
+; CHECK-NEXT:  (p17) add [[S:r[0-9]+]] = [[S]], r33
+; CHECK-NEXT:  (p16) ld8 r32 = [{{r[0-9]+}}], 8
 ; CHECK-NEXT:  br.ctop.sptk [[KERNEL]]
 ; CHECK:       ;;
 ; CHECK-NEXT:  clrrrb
@@ -54,10 +56,10 @@
 ; OFF-NEXT:    add
 ; OFF-NEXT:    br.cloop.sptk
 
-; The kernel bundle at 0x50 is MMB with a stop (0x19). Slot 2 has br.ctop
+; The kernel bundle at 0x60 is MMB with a stop (0x19). Slot 2 has br.ctop
 ; (B2, btype 7) to the same bundle.
-; OBJ: 000050 39 4a 24 14 00 20 a4 40 80 30 28 e0 00 00 00 40
-; OBJ: 000060 11 00 00 00 01 00 00 00 00 02 00 00 00 00 10 00
+; OBJ: 000060 39 4a 24 42 00 20 04 42 28 30 28 e0 00 00 00 40
+; OBJ: 000070 11 00 00 00 01 00 00 00 00 02 00 00 00 00 10 00
 define i64 @sum(ptr %a, i64 %n) {
 entry:
   %c = icmp sgt i64 %n, 0

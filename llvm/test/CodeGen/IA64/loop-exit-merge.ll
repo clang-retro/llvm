@@ -74,12 +74,21 @@ return:
 ; IR:         %exit.any = or i1 %tobool.not,
 ; IR-NEXT:    br i1 %exit.any, label %land.rhs.exit, label %land.rhs
 
+; The load writes the rotating register r32, and the next iteration reads
+; it as r33: the kernel has no copy.
 ; CHECK-LABEL: snlen#:
-; CHECK:       chk.s.m
-; CHECK:       cmp.ne [[Q:p[0-9]+]], p0 = r33,
-; CHECK:       ld1.s {{r[0-9]+}} = [r32], 1
-; CHECK:       cmp.ne.and [[Q]], p0 = 0,
-; CHECK:       ([[Q]]) br.wtop.sptk
+; CHECK:       alloc {{r[0-9]+}} = ar.pfs,0,{{[0-9]+}},0,8
+; CHECK:       chk.s.m r33,
+; CHECK:       cmp.ne [[Q:p[0-9]+]], p0 =
+; CHECK-NEXT:  ld1.s r32 = [{{r[0-9]+}}], 1
+; CHECK-NEXT:  adds
+; CHECK-NEXT:  ;;
+; CHECK-NEXT:  cmp.ne.and [[Q]], p0 = 0, r33
+; CHECK-NEXT:  ([[Q]]) br.wtop.sptk
+; The epilogue clears the rotating registers: one can hold NaT from ld1.s.
+; CHECK:       adds r32 = 0, r0
+; CHECK:       adds r39 = 0, r0
+; CHECK:       br.ret
 define i64 @snlen(ptr %s, i64 %n) {
 entry:
   %cmp4.not = icmp eq i64 %n, 0
