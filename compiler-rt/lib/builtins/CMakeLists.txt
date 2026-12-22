@@ -926,12 +926,18 @@ set(avr_SOURCES
 )
 
 # 16-bit real-mode x86 (i8086), for DOS. Its registers are 16 bits wide, so
-# 32-bit shifts are calls too.
+# 32-bit shifts are calls too. The 32-bit shifts and divisions are in
+# assembly: the division uses DIV, which the generic C code cannot.
 set(i8086_SOURCES
-  ashlsi3.c
-  ashrsi3.c
+  i8086/ashlsi3.S
+  i8086/ashrsi3.S
   i8086/atomic.c
-  lshrsi3.c
+  i8086/divsi3.S
+  i8086/lshrsi3.S
+  i8086/modsi3.S
+  i8086/udivmod.S
+  i8086/udivsi3.S
+  i8086/umodsi3.S
   ${GENERIC_SOURCES}
 )
 
