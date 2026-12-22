@@ -20,6 +20,7 @@
 #include "Config.h"
 #include "Directives.h"
 #include "InputFiles.h"
+#include "LX.h"
 #include "SymbolTable.h"
 #include "Writer.h"
 #include "lld/Common/Args.h"
@@ -73,7 +74,9 @@ public:
 private:
   void readConfig(opt::InputArgList &args);
   void readNEConfig(opt::InputArgList &args);
+  std::vector<Import> readImports(opt::InputArgList &args);
   void addImports(opt::InputArgList &args);
+  void linkELF(opt::InputArgList &args);
   void createFiles(opt::InputArgList &args);
   void addFile(StringRef path);
   void addLibrary(StringRef name);
@@ -173,15 +176,22 @@ void LinkerDriver::readConfig(opt::InputArgList &args) {
       ctx.arg.format = OutputFormat::Windows;
     else if (s == "os2")
       ctx.arg.format = OutputFormat::OS2;
+    else if (s == "le")
+      ctx.arg.format = OutputFormat::LE;
+    else if (s == "lx")
+      ctx.arg.format = OutputFormat::LX;
     else
       error("unknown --format value: " + s +
-            " (expected exe, com, windows or os2)");
+            " (expected exe, com, windows, os2, le or lx)");
   }
 
+  // A 16-bit stack is at most 64 KiB; a 32-bit one at most 1 GiB.
+  bool flat =
+      ctx.arg.format == OutputFormat::LE || ctx.arg.format == OutputFormat::LX;
   if (const opt::Arg *arg = args.getLastArg(OPT_stack)) {
     StringRef s = arg->getValue();
     uint64_t size;
-    if (s.getAsInteger(0, size) || size > 0x10000)
+    if (s.getAsInteger(0, size) || size > (flat ? 0x40000000 : 0x10000))
       error("invalid --stack value: " + s);
     else
       ctx.arg.stackSize = size;
@@ -221,6 +231,8 @@ static void getNumber(opt::InputArgList &args, unsigned id, uint64_t max,
 /// Read the options of NE output into ctx.arg, and the exports into
 /// ctx.exports. They are errors for DOS output.
 void LinkerDriver::readNEConfig(opt::InputArgList &args) {
+  bool flat =
+      ctx.arg.format == OutputFormat::LE || ctx.arg.format == OutputFormat::LX;
   bool ne = ctx.arg.format == OutputFormat::Windows ||
             ctx.arg.format == OutputFormat::OS2;
   static const unsigned neOptions[] = {
@@ -228,12 +240,25 @@ void LinkerDriver::readNEConfig(opt::InputArgList &args) {
       OPT_export,        OPT_heap,          OPT_import,      OPT_init_instance,
       OPT_module_name,   OPT_multiple_data, OPT_protmode,    OPT_resource,
       OPT_segment_flags, OPT_stub,          OPT_windows_version};
-  if (!ne) {
+  // The options of NE output that LE and LX output do not have.
+  static const unsigned neOnlyOptions[] = {OPT_alignment, OPT_multiple_data,
+                                           OPT_protmode, OPT_resource,
+                                           OPT_windows_version};
+  if (!ne && !flat) {
     for (unsigned id : neOptions)
       for (const opt::Arg *arg : args.filtered(id))
         error(arg->getSpelling() + " needs --format=windows or --format=os2");
-    return;
   }
+  if (flat)
+    for (unsigned id : neOnlyOptions)
+      for (const opt::Arg *arg : args.filtered(id))
+        error(arg->getSpelling() + " needs --format=windows or --format=os2");
+  if (ctx.arg.format != OutputFormat::LX)
+    for (const opt::Arg *arg : args.filtered(OPT_term_instance))
+      error(arg->getSpelling() + " needs --format=lx");
+  if (!ne && !flat)
+    return;
+  ctx.arg.termInstance = args.hasArg(OPT_term_instance);
 
   ctx.arg.dll = args.hasArg(OPT_dll);
   ctx.arg.protmode = args.hasArg(OPT_protmode);
@@ -342,9 +367,10 @@ void LinkerDriver::readNEConfig(opt::InputArgList &args) {
   }
 }
 
-/// Add the --import symbols: NAME=MODULE, NAME=MODULE.ORDINAL or
+/// Read the --import options: NAME=MODULE, NAME=MODULE.ORDINAL or
 /// NAME=MODULE.ENTRY.
-void LinkerDriver::addImports(opt::InputArgList &args) {
+std::vector<Import> LinkerDriver::readImports(opt::InputArgList &args) {
+  std::vector<Import> imports;
   for (const opt::Arg *arg : args.filtered(OPT_import)) {
     auto [name, target] = StringRef(arg->getValue()).split('=');
     auto [module, entry] = target.split('.');
@@ -360,9 +386,38 @@ void LinkerDriver::addImports(opt::InputArgList &args) {
             " (expected <symbol>=<module>[.<ordinal>|.<name>])");
       continue;
     }
-    ctx.symtab->addImport(name, module, ordinal ? StringRef() : entry,
-                          ordinal);
+    imports.push_back({name, module, ordinal ? StringRef() : entry, ordinal});
   }
+  return imports;
+}
+
+/// Add the --import symbols to the symbol table.
+void LinkerDriver::addImports(opt::InputArgList &args) {
+  for (const Import &imp : readImports(args))
+    ctx.symtab->addImport(imp.name, imp.module, imp.entry, imp.ordinal);
+}
+
+/// LE and LX output: link the ELF objects with lld's ELF linker, then write
+/// the result. The inputs, -L and -l go to the ELF linker in their order.
+void LinkerDriver::linkELF(opt::InputArgList &args) {
+  std::vector<std::string> elfArgs;
+  for (const opt::Arg *arg : args) {
+    switch (arg->getOption().getID()) {
+    case OPT_INPUT:
+      elfArgs.push_back(arg->getValue());
+      break;
+    case OPT_library:
+      elfArgs.push_back(std::string("-l") + arg->getValue());
+      break;
+    case OPT_library_path:
+      elfArgs.push_back(std::string("-L") + arg->getValue());
+      break;
+    }
+  }
+  std::vector<Import> imports = readImports(args);
+  if (errorCount())
+    return;
+  linkLX(elfArgs, imports);
 }
 
 /// Add the input files and libraries, in command-line order.
@@ -395,10 +450,9 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   opt::InputArgList args = parser.parse(argsArr.slice(1));
 
   if (args.hasArg(OPT_help)) {
-    parser.printHelp(lld::outs(),
-                     (std::string(argsArr[0]) + " [options] file...").c_str(),
-                     "LLVM Linker for 16-bit DOS, Windows and OS/2 (OMF)",
-                     false);
+    parser.printHelp(
+        lld::outs(), (std::string(argsArr[0]) + " [options] file...").c_str(),
+        "LLVM Linker for DOS, Windows and OS/2 (OMF, NE, LE and LX)", false);
     return;
   }
   if (args.hasArg(OPT_version) || args.hasArg(OPT_v))
@@ -412,6 +466,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (!args.hasArg(OPT_INPUT) && !args.hasArg(OPT_library)) {
     if (!args.hasArg(OPT_v))
       error("no input files");
+    return;
+  }
+
+  if (ctx.arg.format == OutputFormat::LE ||
+      ctx.arg.format == OutputFormat::LX) {
+    linkELF(args);
     return;
   }
 

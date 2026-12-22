@@ -127,3 +127,24 @@
 // LIBCXX:     "{{.*}}wlink"
 // LIBCXX-NOT: libstdc++.a
 // LIBCXX-SAME: "library" "{{.*}}os2_tree{{/|\\\\}}lib{{/|\\\\}}libunwind.a"
+
+// The LLVM linker links LX programs and DLLs from ELF objects.
+// RUN: %clang --target=i386-pc-os2 --sysroot=%S/Inputs/os2_tree \
+// RUN:   -fuse-ld=lld -### %s 2>&1 | FileCheck %s --check-prefix=LXLLD
+// LXLLD:      "{{.*}}omf-ld{{(.exe)?}}" "--format=lx" "--gc-sections" "-o" "a.exe"
+// LXLLD-SAME: "--app-type=compatible" "--stack=65536"
+// LXLLD-SAME: "{{.*}}os2_tree{{/|\\\\}}lib{{/|\\\\}}crt0.o" "--entry=_start"
+// LXLLD-SAME: "{{.*}}os2_tree{{/|\\\\}}lib{{/|\\\\}}libos2.a"
+// LXLLD-SAME: "{{.*}}os2_tree{{/|\\\\}}lib{{/|\\\\}}libc.a"
+// LXLLD-SAME: "{{.*}}os2_tree{{/|\\\\}}lib{{/|\\\\}}libclang_rt.builtins.a"
+// LXLLD-SAME: "@{{.*}}os2_tree{{/|\\\\}}lib{{/|\\\\}}os2.lnk"
+
+// RUN: %clang --target=i386-pc-os2 --sysroot=%S/Inputs/os2_tree \
+// RUN:   -fuse-ld=lld -mwindows -### %s 2>&1 | FileCheck %s --check-prefix=LXLLDPM
+// LXLLDPM: "--format=lx" {{.*}}"--app-type=pm"
+
+// RUN: %clang --target=i386-pc-os2 --sysroot=%S/Inputs/os2_tree \
+// RUN:   -fuse-ld=lld -shared -o X.DLL -### %s 2>&1 | FileCheck %s --check-prefix=LXLLDDLL
+// LXLLDDLL:      "--format=lx" "--gc-sections" "-o" "X.DLL" "--dll" "--init-instance" "--term-instance"
+// LXLLDDLL-SAME: "--segment-flags=data:nonshared"
+// LXLLDDLL-SAME: "dllcrt0.o" "--entry=_dll_start"

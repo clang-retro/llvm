@@ -116,6 +116,23 @@ void OS2::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
 
 Tool *OS2::buildLinker() const { return new tools::os2::Linker(*this); }
 
+/// The libraries that a 32-bit program gets by default: libos2.a (the OS/2
+/// SDK's thunk into the 16-bit Vio, Kbd and Mou calls, and their stubs),
+/// the C library and the compiler runtime, and for C++ the C++ library and
+/// the SjLj unwinder.
+static SmallVector<StringRef, 6> getDefaultLibraries(const ToolChain &TC,
+                                                     const ArgList &Args) {
+  SmallVector<StringRef, 6> Names;
+  if (TC.ShouldLinkCXXStdlib(Args)) {
+    if (TC.GetCXXStdlibType(Args) == ToolChain::CST_Libstdcxx)
+      Names.append({"stdc++", "unwind"});
+    else
+      Names.append({"c++", "c++abi", "unwind"});
+  }
+  Names.append({"os2", "c", "clang_rt.builtins"});
+  return Names;
+}
+
 void os2::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                const InputInfo &Output,
                                const InputInfoList &Inputs, const ArgList &Args,
@@ -127,6 +144,49 @@ void os2::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   // text-mode programs do (-mwindows for a PM program), or a DLL with
   // -shared, initialized and terminated for each process that uses it.
   bool IsDLL = Args.hasArg(options::OPT_shared);
+  bool StartFiles =
+      !Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles);
+  bool DefaultLibs =
+      !Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs);
+
+  // lld (omf-ld) links the ELF objects with its ELF linker and writes an LX
+  // file, with the same options as JWlink below.
+  if (watcom::useLLD(Args)) {
+    assert(Output.isFilename() && "unexpected linker output");
+    CmdArgs.append(
+        {"--format=lx", "--gc-sections", "-o", Output.getFilename()});
+    if (IsDLL)
+      CmdArgs.append({"--dll", "--init-instance", "--term-instance",
+                      "--segment-flags=data:nonshared"});
+    else
+      CmdArgs.append({Args.hasArg(options::OPT_mwindows)
+                          ? "--app-type=pm"
+                          : "--app-type=compatible",
+                      "--stack=65536"});
+    for (const Arg *A : Args.filtered(options::OPT_L))
+      CmdArgs.push_back(Args.MakeArgString("-L" + Twine(A->getValue())));
+    for (const std::string &Dir : TC.getFilePaths())
+      CmdArgs.push_back(Args.MakeArgString("-L" + Dir));
+    if (StartFiles) {
+      CmdArgs.push_back(
+          Args.MakeArgString(TC.GetFilePath(IsDLL ? "dllcrt0.o" : "crt0.o")));
+      CmdArgs.push_back(IsDLL ? "--entry=_dll_start" : "--entry=_start");
+    }
+    watcom::addLLDInputs(TC, Args, Inputs, CmdArgs);
+    if (DefaultLibs) {
+      for (StringRef Name : getDefaultLibraries(TC, Args))
+        if (std::optional<std::string> Path = findLibrary(TC, Args, Name))
+          CmdArgs.push_back(Args.MakeArgString(*Path));
+      std::string Imports = TC.GetFilePath("os2.lnk");
+      if (llvm::sys::fs::exists(Imports))
+        CmdArgs.push_back(Args.MakeArgString("@" + Imports));
+    }
+    C.addCommand(std::make_unique<Command>(
+        JA, *this, ResponseFileSupport::AtFileUTF8(),
+        Args.MakeArgString(watcom::getLLDPath(TC, Args)), CmdArgs, Inputs,
+        Output));
+    return;
+  }
   CmdArgs.append({"format", "os2", "lx"});
   if (IsDLL)
     CmdArgs.append({"dll", "initinstance", "terminstance"});
@@ -153,7 +213,7 @@ void os2::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.append({"segment", "type", "data", "nonshared"});
 
   // The startup code goes first, and is the entry point.
-  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
+  if (StartFiles) {
     CmdArgs.push_back("file");
     CmdArgs.push_back(
         quoteName(Args, TC.GetFilePath(IsDLL ? "dllcrt0.o" : "crt0.o")));
@@ -186,19 +246,8 @@ void os2::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     A.renderAsInput(Args, CmdArgs);
   }
 
-  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    SmallVector<StringRef, 5> Names;
-    // C++ programs also get the C++ library and the SjLj unwinder.
-    if (TC.ShouldLinkCXXStdlib(Args)) {
-      if (TC.GetCXXStdlibType(Args) == ToolChain::CST_Libstdcxx)
-        Names.append({"stdc++", "unwind"});
-      else
-        Names.append({"c++", "c++abi", "unwind"});
-    }
-    // libos2.a (the OS/2 SDK's): the thunk into the 16-bit Vio, Kbd and Mou
-    // calls, and their stubs.
-    Names.append({"os2", "c", "clang_rt.builtins"});
-    for (StringRef Name : Names)
+  if (DefaultLibs) {
+    for (StringRef Name : getDefaultLibraries(TC, Args))
       if (std::optional<std::string> Path = findLibrary(TC, Args, Name)) {
         CmdArgs.push_back("library");
         CmdArgs.push_back(quoteName(Args, *Path));

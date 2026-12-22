@@ -87,6 +87,18 @@ std::string getLinkerPath(const ToolChain &TC, const llvm::opt::ArgList &Args);
 std::optional<std::string> findLibrary(const ToolChain &TC,
                                        const llvm::opt::ArgList &Args,
                                        StringRef Name);
+/// True if -fuse-ld= or --ld-path= chooses lld (omf-ld) in place of a
+/// Watcom linker.
+bool useLLD(const llvm::opt::ArgList &Args);
+/// The path of omf-ld: --ld-path=, a path given to -fuse-ld=, or omf-ld
+/// next to clang.
+std::string getLLDPath(const ToolChain &TC, const llvm::opt::ArgList &Args);
+/// Add the inputs of a link with omf-ld, in order: files, -l<name> (the
+/// file if the driver finds it, else -l<name> for omf-ld), and the values
+/// of -Wl, and -Xlinker.
+void addLLDInputs(const ToolChain &TC, const llvm::opt::ArgList &Args,
+                  const InputInfoList &Inputs,
+                  llvm::opt::ArgStringList &CmdArgs);
 } // end namespace watcom
 
 namespace msdos {
