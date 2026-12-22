@@ -77,6 +77,7 @@ private:
   std::vector<Import> readImports(opt::InputArgList &args);
   void addImports(opt::InputArgList &args);
   void linkELF(opt::InputArgList &args);
+  void linkCOFF(opt::InputArgList &args);
   void createFiles(opt::InputArgList &args);
   void addFile(StringRef path);
   void addLibrary(StringRef name);
@@ -113,6 +114,8 @@ static std::optional<MemoryBufferRef> readFile(StringRef path) {
   return mbref;
 }
 
+static std::optional<std::string> findLibrary(StringRef name);
+
 /// Add an object or an archive to the link.
 void LinkerDriver::addFile(StringRef path) {
   std::optional<MemoryBufferRef> mb = readFile(path);
@@ -132,6 +135,18 @@ void LinkerDriver::addFile(StringRef path) {
 /// Find a library (-l) in the search path and add it. "-l:name" names the
 /// file; "-lname" looks for libname.a, name.lib and name.a.
 void LinkerDriver::addLibrary(StringRef name) {
+  if (std::optional<std::string> path = findLibrary(name))
+    addFile(saver().save(*path));
+  else
+    error("unable to find library -l" + name);
+}
+
+/// Find a library in the search paths (-L): libNAME.a, NAME.lib or NAME.a,
+/// or the file NAME for ":NAME".
+///
+/// \param name The name after -l.
+/// \return The path, or nothing if no search path has it.
+static std::optional<std::string> findLibrary(StringRef name) {
   SmallVector<std::string, 3> candidates;
   if (name.consume_front(":"))
     candidates.push_back(name.str());
@@ -142,12 +157,10 @@ void LinkerDriver::addLibrary(StringRef name) {
     for (const std::string &file : candidates) {
       SmallString<128> path(dir);
       sys::path::append(path, file);
-      if (sys::fs::exists(path)) {
-        addFile(path);
-        return;
-      }
+      if (sys::fs::exists(path))
+        return std::string(path);
     }
-  error("unable to find library -l" + name);
+  return std::nullopt;
 }
 
 /// Read the options into ctx.arg.
@@ -180,9 +193,25 @@ void LinkerDriver::readConfig(opt::InputArgList &args) {
       ctx.arg.format = OutputFormat::LE;
     else if (s == "lx")
       ctx.arg.format = OutputFormat::LX;
+    else if (s == "vxd")
+      ctx.arg.format = OutputFormat::VxD;
     else
       error("unknown --format value: " + s +
-            " (expected exe, com, windows, os2, le or lx)");
+            " (expected exe, com, windows, os2, le, lx or vxd)");
+  }
+  if (const opt::Arg *arg = args.getLastArg(OPT_vxd_type_eq)) {
+    StringRef s = arg->getValue();
+    if (ctx.arg.format != OutputFormat::VxD)
+      error("--vxd-type needs --format=vxd");
+    else if (s == "win31")
+      ctx.arg.vxdType = VxDType::Win31;
+    else if (s == "static")
+      ctx.arg.vxdType = VxDType::Static;
+    else if (s == "dynamic")
+      ctx.arg.vxdType = VxDType::Dynamic;
+    else
+      error("unknown --vxd-type value: " + s +
+            " (expected win31, static or dynamic)");
   }
 
   // A 16-bit stack is at most 64 KiB; a 32-bit one at most 1 GiB.
@@ -231,8 +260,9 @@ static void getNumber(opt::InputArgList &args, unsigned id, uint64_t max,
 /// Read the options of NE output into ctx.arg, and the exports into
 /// ctx.exports. They are errors for DOS output.
 void LinkerDriver::readNEConfig(opt::InputArgList &args) {
-  bool flat =
-      ctx.arg.format == OutputFormat::LE || ctx.arg.format == OutputFormat::LX;
+  bool vxd = ctx.arg.format == OutputFormat::VxD;
+  bool flat = ctx.arg.format == OutputFormat::LE ||
+              ctx.arg.format == OutputFormat::LX || vxd;
   bool ne = ctx.arg.format == OutputFormat::Windows ||
             ctx.arg.format == OutputFormat::OS2;
   static const unsigned neOptions[] = {
@@ -249,7 +279,14 @@ void LinkerDriver::readNEConfig(opt::InputArgList &args) {
       for (const opt::Arg *arg : args.filtered(id))
         error(arg->getSpelling() + " needs --format=windows or --format=os2");
   }
-  if (flat)
+  // A VxD has a module name, a description, a stub and its DDB export.
+  if (vxd)
+    for (unsigned id : neOptions)
+      if (id != OPT_description && id != OPT_export && id != OPT_module_name &&
+          id != OPT_stub)
+        for (const opt::Arg *arg : args.filtered(id))
+          error(arg->getSpelling() + " is not an option for --format=vxd");
+  if (flat && !vxd)
     for (unsigned id : neOnlyOptions)
       for (const opt::Arg *arg : args.filtered(id))
         error(arg->getSpelling() + " needs --format=windows or --format=os2");
@@ -420,6 +457,28 @@ void LinkerDriver::linkELF(opt::InputArgList &args) {
   linkLX(elfArgs, imports);
 }
 
+/// VxD output: link the COFF objects with lld's COFF linker, then write the
+/// VxD.
+void LinkerDriver::linkCOFF(opt::InputArgList &args) {
+  std::vector<std::string> inputs;
+  for (const opt::Arg *arg : args) {
+    switch (arg->getOption().getID()) {
+    case OPT_INPUT:
+      inputs.push_back(arg->getValue());
+      break;
+    case OPT_library:
+      if (std::optional<std::string> path = findLibrary(arg->getValue()))
+        inputs.push_back(*path);
+      else
+        error(Twine("unable to find library -l") + arg->getValue());
+      break;
+    }
+  }
+  if (errorCount())
+    return;
+  linkVxD(inputs);
+}
+
 /// Add the input files and libraries, in command-line order.
 void LinkerDriver::createFiles(opt::InputArgList &args) {
   for (const opt::Arg *arg : args) {
@@ -452,7 +511,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (args.hasArg(OPT_help)) {
     parser.printHelp(
         lld::outs(), (std::string(argsArr[0]) + " [options] file...").c_str(),
-        "LLVM Linker for DOS, Windows and OS/2 (OMF, NE, LE and LX)", false);
+        "LLVM Linker for DOS, Windows and OS/2 (OMF, NE, LE, LX and VxD)",
+        false);
     return;
   }
   if (args.hasArg(OPT_version) || args.hasArg(OPT_v))
@@ -472,6 +532,10 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (ctx.arg.format == OutputFormat::LE ||
       ctx.arg.format == OutputFormat::LX) {
     linkELF(args);
+    return;
+  }
+  if (ctx.arg.format == OutputFormat::VxD) {
+    linkCOFF(args);
     return;
   }
 

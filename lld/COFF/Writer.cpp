@@ -278,6 +278,7 @@ private:
   void setSectionPermissions();
   void setECSymbols();
   void writeSections();
+  void writeLayoutFile();
   void writeBuildId();
   void writePEChecksum();
   void sortSections();
@@ -858,6 +859,7 @@ void Writer::run() {
       writeHeader<pe32_header>();
     }
     writeSections();
+    writeLayoutFile();
     prepareLoadConfig();
     sortExceptionTables();
 
@@ -2579,7 +2581,7 @@ void Writer::createRuntimePseudoRelocs() {
                << " runtime pseudo relocations";
       const char *symbolName = "_pei386_runtime_relocator";
       Symbol *relocator = symtab.findUnderscore(symbolName);
-      if (!relocator)
+      if (!isa_and_nonnull<Defined>(relocator))
         Err(ctx)
             << "output image has runtime pseudo relocations, but the function "
             << symbolName
@@ -2778,6 +2780,61 @@ void Writer::setECSymbols() {
 }
 
 // Write section contents to a mmap'ed file.
+/// clang-retro: for /lldlayout, write the relocations and the symbols of an
+/// x86 image that omf-ld needs to make a VxD, whose objects the loader puts
+/// at unrelated addresses. RVAs are in hexadecimal. One line for each:
+///  - 32-bit absolute (IMAGE_REL_I386_DIR32) or relative
+///    (IMAGE_REL_I386_REL32) relocation to a symbol in an output section:
+///    "abs RVA" or "rel RVA", the RVA of its location.
+///  - Symbol in an output section, static ones too: "sym RVA NAME FILE".
+void Writer::writeLayoutFile() {
+  if (ctx.config.layoutFile.empty() || ctx.config.machine != I386)
+    return;
+  std::error_code ec;
+  raw_fd_ostream os(ctx.config.layoutFile, ec, sys::fs::OF_Text);
+  if (ec) {
+    Err(ctx) << "cannot open " << ctx.config.layoutFile << ": " << ec.message();
+    return;
+  }
+  // The output section of a defined symbol, or null.
+  auto outputSection = [&](Symbol *s) -> OutputSection * {
+    auto *d = dyn_cast_or_null<Defined>(s);
+    if (!d || isa<DefinedAbsolute>(d))
+      return nullptr;
+    Chunk *c = d->getChunk();
+    return c ? ctx.getOutputSection(c) : nullptr;
+  };
+  for (OutputSection *sec : ctx.outputSections) {
+    if (sec->header.Characteristics & IMAGE_SCN_MEM_DISCARDABLE)
+      continue;
+    for (Chunk *c : sec->chunks) {
+      auto *sc = dyn_cast<SectionChunk>(c);
+      if (!sc)
+        continue;
+      for (const coff_relocation &rel : sc->getRelocs())
+        if ((rel.Type == IMAGE_REL_I386_DIR32 ||
+             rel.Type == IMAGE_REL_I386_REL32) &&
+            outputSection(sc->file->getSymbol(rel.SymbolTableIndex)))
+          os << (rel.Type == IMAGE_REL_I386_DIR32 ? "abs " : "rel ")
+             << format("%x\n", sc->getRVA() + rel.VirtualAddress);
+    }
+  }
+  for (ObjFile *file : ctx.objFileInstances)
+    for (Symbol *s : file->getSymbols()) {
+      // A global symbol is in the list of each file that names it.
+      auto *d = dyn_cast_or_null<DefinedCOFF>(s);
+      if (!d || d->getFile() != file || !outputSection(d))
+        continue;
+      COFFSymbolRef ref = d->getCOFFSymbol();
+      if (ref.isSectionDefinition() ||
+          ref.getStorageClass() == IMAGE_SYM_CLASS_LABEL ||
+          d->getName().empty() || d->getName().starts_with("."))
+        continue;
+      os << format("sym %x ", d->getRVA()) << d->getName() << ' '
+         << toString(file) << '\n';
+    }
+}
+
 void Writer::writeSections() {
   llvm::TimeTraceScope timeScope("Write sections");
   uint8_t *buf = buffer->getBufferStart();
