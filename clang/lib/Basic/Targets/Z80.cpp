@@ -19,7 +19,17 @@ using namespace clang::targets;
 
 Z80TargetInfo::Z80TargetInfo(const llvm::Triple &Triple, const TargetOptions &)
     : TargetInfo(Triple) {
-  CPU = Triple.getArch() == llvm::Triple::z80 ? "z80" : "i8080";
+  switch (Triple.getArch()) {
+  case llvm::Triple::z80:
+    CPU = "z80";
+    break;
+  case llvm::Triple::sm83:
+    CPU = "sm83";
+    break;
+  default:
+    CPU = "i8080";
+    break;
+  }
   TLSSupported = false;
   BigEndian = false;
   NoAsmVariants = true;
@@ -90,10 +100,15 @@ ArrayRef<const char *> Z80TargetInfo::getGCCRegNames() const {
 }
 
 bool Z80TargetInfo::hasFeature(StringRef Feature) const {
+  if (isSM83())
+    return Feature == "sm83";
   return Feature == "z80" ? CPU == "z80" : Feature == "i8080";
 }
 
 bool Z80TargetInfo::isValidCPUName(StringRef Name) const {
+  // The SM83 runs neither 8080 nor Z80 code.
+  if (isSM83())
+    return Name == "sm83" || Name == "gbz80";
   // A Z80 runs 8080 code, but not the other way round.
   if (getTriple().getArch() == llvm::Triple::i8080)
     return Name == "i8080" || Name == "i8085";
@@ -101,6 +116,11 @@ bool Z80TargetInfo::isValidCPUName(StringRef Name) const {
 }
 
 void Z80TargetInfo::fillValidCPUList(SmallVectorImpl<StringRef> &Values) const {
+  if (isSM83()) {
+    Values.push_back("sm83");
+    Values.push_back("gbz80");
+    return;
+  }
   Values.push_back("i8080");
   Values.push_back("i8085");
   if (getTriple().getArch() == llvm::Triple::z80)
@@ -130,6 +150,13 @@ bool Z80TargetInfo::validateAsmConstraint(
 
 void Z80TargetInfo::getTargetDefines(const LangOptions &Opts,
                                      MacroBuilder &Builder) const {
+  // The SM83 of the Game Boy: not an 8080, so none of the 8080 macros.
+  if (isSM83()) {
+    Builder.defineMacro("__sm83__");
+    Builder.defineMacro("__SM83__");
+    Builder.defineMacro("__gbz80__");
+    return;
+  }
   // The 8080 macros hold for the Z80 too: it runs 8080 code.
   Builder.defineMacro("__i8080__");
   Builder.defineMacro("__8080__");

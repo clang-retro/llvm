@@ -26,6 +26,9 @@ namespace targets {
 class LLVM_LIBRARY_VISIBILITY Z80TargetInfo : public TargetInfo {
   std::string CPU;
 
+  /// Tests for the SM83 (Game Boy) triple, which shares this target.
+  bool isSM83() const { return getTriple().getArch() == llvm::Triple::sm83; }
+
 public:
   Z80TargetInfo(const llvm::Triple &Triple, const TargetOptions &);
 

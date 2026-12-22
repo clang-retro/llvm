@@ -45,5 +45,6 @@ nav:
   - Tools: tools.md
   - Building: building.md
   - libc++ tests in emulators: libcxx-tests.md
+  - libc++ test results: libcxx-tests-results.md
   - API reference: api/index.html
   - All clang-retro projects: https://clang-retro.github.io/

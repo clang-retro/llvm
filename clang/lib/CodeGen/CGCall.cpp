@@ -2223,8 +2223,14 @@ llvm::FunctionType *CodeGenTypes::GetFunctionType(const CGFunctionInfo &FI) {
     case ABIArgInfo::Indirect:
       assert(NumIRArgs == 1);
       // indirect arguments are always on the stack, which is alloca addr space.
+      // On i8086, the stack can be outside DGROUP (a DLL, or a thread of a
+      // far-data model): the pointer is then far, and the ABI gives its
+      // address space.
       ArgTypes[FirstIRArg] = llvm::PointerType::get(
-          getLLVMContext(), CGM.getDataLayout().getAllocaAddrSpace());
+          getLLVMContext(),
+          getTarget().getTriple().isX86_16()
+              ? ArgInfo.getIndirectAddrSpace()
+              : CGM.getDataLayout().getAllocaAddrSpace());
       break;
     case ABIArgInfo::IndirectAliased:
       assert(NumIRArgs == 1);
@@ -6041,7 +6047,8 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
 
         assert((FirstIRArg >= IRFuncTy->getNumParams() ||
                 IRFuncTy->getParamType(FirstIRArg)->getPointerAddressSpace() ==
-                    TD->getAllocaAddrSpace()) &&
+                    TD->getAllocaAddrSpace() ||
+                getTarget().getTriple().isX86_16()) &&
                "indirect argument must be in alloca address space");
 
         bool NeedCopy = false;
@@ -6098,6 +6105,13 @@ RValue CodeGenFunction::EmitCall(const CGFunctionInfo &CallInfo,
       RawAddress AI = CreateMemTempWithoutCast(
           I->Ty, ArgInfo.getIndirectAlign(), "byval-temp");
       llvm::Value *Val = getAsNaturalPointerTo(AI, I->Ty);
+      // A far pointer to the temporary on i8086 (see the argument types).
+      if (getTarget().getTriple().isX86_16() &&
+          Val->getType()->getPointerAddressSpace() !=
+              ArgInfo.getIndirectAddrSpace())
+        Val = performAddrSpaceCast(
+            Val, llvm::PointerType::get(CGM.getLLVMContext(),
+                                        ArgInfo.getIndirectAddrSpace()));
       if (ArgHasMaybeUndefAttr)
         Val = Builder.CreateFreeze(Val);
       IRCallArgs[FirstIRArg] = Val;

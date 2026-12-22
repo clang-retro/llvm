@@ -56,7 +56,7 @@ static MCAsmInfo *createZ80MCAsmInfo(const MCRegisterInfo &MRI,
 static MCSubtargetInfo *createZ80MCSubtargetInfo(const Triple &TT,
                                                  StringRef CPU, StringRef FS) {
   if (CPU.empty() || CPU == "generic")
-    CPU = TT.getArch() == Triple::i8080 ? "i8080" : "z80";
+    CPU = Z80::defaultCPU(TT);
   return createZ80MCSubtargetInfoImpl(TT, CPU, /*TuneCPU=*/CPU, FS);
 }
 
@@ -71,7 +71,8 @@ static MCInstPrinter *createZ80MCInstPrinter(const Triple &T,
 }
 
 extern "C" LLVM_ABI LLVM_EXTERNAL_VISIBILITY void LLVMInitializeZ80TargetMC() {
-  for (Target *T : {&getTheZ80Target(), &getTheI8080Target()}) {
+  for (Target *T :
+       {&getTheZ80Target(), &getTheI8080Target(), &getTheSM83Target()}) {
     TargetRegistry::RegisterMCAsmInfo(*T, createZ80MCAsmInfo);
     TargetRegistry::RegisterMCInstrInfo(*T, createZ80MCInstrInfo);
     TargetRegistry::RegisterMCRegInfo(*T, createZ80MCRegisterInfo);

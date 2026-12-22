@@ -1483,6 +1483,20 @@ bool ToolChain::isCrossCompiling() const {
   }
 }
 
+bool ToolChain::useEmulatedTLS() const {
+  const llvm::Triple &T = getTriple();
+  if (T.hasDefaultEmulatedTLS())
+    return true;
+  if (!(T.isOSFreeBSD() || T.isOSNetBSD() || T.isOSSolaris() || T.isOSAIX()))
+    return false;
+  std::string SysRoot = computeSysRoot();
+  if (SysRoot.empty())
+    return false;
+  SmallString<128> Header(SysRoot);
+  llvm::sys::path::append(Header, "usr", "include", "picolibc.h");
+  return getVFS().exists(Header);
+}
+
 ObjCRuntime ToolChain::getDefaultObjCRuntime(bool isNonFragile) const {
   return ObjCRuntime(isNonFragile ? ObjCRuntime::GNUstep : ObjCRuntime::GCC,
                      VersionTuple());

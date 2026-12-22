@@ -92,7 +92,12 @@ class Z80MCCodeEmitter : public MCCodeEmitter {
   unsigned getRstOpValue(const MCInst &MI, unsigned OpNo,
                          SmallVectorImpl<MCFixup> &Fixups,
                          const MCSubtargetInfo &STI) const {
-    return (MI.getOperand(OpNo).getImm() >> 3) & 7;
+    const MCOperand &MO = MI.getOperand(OpNo);
+    if (!MO.isImm()) {
+      Ctx.reportError(MI.getLoc(), "the vector of RST must be a constant");
+      return 0;
+    }
+    return (MO.getImm() >> 3) & 7;
   }
 
   unsigned getIMOpValue(const MCInst &MI, unsigned OpNo,

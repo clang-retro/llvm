@@ -6540,7 +6540,8 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
   if (Arg *A = Args.getLastArg(options::OPT_mdouble_EQ)) {
     if (TC.getArch() == llvm::Triple::avr ||
         TC.getArch() == llvm::Triple::z80 ||
-        TC.getArch() == llvm::Triple::i8080)
+        TC.getArch() == llvm::Triple::i8080 ||
+        TC.getArch() == llvm::Triple::sm83)
       A->render(Args, CmdArgs);
     else
       D.Diag(diag::err_drv_unsupported_opt_for_target)
@@ -7337,7 +7338,7 @@ void Clang::ConstructJob(Compilation &C, const JobAction &JA,
                   options::OPT_fno_raw_string_literals);
 
   if (Args.hasFlag(options::OPT_femulated_tls, options::OPT_fno_emulated_tls,
-                   Triple.hasDefaultEmulatedTLS()))
+                   TC.useEmulatedTLS()))
     CmdArgs.push_back("-femulated-tls");
 
   Args.addOptInFlag(CmdArgs, options::OPT_fcheck_new,

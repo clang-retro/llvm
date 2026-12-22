@@ -1,13 +1,13 @@
 # Build the clang-retro toolchain packages with this commit of clang-retro/llvm and run the
-# smoke test on every target, using dos-sdk's toolchain workflow. The other
+# smoke test on every target, using the toolchain workflow of clang-retro/toolchain. The other
 # repositories are taken at their default branches. Pull requests build the
 # Linux-hosted package only.
 #
 # A push to main builds both hosts and publishes the LLVM tools in the
 # llvm-prebuilt release (llvm-HOST-COMMIT-SCRIPTHASH.tar.zst), where the
-# toolchain workflows of dos-sdk, picolibc and JWlink find them instead of
+# toolchain workflows of clang-retro/toolchain, picolibc and JWlink find them instead of
 # building this commit again. Running the workflow by hand on main does the
-# same, for when dos-sdk's build script changed (a new SCRIPTHASH) or a
+# same, for when the build script of clang-retro/toolchain changed (a new SCRIPTHASH) or a
 # push's run failed before publishing.
 name: clang-retro toolchain
 
@@ -29,7 +29,7 @@ permissions:
 
 jobs:
   toolchain:
-    uses: clang-retro/dos-sdk/.github/workflows/toolchain.yml@main
+    uses: clang-retro/toolchain/.github/workflows/toolchain.yml@main
     with:
       llvm_ref: ${{ github.event.pull_request.head.sha || github.sha }}
       windows: ${{ github.event_name == 'push' || inputs.windows || false }}
@@ -66,7 +66,7 @@ jobs:
           gh release view llvm-prebuilt >/dev/null 2>&1 ||
             gh release create llvm-prebuilt --prerelease --latest=false --target "$GITHUB_SHA" \
               --title "Prebuilt LLVM tools for CI" \
-              --notes "The clang-retro LLVM tools built from recent commits of main, for the toolchain workflows of the other clang-retro repositories. Not a release: use the packages from clang-retro/dos-sdk."
+              --notes "The clang-retro LLVM tools built from recent commits of main, for the toolchain workflows of the other clang-retro repositories. Not a release: use the packages from clang-retro/toolchain."
           gh release upload llvm-prebuilt --clobber llvm-*-"$KEY".tar.zst
       - name: Delete old assets
         run: |

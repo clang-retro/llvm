@@ -5670,6 +5670,13 @@ public:
   /// preferences.
   ConstraintGroup getConstraintPreferences(AsmOperandInfo &OpInfo) const;
 
+  /// Returns true if an inline asm memory operand can have an address in
+  /// address space \p AS. If not, an operand with other alternatives (such as
+  /// "r,m") does not use its memory alternative.
+  virtual bool isInlineAsmMemoryAddressSpaceSupported(unsigned AS) const {
+    return true;
+  }
+
   /// Given a physical register constraint (e.g.  {edx}), return the register
   /// number and the register class for the register.
   ///

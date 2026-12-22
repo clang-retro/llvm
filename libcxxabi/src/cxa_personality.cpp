@@ -21,6 +21,13 @@
 #include "cxa_handlers.h"
 #include "private_typeinfo.h"
 
+// XCOFF targets (AIX, and the classic Mac OS on PowerPC) encode the type
+// table of the exception tables relative to the TOC. The unwinder gives
+// the TOC of a frame as its data-relative base.
+#if (defined(_AIX) && !defined(__ELF__)) || (defined(__powerpc__) && defined(macintosh))
+#  define _LIBCXXABI_XCOFF_EH 1
+#endif
+
 #if __has_feature(ptrauth_calls)
 
 // CXXABI depends on definitions in libunwind as pointer auth couples the
@@ -700,7 +707,7 @@ static void scan_eh_tab(scan_results &results, _Unwind_Action actions,
         return;
     }
     results.languageSpecificData = lsda;
-#if defined(_AIX)
+#if defined(_LIBCXXABI_XCOFF_EH)
     uintptr_t base = _Unwind_GetDataRelBase(context);
 #else
     uintptr_t base = 0;
@@ -1061,7 +1068,7 @@ __gxx_personality_v0
         // Cache base for calculating the address of ttype in
         // __cxa_call_unexpected.
         if (results.ttypeIndex < 0) {
-#if defined(_AIX)
+#if defined(_LIBCXXABI_XCOFF_EH)
           exception_header->catchTemp = (void *)_Unwind_GetDataRelBase(context);
 #else
           exception_header->catchTemp = 0;
@@ -1105,7 +1112,7 @@ __gxx_personality_v0
     if (results.ttypeIndex < 0) {
       __cxa_exception* exception_header =
             (__cxa_exception*)(unwind_exception + 1) - 1;
-#if defined(_AIX)
+#if defined(_LIBCXXABI_XCOFF_EH)
       exception_header->catchTemp = (void *)_Unwind_GetDataRelBase(context);
 #else
       exception_header->catchTemp = 0;
@@ -1430,7 +1437,7 @@ __cxa_call_unexpected(void* arg)
     std::__terminate(t_handler);
 }
 
-#if defined(_AIX)
+#if defined(_AIX) && !defined(__ELF__)
 // Personality routine for EH using the range table. Make it an alias of
 // __gxx_personality_v0().
 _LIBCXXABI_FUNC_VIS _Unwind_Reason_Code __xlcxx_personality_v1(
@@ -1443,8 +1450,10 @@ _LIBCXXABI_FUNC_VIS _Unwind_Reason_Code __xlcxx_personality_v1(
 
 }  // __cxxabiv1
 
-#if defined(_AIX)
 // Include implementation of the personality and helper functions for the
 // state table based EH used by IBM legacy compilers xlC and xlclang++ on AIX.
+// Not with a C library other than AIX's (picolibc), which has no
+// <sys/debug.h> and no code from those compilers to link with.
+#if defined(_AIX) && !defined(__ELF__) && __has_include(<sys/debug.h>)
 #  include "aix_state_tab_eh.inc"
 #endif

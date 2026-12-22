@@ -2,14 +2,17 @@
 // addrspacecast of the global: llvm.threadlocal.address takes the global
 // itself.
 // RUN: %clang_cc1 -triple i8086-pc-msdos -emit-llvm -o - %s | FileCheck %s
-// RUN: %clang_cc1 -triple i8086-pc-msdos -target-abi large -emit-llvm -o - %s | FileCheck %s
-// RUN: %clang_cc1 -triple i8086-pc-msdos -target-abi huge -emit-llvm -o - %s | FileCheck %s
+// RUN: %clang_cc1 -triple i8086-pc-msdos -target-abi large -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,FAR
+// RUN: %clang_cc1 -triple i8086-pc-msdos -target-abi huge -emit-llvm -o - %s | FileCheck %s --check-prefixes=CHECK,FAR
 
 struct S { int a; char name[13]; };
 
 // CHECK-LABEL: define {{.*}}@_Z5localv(
 // CHECK: call {{.*}}ptr @llvm.threadlocal.address.p0(ptr {{.*}}@_ZZ5localvE1s)
 // CHECK-NOT: addrspacecast (ptr @_ZZ5localvE1s
+// The result of the intrinsic is near: it is cast to a far (large) or huge
+// pointer, which the function gives.
+// FAR: addrspacecast ptr %{{.*}} to ptr addrspace({{[23]}})
 int *local() {
   static thread_local S s;
   s.a = 1;

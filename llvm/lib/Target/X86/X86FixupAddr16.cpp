@@ -23,7 +23,9 @@
 // access to a local variable through BX, SI or DI (which use DS) gets an SS
 // segment override. The same holds in an interrupt function, which runs on
 // the stack of the program it interrupted. Accesses through BP already use
-// SS, so an SS override on a frame index is removed.
+// SS, so an SS override on a frame index is removed. On DOS in the models
+// with far data (compact, large and huge), the threads of the C library
+// each have a stack in a segment of their own, so SS is not DS there too.
 //
 // After register allocation, a second pass clears the renamable flag on these
 // registers, so that later passes such as MachineCopyPropagation, which only
@@ -344,9 +346,13 @@ bool X86FixupAddr16Legacy::runOnMachineFunction(MachineFunction &MF) {
   MRI = &MF.getRegInfo();
   bool Changed = false;
   // An interrupt function runs on the stack of the program it interrupted.
+  // On DOS with far data, a thread of the C library (pthread.h) runs on a
+  // stack in a segment of its own.
   bool SeparateStack =
       ST.getTargetTriple().isOSNE16() ||
-      MF.getFunction().getCallingConv() == CallingConv::X86_INTR;
+      MF.getFunction().getCallingConv() == CallingConv::X86_INTR ||
+      (ST.getTargetTriple().isOSMSDOS() &&
+       X86::isFarDataModel16(ST.getMemoryModel16()));
 
   for (MachineBasicBlock &MBB : MF) {
     for (MachineInstr &MI : MBB) {

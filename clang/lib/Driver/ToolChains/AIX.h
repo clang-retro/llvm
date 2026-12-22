@@ -62,6 +62,10 @@ public:
   // Whether programs are linked with xcoff-ld and the clang-retro SDK.
   bool isRetro() const { return Retro; }
 
+  /// The sysroot: the one given with --sysroot, or the clang-retro SDK's
+  /// next to the compiler.
+  std::string computeSysRoot() const override { return SysRoot; }
+
   bool parseInlineAsmUsingAsmParser() const override {
     return ParseInlineAsmUsingAsmParser;
   }

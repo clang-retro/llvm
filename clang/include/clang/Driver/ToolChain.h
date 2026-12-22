@@ -463,6 +463,14 @@ public:
   /// architecture.
   virtual bool isCrossCompiling() const;
 
+  /// Returns true if thread-local variables use emulated TLS
+  /// (__emutls_get_address) when -f[no-]emulated-tls is not given: for the
+  /// triples of llvm::Triple::hasDefaultEmulatedTLS, and for FreeBSD,
+  /// NetBSD, Solaris and AIX with the sysroot of a clang-retro SDK. The
+  /// picolibc C library of those SDKs sets up no thread pointer, and their
+  /// programs also run on the releases that have none.
+  bool useEmulatedTLS() const;
+
   /// HasNativeLTOLinker - Check whether the linker and related tools have
   /// native LLVM support.
   virtual bool HasNativeLLVMSupport() const;

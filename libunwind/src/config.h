@@ -44,6 +44,10 @@
   #else
     #define _LIBUNWIND_SUPPORT_DWARF_UNWIND 1
   #endif
+#elif defined(_LIBUNWIND_XCOFF)
+// The traceback table at the end of each function is used for unwinding,
+// also for a static program with no system C library (_LIBUNWIND_IS_BAREMETAL).
+#define _LIBUNWIND_SUPPORT_TBTAB_UNWIND 1
 #elif defined(_LIBUNWIND_IS_BAREMETAL)
   #if !defined(_LIBUNWIND_ARM_EHABI)
     #define _LIBUNWIND_SUPPORT_DWARF_UNWIND 1
@@ -53,9 +57,6 @@
   // For ARM EHABI, Bionic didn't implement dl_iterate_phdr until API 21. After
   // API 21, dl_iterate_phdr exists, but dl_unwind_find_exidx is much faster.
   #define _LIBUNWIND_USE_DL_UNWIND_FIND_EXIDX 1
-#elif defined(_LIBUNWIND_XCOFF)
-// The traceback table at the end of each function is used for unwinding.
-#define _LIBUNWIND_SUPPORT_TBTAB_UNWIND 1
 #elif defined(__HAIKU__)
   #if defined(_LIBUNWIND_USE_HAIKU_BSD_LIB)
     #define _LIBUNWIND_USE_DL_ITERATE_PHDR 1

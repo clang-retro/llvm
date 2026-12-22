@@ -95,25 +95,12 @@ several targets.
 
 ## Gaps that the first runs found
 
-These were problems in the toolchain, not in the test harness. Each has a
-fix.
+The first sample runs found four toolchain problems: OMF had no weak
+definitions (`i8086-large`), code segments could go over 64 KiB after
+JWlink dropped duplicate COMDATs (`i8086-large`), the unwind tables used
+the 64 KiB OS-9 data area (`m68k-cdi`), and the `Macintosh` macro broke
+`<text_encoding>` (`ppc-macos9`). Each has a fix.
 
-- `i8086-large`: OMF has no weak definitions. A test that defines its own
-  `operator new` (for example with `count_new.h`) got "redefinition"
-  errors from JWlink, because `libc++abi.a` defines the same operators.
-  Now a weak definition is a "pick any" COMDAT, and JWlink drops it when a
-  strong definition is there.
-- `i8086-large`: after JWlink dropped duplicate COMDATs, a code segment of
-  a large test could be some bytes over 64 KiB. The OMF writer now keeps
-  room for the largest padding.
-- `m68k-cdi`: the data area of an OS-9 program is at most 64 KiB, and the
-  unwind tables were in it. A large test with exceptions did not fit.
-  Now libunwind reads the tables without changing them and moves each
-  pointer to its run-time address, so picolibc's `os9.ld` can put them in
-  the module.
-- `ppc-macos9`: clang predefines `Macintosh` for the classic Mac OS, as
-  MPW and CodeWarrior do. C++26 has the enumerator
-  `std::text_encoding::id::Macintosh`. libc++'s `<text_encoding>` saves
-  and removes the macro, and puts it back at its end. A program that
-  uses `text_encoding::id::Macintosh` by name must `#undef Macintosh`
-  first.
+For the results of the first full run, the fixes that came from it, and
+the failures that stay, see
+[libc++ tests: results and known limits](libcxx-tests-results.md).

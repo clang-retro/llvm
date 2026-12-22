@@ -61,7 +61,7 @@ constexpr inline bool __atomic_waitable<
 #    define _LIBCPP_NATIVE_PLATFORM_WAIT_SIZES(_APPLY)                                                                 \
       _APPLY(4)                                                                                                        \
       _APPLY(8)
-#  elif defined(__FreeBSD__) && __SIZEOF_LONG__ == 8
+#  elif defined(__FreeBSD__) && __SIZEOF_LONG__ == 8 && !_LIBCPP_LIBC_NEWLIB
 #    define _LIBCPP_NATIVE_PLATFORM_WAIT_SIZES(_APPLY) _APPLY(8)
 #  elif defined(_WIN32)
 #    define _LIBCPP_NATIVE_PLATFORM_WAIT_SIZES(_APPLY) _APPLY(8)

@@ -51,14 +51,16 @@
 #  endif
 #  define _LIBCPP_FUTEX(...) syscall(SYS_futex, __VA_ARGS__)
 
-#elif defined(__FreeBSD__)
+// FreeBSD's and OpenBSD's wait calls are not in newlib or picolibc (on those
+// systems with clang-retro's SDK): the baseline code below waits there.
+#elif defined(__FreeBSD__) && !_LIBCPP_LIBC_NEWLIB
 
 #  include <sys/types.h>
 #  include <sys/umtx.h>
 
 #  define _LIBCPP_FUTEX(...) syscall(SYS_futex, __VA_ARGS__)
 
-#elif defined(__OpenBSD__)
+#elif defined(__OpenBSD__) && !_LIBCPP_LIBC_NEWLIB
 
 #  include <sys/futex.h>
 
@@ -216,7 +218,7 @@ static void __platform_wake_by_address(void const* __ptr, bool __notify_one) {
 
 #  endif // _LIBCPP_USE_OS_SYNC
 
-#elif defined(__FreeBSD__) && __SIZEOF_LONG__ == 8
+#elif defined(__FreeBSD__) && __SIZEOF_LONG__ == 8 && !_LIBCPP_LIBC_NEWLIB
 /*
  * Since __cxx_contention_t is int64_t even on 32bit FreeBSD
  * platforms, we have to use umtx ops that work on the long type, and

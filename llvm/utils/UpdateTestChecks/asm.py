@@ -691,6 +691,7 @@ def get_run_handler(triple):
         # The Z80 and the 8080 print functions as M68k does.
         "z80": (scrub_asm_m68k, ASM_FUNCTION_M68K_RE),
         "i8080": (scrub_asm_m68k, ASM_FUNCTION_M68K_RE),
+        "sm83": (scrub_asm_m68k, ASM_FUNCTION_M68K_RE),
     }
     handler = None
     best_prefix = ""

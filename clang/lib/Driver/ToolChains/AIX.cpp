@@ -547,6 +547,13 @@ void AIX::AddClangCXXStdlibIncludeArgs(
   case ToolChain::CST_Libcxx: {
     llvm::StringRef Sysroot = GetHeaderSysroot(DriverArgs);
     SmallString<128> PathCPP(Sysroot);
+    // The clang-retro SDK has libc++'s headers where the other UNIX systems
+    // have them, with picolibc's headers.
+    if (Retro) {
+      llvm::sys::path::append(PathCPP, "usr", "include", "c++", "v1");
+      addSystemInclude(DriverArgs, CC1Args, PathCPP.str());
+      return;
+    }
     llvm::sys::path::append(PathCPP, "opt/IBM/openxlCSDK", "include", "c++",
                             "v1");
     addSystemInclude(DriverArgs, CC1Args, PathCPP.str());

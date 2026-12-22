@@ -54,6 +54,12 @@ static bool isX86BareMetal(const llvm::Triple &Triple) {
          Triple.getEnvironmentName() == "elf";
 }
 
+/// Is the triple sm83-*-none-elf (the Game Boy)?
+static bool isSM83BareMetal(const llvm::Triple &Triple) {
+  return Triple.getArch() == llvm::Triple::sm83 &&
+         Triple.getOS() == llvm::Triple::UnknownOS;
+}
+
 /// Is the triple loongarch{32,64}-*-none-elf?
 static bool isLoongArchBareMetal(const llvm::Triple &Triple) {
   return Triple.isLoongArch() && Triple.getOS() == llvm::Triple::UnknownOS &&
@@ -298,7 +304,8 @@ bool BareMetal::handlesTarget(const llvm::Triple &Triple) {
   return arm::isARMEABIBareMetal(Triple) ||
          aarch64::isAArch64BareMetal(Triple) || isRISCVBareMetal(Triple) ||
          isPPCBareMetal(Triple) || isX86BareMetal(Triple) ||
-         isLoongArchBareMetal(Triple) || isCSKYBareMetal(Triple);
+         isLoongArchBareMetal(Triple) || isCSKYBareMetal(Triple) ||
+         isSM83BareMetal(Triple);
 }
 
 Tool *BareMetal::buildLinker() const {

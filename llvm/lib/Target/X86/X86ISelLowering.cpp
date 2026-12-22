@@ -66502,6 +66502,12 @@ static bool useEGPRInlineAsm(const X86Subtarget &Subtarget) {
   return Subtarget.hasEGPR() && Subtarget.useInlineAsmGPR32();
 }
 
+bool X86TargetLowering::isInlineAsmMemoryAddressSpaceSupported(
+    unsigned AS) const {
+  return !(Subtarget.isTarget16BitABI() &&
+           getTargetMachine().getPointerSizeInBits(AS) > 16);
+}
+
 std::pair<unsigned, const TargetRegisterClass *>
 X86TargetLowering::getRegForInlineAsmConstraint(const TargetRegisterInfo *TRI,
                                                 StringRef Constraint,

@@ -409,6 +409,13 @@ ToolChain::RuntimeLibType Solaris::GetDefaultRuntimeLibType() const {
   return Generic_ELF::GetDefaultRuntimeLibType();
 }
 
+ToolChain::CXXStdlibType Solaris::GetDefaultCXXStdlibType() const {
+  // Without GCC, cross builds use libc++, which clang-retro's sysroot has.
+  if (IsCross && !GCCInstallation.isValid())
+    return ToolChain::CST_Libcxx;
+  return Generic_ELF::GetDefaultCXXStdlibType();
+}
+
 SanitizerMask
 Solaris::getSupportedSanitizers(BoundArch BA,
                                 Action::OffloadKind DeviceOffloadKind) const {

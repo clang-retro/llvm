@@ -57,6 +57,8 @@ option(LIBUNWIND_USE_FRAME_HEADER_CACHE "Cache frame headers for unwinding. Requ
 option(LIBUNWIND_REMEMBER_HEAP_ALLOC "Use heap instead of the stack for .cfi_remember_state." OFF)
 option(LIBUNWIND_INSTALL_HEADERS "Install the libunwind headers." ON)
 option(LIBUNWIND_ENABLE_FRAME_APIS "Include libgcc-compatible frame apis." OFF)
+option(LIBUNWIND_XCOFF_REGISTERS_IN_C
+  "For 32-bit PowerPC with XCOFF objects and no XCOFF assembler: build the register save and restore functions from C (src/UnwindRegistersXCOFF.c)." OFF)
 
 set(LIBUNWIND_LIBDIR_SUFFIX "${LLVM_LIBDIR_SUFFIX}" CACHE STRING
     "Define suffix of library directory name (32/64)")
@@ -233,7 +235,9 @@ if (WIN32)
 endif()
 
 if (MIPS_FPABI_FPXX)
-  add_compile_flags(-mfp64)
+  # MIPS II and earlier (such as IRIX o32) have no 64-bit FPU mode. There the
+  # FPXX code saves the registers in pairs with ldc1 and sdc1.
+  add_compile_flags_if_supported(-mfp64)
 endif()
 
 # Get feature flags.

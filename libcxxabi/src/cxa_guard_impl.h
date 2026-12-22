@@ -49,6 +49,7 @@
 #if defined(__has_include)
 #  if __has_include(<sys/futex.h>)
 #    include <sys/futex.h>
+#    define _LIBCXXABI_HAS_SYS_FUTEX_H
 #  endif
 #  if __has_include(<sys/syscall.h>)
 #    include <sys/syscall.h>
@@ -414,7 +415,8 @@ private:
 //                         Futex Implementation
 //===----------------------------------------------------------------------===//
 
-#if defined(__OpenBSD__)
+// OpenBSD with picolibc (clang-retro's SDK) has no <sys/futex.h>.
+#if defined(__OpenBSD__) && defined(_LIBCXXABI_HAS_SYS_FUTEX_H) && !defined(_LIBCXXABI_HAS_NO_THREADS)
 void PlatformFutexWait(int* addr, int expect) {
   constexpr int WAIT = 0;
   futex(reinterpret_cast<volatile uint32_t*>(addr), WAIT, expect, NULL, NULL);

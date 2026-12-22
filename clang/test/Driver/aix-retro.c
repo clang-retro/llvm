@@ -77,3 +77,14 @@
 // RUN:   | FileCheck %s --check-prefix=SYSTEM
 // SYSTEM-NOT: xcoff-ld
 // SYSTEM:     "-bcdtors:mbr:0:s"
+
+// C++: libc++'s headers are in the sysroot's usr/include/c++/v1, as on the
+// other UNIX systems, and the program links libc++ and libc++abi.
+// RUN: %clangxx -### --target=powerpc-ibm-aix4.3 -fuse-ld=lld \
+// RUN:   --sysroot=%S/Inputs/aix_retro_tree %s -o %t 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=CXX
+// CXX:      "-cc1" "-triple" "powerpc-ibm-aix4.3"
+// CXX-SAME: "-internal-isystem" "{{.*}}aix_retro_tree{{/|\\\\}}usr{{/|\\\\}}include{{/|\\\\}}c++{{/|\\\\}}v1"
+// CXX-NOT:  openxlCSDK
+// CXX:      "{{.*}}xcoff-ld{{(.exe)?}}"
+// CXX-SAME: "-lc++" "-lc++abi" "-lc"

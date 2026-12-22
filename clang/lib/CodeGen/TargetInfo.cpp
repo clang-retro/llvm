@@ -340,7 +340,9 @@ namespace {
 ///
 /// The pointer to a returned aggregate is far in the far-data models, and in
 /// every model on 16-bit Windows and OS/2 1.x. The result may be on the
-/// stack, and in a DLL the stack segment is not DGROUP.
+/// stack, and in a DLL, or in a thread of a far-data model on DOS, the stack
+/// segment is not DGROUP. So is the pointer to an argument that is passed
+/// by address without byval.
 static bool isI8086FarDataModel(const TargetInfo &Target) {
   StringRef Model = Target.getABI();
   return Model == "compact" || Model == "large" || Model.starts_with("huge");
@@ -359,6 +361,15 @@ public:
     ABIArgInfo &Ret = FI.getReturnInfo();
     if (Ret.isIndirect() && hasI8086FarSRet(getContext().getTargetInfo()))
       Ret.setIndirectAddrSpace(2);
+    // The same holds for an argument that the caller copies to a temporary
+    // and passes by address (a C++ class with a nontrivial copy constructor
+    // or destructor): the temporary is on the caller's stack, which is not
+    // in DGROUP in a DLL or in a thread of a far-data model, so the pointer
+    // is far.
+    if (hasI8086FarSRet(getContext().getTargetInfo()))
+      for (auto &Arg : FI.arguments())
+        if (Arg.info.isIndirect() && !Arg.info.getIndirectByVal())
+          Arg.info.setIndirectAddrSpace(2);
     // The structure parameter of an interrupt function (union INTPACK) is
     // the registers that its prologue saved, which the function changes for
     // the interrupted program: a pointer to them, not a copy, which the

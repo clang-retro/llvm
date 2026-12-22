@@ -126,7 +126,8 @@ public:
     ve,             // NEC SX-Aurora Vector Engine
     z80,            // Zilog Z80: z80
     i8080,          // Intel 8080 (and 8085): i8080, i8085
-    LastArchType = i8080
+    sm83,           // Sharp SM83 (Game Boy CPU): sm83, gbz80
+    LastArchType = sm83
   };
   enum SubArchType {
     NoSubArch,
@@ -1243,9 +1244,11 @@ public:
 
   bool isAVR() const { return getArch() == Triple::avr; }
 
-  /// Tests whether the target is the Z80 or the 8080, which share a backend.
+  /// Tests whether the target is the Z80, the 8080 or the SM83, which share
+  /// a backend.
   bool isZ80() const {
-    return getArch() == Triple::z80 || getArch() == Triple::i8080;
+    return getArch() == Triple::z80 || getArch() == Triple::i8080 ||
+           getArch() == Triple::sm83;
   }
 
   /// Tests whether the target is 32-bit LoongArch.
@@ -1480,6 +1483,8 @@ public:
     // variables in dyld; they came with 10.7.
     // The Windows CE loader does not use the TLS directory of a program.
     // The PowerPC back end has no native TLS for Windows NT.
+    // DOS has no thread pointer: the C library keeps the copies of each
+    // thread (16-bit and 32-bit DOS).
     // NeXTSTEP has no thread-local storage, and ld_classic does not know
     // the thread-local sections of newer Mach-O files.
     return (isAndroid() && isAndroidVersionLT(29)) || isOSOpenBSD() ||
@@ -1488,9 +1493,32 @@ public:
             isMacOSXVersionLT(10, 7)) ||
            isWindowsCygwinEnvironment() || isOHOSFamily() || isOSOS2() ||
            isOSNeXTSTEP() ||
-           (isOSMSDOS() && getArch() == x86) || isOSMacOSClassic() ||
+           (isOSMSDOS() && (getArch() == x86 || getArch() == i8086)) ||
+           isOSMacOSClassic() ||
            (isWindowsGNUEnvironment() && getOSMajorVersion() != 0 &&
-            getOSMajorVersion() < 6);
+            getOSMajorVersion() < 6) ||
+           hasNoNativeTLSRelease();
+  }
+
+  /// True for UNIX releases that have no thread pointer for programs: IRIX,
+  /// SCO and AIX PS/2, and AIX before 5.3, FreeBSD before 5, NetBSD before 6
+  /// and Solaris before 9 when the triple has a version. The driver also
+  /// uses emulated TLS for a triple without a version and a clang-retro SDK
+  /// sysroot (ToolChain::useEmulatedTLS).
+  bool hasNoNativeTLSRelease() const {
+    if (isOSIRIX() || isOSSCO() || isOSAIXPS2())
+      return true;
+    if (getOSMajorVersion() == 0)
+      return false;
+    if (isOSAIX())
+      return isOSVersionLT(5, 3);
+    if (isOSFreeBSD())
+      return isOSVersionLT(5);
+    if (isOSNetBSD())
+      return isOSVersionLT(6);
+    if (isOSSolaris())
+      return isOSVersionLT(2, 9);
+    return false;
   }
 
   /// True if the target uses TLSDESC by default.

@@ -6,7 +6,9 @@ set(LIBUNWIND_CXX_SOURCES
     Unwind-seh.cpp
     )
 
-if("${CMAKE_SYSTEM_NAME}" MATCHES "AIX")
+# XCOFF objects: AIX, and AIX built as a Generic system with picolibc
+# (LIBUNWIND_XCOFF_REGISTERS_IN_C). The file is empty for other objects.
+if("${CMAKE_SYSTEM_NAME}" MATCHES "AIX" OR LIBUNWIND_XCOFF_REGISTERS_IN_C)
   list(APPEND LIBUNWIND_CXX_SOURCES
     Unwind_AIXExtras.cpp
     )
@@ -31,6 +33,15 @@ set(LIBUNWIND_ASM_SOURCES
     UnwindRegistersRestore.S
     UnwindRegistersSave.S
     )
+# clang's integrated assembler does not take the XCOFF directives of the
+# assembly files. Without the system assembler of AIX, the two functions
+# come from C with inline assembly.
+if(LIBUNWIND_XCOFF_REGISTERS_IN_C)
+  set(LIBUNWIND_ASM_SOURCES)
+  list(APPEND LIBUNWIND_C_SOURCES UnwindRegistersXCOFF.c)
+  set_source_files_properties(UnwindRegistersXCOFF.c
+                              PROPERTIES COMPILE_FLAGS "-std=c99")
+endif()
 
 set(LIBUNWIND_HEADERS
     AddressSpace.hpp
