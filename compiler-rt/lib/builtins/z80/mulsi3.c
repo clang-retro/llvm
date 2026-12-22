@@ -6,20 +6,36 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// The Z80 and the 8080 multiply 32-bit values with this; 16-bit ones with
-// __mulhi3.
+// The Z80, the 8080 and the SM83 multiply 32-bit values with this; 16-bit
+// ones with __mulhi3. The low 32 bits of a * b are
+//   lo(a) * lo(b) + ((lo(a) * hi(b) + hi(a) * lo(b)) << 16),
+// so one 16 by 16 to 32 bit product and two 16-bit products (__mulhi3) are
+// enough. The 32-bit product is shifts and adds of 16-bit words.
 //
 //===----------------------------------------------------------------------===//
 
-#include "../int_lib.h"
+#include "word32.h"
 
 COMPILER_RT_ABI su_int __mulsi3(su_int a, su_int b) {
-  su_int r = 0;
-  while (b) {
-    if (b & 1)
-      r += a;
-    a <<= 1;
-    b >>= 1;
+  hu_int al = lo16(a), bl = lo16(b);
+  hu_int hi = (hu_int)(al * hi16(b) + hi16(a) * bl);
+  hu_int lo = 0;
+  // The multiplicand xh:al moves left; each set bit of bl adds it.
+  hu_int xh = 0;
+  if (al < bl) { // fewer steps with the smaller value as the multiplier
+    hu_int t = al;
+    al = bl;
+    bl = t;
   }
-  return r;
+  while (bl) {
+    if (bl & 1) {
+      hu_int old = lo;
+      lo += al;
+      hi += xh + (lo < old);
+    }
+    xh = (hu_int)(xh << 1) | top_bit(al);
+    al <<= 1;
+    bl >>= 1;
+  }
+  return join16(hi, lo);
 }

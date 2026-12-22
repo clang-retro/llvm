@@ -943,17 +943,23 @@ set(i8086_SOURCES
 
 # The Z80 and the 8080, for CP/M-80, and the SM83: 8-bit processors with
 # 16-bit register pairs. 16-bit multiplication, division and variable
-# shifts are calls, in assembly with 8080 instructions only; 32-bit shifts
-# and multiplication are calls too.
+# shifts are calls, in assembly with 8080 instructions only; 32-bit shifts,
+# multiplication and division are calls too, in C on 16-bit words (z80/).
 set(z80_SOURCES
-  ashlsi3.c
-  ashrsi3.c
-  lshrsi3.c
+  z80/ashlsi3.c
+  z80/ashrsi3.c
   z80/call.S
   z80/divmodhi.S
+  z80/divsi3.c
+  z80/lshrsi3.c
+  z80/modsi3.c
   z80/mulhi3.S
   z80/mulsi3.c
   z80/shifthi.S
+  z80/udivmodsi4.S
+  z80/udivmodsi4.c
+  z80/udivsi3.c
+  z80/umodsi3.c
   ${GENERIC_SOURCES}
 )
 set(i8080_SOURCES ${z80_SOURCES})
