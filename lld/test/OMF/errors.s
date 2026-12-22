@@ -7,7 +7,7 @@
 
 # RUN: not omf-ld -o %t.exe %t.o --format=elf 2>&1 \
 # RUN:   | FileCheck %s --check-prefix=FORMAT
-# FORMAT: error: unknown --format value: elf (expected exe, com, windows or os2)
+# FORMAT: error: unknown --format value: elf (expected exe, com, windows, os2, le or lx)
 
 # RUN: not omf-ld -o %t.exe %s 2>&1 | FileCheck %s --check-prefix=TYPE
 # TYPE: error: {{.*}}errors.s: unknown file type; the OMF linker takes OMF objects and archives of them

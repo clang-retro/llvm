@@ -1,9 +1,16 @@
-# 16-bit programs with lld
+# DOS, Windows and OS/2 programs with lld
 
-`omf-ld` is an lld linker for 16-bit programs. It reads OMF objects and
-archives. It writes an MZ executable (`.EXE`) or a `.COM` file for DOS
-and CP/M-86, and an NE file for 16-bit Windows and OS/2 1.x. clang uses
-it when you give `-fuse-ld=lld`. JWlink stays the default linker.
+`omf-ld` is an lld linker for DOS, 16-bit Windows and OS/2. It writes:
+
+- An MZ executable (`.EXE`) or a `.COM` file for DOS and CP/M-86, from
+  OMF objects.
+- An NE file for 16-bit Windows and OS/2 1.x, from OMF objects.
+- An LE file for DOS extenders (DOS/32A), from i386 ELF objects.
+- An LX file for 32-bit OS/2, from i386 ELF objects and 16-bit OMF
+  objects.
+
+clang uses it when you give `-fuse-ld=lld`. JWlink stays the default
+linker.
 
 ## Use
 
@@ -14,6 +21,9 @@ clang --target=i8086-unknown-cpm -fuse-ld=lld hello.c -o hello.cmd
 clang --target=i8086-pc-win16 -mcmodel=large -fuse-ld=lld hello.c -o hello.exe
 clang --target=i8086-pc-win16 -shared -fuse-ld=lld mylib.c -o MYLIB.DLL
 clang --target=i8086-pc-os2 -fuse-ld=lld hello.c -o hello.exe
+clang --target=i386-pc-msdos -fuse-ld=lld hello.c -o hello.exe
+clang --target=i386-pc-os2 -fuse-ld=lld hello.c -o hello.exe
+clang --target=i386-pc-os2 -shared -fuse-ld=lld mylib.c -o MYLIB.DLL
 ```
 
 clang finds `omf-ld` next to itself. To use a different linker, give
@@ -192,6 +202,75 @@ are.
 clang gives these options for the target, the Windows version and the
 kind of output.
 
+## LE and LX files
+
+`--format=le` and `--format=lx` make 32-bit flat-model files. The
+directive `format os2 lx` (or `le`) is the same.
+
+### How the linker makes the file
+
+The link has two steps:
+
+1. The linker runs the lld ELF linker in the same process. The ELF
+   linker reads the ELF objects and archives, removes unused sections
+   (`--gc-sections`), and writes a static ELF file. It keeps the
+   relocations in the output (`--emit-relocs`). A linker script, which
+   `omf-ld` makes, sets the layout.
+2. The linker reads the ELF file. Each loadable segment becomes an LE or
+   LX object. Each kept relocation becomes a fixup.
+
+The layout is:
+
+| Object | Base | Contents | Flags |
+|--------|------|----------|-------|
+| 16-bit code (only if there is) | 10000h | 16-bit OMF code | read, exec, alias16 |
+| Code | next 64 KB | `.text`, `.rodata` | read, exec, big |
+| Data | next 64 KB | `.data`, constructors, `.bss`, stack | read, write, big |
+
+The stack is at the end of the data object. ESP is its top. The data
+object of a DLL is shared. `segment type data nonshared` makes it not
+shared.
+
+### Fixups
+
+- An absolute address (`R_386_32`) is a 32-bit offset fixup.
+- A call or jump to a different object or to an import (`R_386_PC32`,
+  `R_386_PLT32`) is a self-relative fixup.
+- A fixup in an LX program to the program itself is not written. The
+  loader always puts a program at its base. LE files and LX DLLs get all
+  fixups.
+- A fixup that goes across a page boundary is also written in the next
+  page.
+
+### Imports and exports
+
+Imports come from import directives and `--import`. An import by name or
+by ordinal is correct. The linker gives the ELF linker each import
+symbol with the value 0. The linker then finds each relocation to it.
+
+Exports come from export directives, from `--export`, and from the
+`.drectve` section of the objects (` -export:NAME`). clang writes this
+section for `__declspec(dllexport)`. Ordinals are given as for NE files.
+
+### 16-bit code
+
+The OS/2 libraries (`libos2.a`) contain 16-bit OMF stubs. Each stub
+calls a 16-bit DLL function with a far call. The linker:
+
+- Takes the OMF members out of the archives, and gives the ELF linker
+  the other members.
+- Puts all the OMF code in the 16-bit object.
+- Gives the ELF linker the address of each public symbol of the OMF
+  code.
+- Writes the OMF fixups as 16:16, selector or 16-bit offset fixups.
+
+### Other differences from NE
+
+- The map file (`--Map`) is the map file of the ELF linker.
+- `--alignment`, `--multiple-data`, `--protmode`, `--resource` and
+  `--windows-version` are errors.
+- `--term-instance` (`terminstance`) is only for LX DLLs.
+
 ## Directive files
 
 The SDKs keep imports and exports in Watcom directive files, for example
@@ -230,7 +309,10 @@ are almost the same:
 
 ## Limits
 
-- OS/2 (LE, LX) and VxD (LE) output are not supported.
+- VxD (LE) output is not supported.
+- LE and LX files can not contain OMF objects other than 16-bit code
+  for OS/2.
+- LE and LX files have no resources and no debug information.
 - OS/2 resources are not supported. Add them after the link with
   `os2rc.py` of the OS/2 SDK.
 - Imports come from import directives, `--import` and `IMPDEF` comments.

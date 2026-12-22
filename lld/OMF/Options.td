@@ -32,10 +32,11 @@ def: Separate<["-"], "e">, Alias<entry>, HelpText<"Alias for --entry">;
 def error_limit: J<"error-limit=">,
   HelpText<"Maximum number of errors to emit before stopping (0 = no limit)">;
 
-def format_eq: J<"format=">, MetaVarName<"[exe,com,windows,os2]">,
+def format_eq: J<"format=">, MetaVarName<"[exe,com,windows,os2,le,lx]">,
   HelpText<"Output format: a DOS MZ executable (exe, the default), a .COM "
-           "program (com), or a 16-bit Windows or OS/2 1.x NE program or DLL "
-           "(windows, os2)">;
+           "program (com), a 16-bit Windows or OS/2 1.x NE program or DLL "
+           "(windows, os2), or, from 32-bit ELF objects, an LE program for "
+           "a DOS extender (le) or an OS/2 LX program or DLL (lx)">;
 
 defm gc_sections: B<"gc-sections",
   "Remove unused code segments and COMDATs",
@@ -63,7 +64,9 @@ def import: J<"import=">,
   MetaVarName<"<symbol>=<module>[.<ordinal>|.<name>]">,
   HelpText<"NE: import a symbol from a DLL">;
 def init_instance: F<"init-instance">,
-  HelpText<"NE: initialize a DLL for each process that uses it">;
+  HelpText<"NE, LX: initialize a DLL for each process that uses it">;
+def term_instance: F<"term-instance">,
+  HelpText<"LX: end a DLL for each process that uses it">;
 def module_name: J<"module-name=">, MetaVarName<"<name>">,
   HelpText<"NE: the module name (default: the output file name without its "
            "extension)">;

@@ -56,8 +56,9 @@ after linking, with JWlink or with lld (`-fuse-ld=lld`).
 
 ## omf-ld
 
-The lld linker for 16-bit programs. It links OMF objects into an MZ
-executable, a `.COM` file or an NE file. See [16-bit programs with lld](omf-lld.md).
+The lld linker for DOS, Windows and OS/2. It links OMF objects into an MZ
+executable, a `.COM` file or an NE file, and i386 ELF objects into an LE
+or LX file. See [DOS, Windows and OS/2 programs with lld](omf-lld.md).
 
 ## llvm-rc and llvm-windres for 16-bit Windows
 

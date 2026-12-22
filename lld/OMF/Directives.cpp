@@ -19,8 +19,8 @@
 //   segment type code|data ATTR...       --segment-flags=code|data:ATTR,...
 //   segment class NAME ATTR...           --segment-flags=class=NAME:ATTR,...
 //   segment NAME ATTR...                 --segment-flags=NAME:ATTR,...
-//   format windows|os2|dos [dll] [com] [pm|pmcompatible|fullscreen]
-//          [initinstance|initglobal]     --format=, --dll, --app-type=, ...
+//   format windows|os2|dos [le|lx] [dll] [com] [pm|pmcompatible|fullscreen]
+//          [initinstance] [terminstance] --format=, --dll, --app-type=, ...
 //   option description TEXT              --description=TEXT
 //   option heapsize=N, stack=N, version=V, protmode, modname=N, stub=F,
 //          resource=F, map[=F], manyautodata, alignment=N, start=SYM
@@ -326,10 +326,14 @@ void DirectiveReader::readFormat() {
       emit("--app-type=pm");
     else if (matches(w, "initinstance", 5))
       emit("--init-instance");
-    else if (matches(w, "initglobal", 5) || matches(w, "terminstance", 5) ||
-             matches(w, "termglobal", 5) || matches(w, "memory", 3) ||
-             matches(w, "font", 2) || matches(w, "le", 2) ||
-             matches(w, "lx", 2))
+    else if (matches(w, "terminstance", 5))
+      emit("--term-instance");
+    else if (w.equals_insensitive("le"))
+      emit("--format=le");
+    else if (w.equals_insensitive("lx"))
+      emit("--format=lx");
+    else if (matches(w, "initglobal", 5) || matches(w, "termglobal", 5) ||
+             matches(w, "memory", 3) || matches(w, "font", 2))
       ;
     else
       break;

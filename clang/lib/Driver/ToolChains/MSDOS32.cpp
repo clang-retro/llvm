@@ -75,6 +75,22 @@ void MSDOS32::AddClangCXXStdlibIncludeArgs(const ArgList &DriverArgs,
 
 Tool *MSDOS32::buildLinker() const { return new tools::msdos32::Linker(*this); }
 
+/// The libraries that a program gets by default: the C library and the
+/// compiler runtime, and for C++ the C++ library and the SjLj unwinder.
+static SmallVector<StringRef, 6> getDefaultLibraries(const ToolChain &TC,
+                                                     const ArgList &Args) {
+  SmallVector<StringRef, 6> Names;
+  if (TC.ShouldLinkCXXStdlib(Args)) {
+    // -fexperimental-library: the time zone database and the other
+    // experimental parts of libc++.
+    if (Args.hasArg(options::OPT_fexperimental_library))
+      Names.push_back("c++experimental");
+    Names.append({"c++", "c++abi", "unwind"});
+  }
+  Names.append({"c", "clang_rt.builtins"});
+  return Names;
+}
+
 /// Makes the link command: an LE executable with the DOS/32A extender
 /// (<sysroot>/lib/dos32a.exe) as its stub, the startup code, the inputs and
 /// the default libraries.
@@ -85,11 +101,41 @@ void msdos32::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                    const char *LinkingOutput) const {
   const ToolChain &TC = getToolChain();
   ArgStringList CmdArgs;
+  assert(Output.isFilename() && "unexpected linker output");
+
+  // lld (omf-ld) links the ELF objects with its ELF linker and writes an LE
+  // file, as JWlink does.
+  if (watcom::useLLD(Args)) {
+    CmdArgs.append(
+        {"--format=le", "--gc-sections", "-o", Output.getFilename()});
+    std::string Stub = TC.GetFilePath("dos32a.exe");
+    if (llvm::sys::fs::exists(Stub))
+      CmdArgs.push_back(Args.MakeArgString("--stub=" + Stub));
+    CmdArgs.push_back("--stack=65536");
+    for (const Arg *A : Args.filtered(options::OPT_L))
+      CmdArgs.push_back(Args.MakeArgString("-L" + Twine(A->getValue())));
+    for (const std::string &Dir : TC.getFilePaths())
+      CmdArgs.push_back(Args.MakeArgString("-L" + Dir));
+    if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
+      CmdArgs.push_back(Args.MakeArgString(TC.GetFilePath("crt0.o")));
+      CmdArgs.push_back("--entry=_start");
+    }
+    watcom::addLLDInputs(TC, Args, Inputs, CmdArgs);
+    if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs))
+      for (StringRef Name : getDefaultLibraries(TC, Args))
+        if (std::optional<std::string> Path =
+                watcom::findLibrary(TC, Args, Name))
+          CmdArgs.push_back(Args.MakeArgString(*Path));
+    C.addCommand(std::make_unique<Command>(
+        JA, *this, ResponseFileSupport::AtFileUTF8(),
+        Args.MakeArgString(watcom::getLLDPath(TC, Args)), CmdArgs, Inputs,
+        Output));
+    return;
+  }
 
   CmdArgs.append({"format", "os2", "le"});
   CmdArgs.append({"option", "quiet", "option", "eliminate"});
 
-  assert(Output.isFilename() && "unexpected linker output");
   CmdArgs.push_back("name");
   CmdArgs.push_back(quoteName(Args, Output.getFilename()));
 
@@ -145,17 +191,7 @@ void msdos32::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    SmallVector<StringRef, 6> Names;
-    // C++ programs also get the C++ library and the SjLj unwinder.
-    if (TC.ShouldLinkCXXStdlib(Args)) {
-      // -fexperimental-library: the time zone database and the other
-      // experimental parts of libc++.
-      if (Args.hasArg(options::OPT_fexperimental_library))
-        Names.push_back("c++experimental");
-      Names.append({"c++", "c++abi", "unwind"});
-    }
-    Names.append({"c", "clang_rt.builtins"});
-    for (StringRef Name : Names)
+    for (StringRef Name : getDefaultLibraries(TC, Args))
       if (std::optional<std::string> Path = findLibrary(TC, Args, Name)) {
         CmdArgs.push_back("library");
         CmdArgs.push_back(quoteName(Args, *Path));

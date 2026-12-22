@@ -262,9 +262,7 @@ static SmallVector<LinkInput, 16> collectLinkInputs(const toolchains::MSDOS &TC,
   return Result;
 }
 
-/// True if -fuse-ld= or --ld-path= chooses lld, which links DOS programs as
-/// omf-ld.
-static bool useLLD(const ArgList &Args) {
+bool tools::watcom::useLLD(const ArgList &Args) {
   if (const Arg *A = Args.getLastArg(options::OPT_ld_path_EQ)) {
     StringRef Name = llvm::sys::path::stem(A->getValue());
     return Name == "omf-ld" || Name == "ld-omf";
@@ -275,6 +273,38 @@ static bool useLLD(const ArgList &Args) {
            llvm::sys::path::stem(Name) == "omf-ld";
   }
   return false;
+}
+
+std::string tools::watcom::getLLDPath(const ToolChain &TC,
+                                      const ArgList &Args) {
+  if (Args.hasArg(options::OPT_ld_path_EQ))
+    return TC.GetLinkerPath();
+  StringRef Name = Args.getLastArgValue(options::OPT_fuse_ld_EQ);
+  if (llvm::sys::path::has_parent_path(Name))
+    return Name.str();
+  return TC.GetProgramPath("omf-ld");
+}
+
+void tools::watcom::addLLDInputs(const ToolChain &TC, const ArgList &Args,
+                                 const InputInfoList &Inputs,
+                                 ArgStringList &CmdArgs) {
+  for (const InputInfo &II : Inputs) {
+    if (II.isFilename()) {
+      CmdArgs.push_back(II.getFilename());
+      continue;
+    }
+    if (!II.isInputArg())
+      continue;
+    const Arg &A = II.getInputArg();
+    if (A.getOption().matches(options::OPT_l)) {
+      if (std::optional<std::string> Path = findLibrary(TC, Args, A.getValue()))
+        CmdArgs.push_back(Args.MakeArgString(*Path));
+      else
+        CmdArgs.push_back(Args.MakeArgString("-l" + Twine(A.getValue())));
+      continue;
+    }
+    A.renderAsInput(Args, CmdArgs);
+  }
 }
 
 /// Add the job that makes a CP/M-86 CMD file from the linker's .COM or .EXE
@@ -382,7 +412,7 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
 
   // lld (omf-ld) takes GNU-style options, and reads the Watcom directives
   // of the import lists and of -Wl,@file.
-  if (useLLD(Args)) {
+  if (watcom::useLLD(Args)) {
     if (Win16 || OS2) {
       CmdArgs.push_back(Win16 ? "--format=windows" : "--format=os2");
       if (IsDLL) {
@@ -439,13 +469,7 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
           NamedLibrary ? Args.MakeArgString("-l" + Twine(In.Value)) : In.Value);
     }
     addImportList();
-    // --ld-path=, a path given to -fuse-ld=, or omf-ld next to clang.
-    std::string Linker = TC.GetProgramPath("omf-ld");
-    if (Args.hasArg(options::OPT_ld_path_EQ))
-      Linker = TC.GetLinkerPath();
-    else if (StringRef Name = Args.getLastArgValue(options::OPT_fuse_ld_EQ);
-             llvm::sys::path::has_parent_path(Name))
-      Linker = Name.str();
+    std::string Linker = watcom::getLLDPath(TC, Args);
     C.addCommand(std::make_unique<Command>(
         JA, *this, ResponseFileSupport::AtFileUTF8(),
         Args.MakeArgString(Linker), CmdArgs, Inputs, Output));

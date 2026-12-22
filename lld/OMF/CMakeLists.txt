@@ -5,7 +5,9 @@ add_public_tablegen_target(OMFOptionsTableGen)
 add_lld_library(lldOMF
   Directives.cpp
   Driver.cpp
+  ExeFile.cpp
   InputFiles.cpp
+  LXWriter.cpp
   MapFile.cpp
   NEWriter.cpp
   SymbolTable.cpp
@@ -19,6 +21,7 @@ add_lld_library(lldOMF
 
   LINK_LIBS
   lldCommon
+  lldELF
 
   DEPENDS
   OMFOptionsTableGen
