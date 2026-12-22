@@ -593,6 +593,7 @@ enum : unsigned {
   EF_SH4AL_DSP = 0x6,
   EF_SH3E = 0x8,
   EF_SH4 = 0x9,
+  EF_SH5 = 0xa,
   EF_SH2E = 0xb,
   EF_SH4A = 0xc,
   EF_SH2A = 0xd,

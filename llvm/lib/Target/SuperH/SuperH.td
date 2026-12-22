@@ -66,6 +66,14 @@ def FeatureDSP : SubtargetFeature<"dsp", "HasDSP", "true",
     "SH-DSP instructions (movs, movx, movy, the parallel DSP operations, "
     "repeat)">;
 
+// The SH-5. Its SHcompact mode runs the SH-4 instructions. Its SHmedia mode
+// runs 32-bit instructions with 64 general registers. "shmedia" is the mode
+// of the assembler and the disassembler: the .mode directive changes it.
+def FeatureSH5 : SubtargetFeature<"sh5", "HasSH5", "true",
+    "SH-5 (SHcompact and SHmedia)", [FeatureSH4]>;
+def FeatureSHmedia : SubtargetFeature<"shmedia", "InSHmedia", "true",
+    "Assemble and disassemble SHmedia instructions", [FeatureSH5]>;
+
 // ABI modes of the SH-4 FPU. They agree with the GCC options of the same
 // names.
 def FeatureFPUSingle : SubtargetFeature<"fpu-single", "FPUSingleDefault",
@@ -126,6 +134,8 @@ def HasDSP : Predicate<"Subtarget->hasDSP()">,
 def HasSH4ALDSP : Predicate<"Subtarget->hasDSP() && Subtarget->hasSH4A()">,
                   AssemblerPredicate<(all_of FeatureDSP, FeatureSH4A),
                                      "dsp,sh4a">;
+def InSHmedia : Predicate<"Subtarget->inSHmedia()">,
+                AssemblerPredicate<(all_of FeatureSHmedia), "shmedia">;
 def UseFSCA : Predicate<"Subtarget->hasFSCA()">;
 def UseFSRRA : Predicate<"Subtarget->hasFSRRA()">;
 
@@ -166,6 +176,7 @@ def : SHProc<"sh4-nofpu", [FeatureSH4]>;
 def : SHProc<"sh4a", [FeatureSH4A, FeatureFPUDouble, FeatureFSCA,
                       FeatureFSRRA]>;
 def : SHProc<"sh4a-nofpu", [FeatureSH4A]>;
+def : SHProc<"sh5", [FeatureSH5, FeatureFPUDouble]>;
 // The SH7091 is the CPU of the Sega Dreamcast. It has fsca and fsrra.
 def : SHProc<"sh7091", [FeatureSH4, FeatureFPUDouble, FeatureFSCA,
                         FeatureFSRRA]>;
@@ -189,6 +200,15 @@ def SuperHAsmParserVariant : AsmParserVariant {
   let TokenizingCharacters = "#()+-@";
 }
 
+// The SH-5 SHmedia syntax ("add r1,r2,r3", "ld.l r4,8,r5"). The parser
+// uses this variant in SHmedia mode, so that "nop" and "add" find the
+// SHmedia instructions.
+def SHmediaAsmParserVariant : AsmParserVariant {
+  let Variant = 1;
+  let Name = "shmedia";
+  let TokenizingCharacters = "#()+-@";
+}
+
 def SuperHAsmWriter : AsmWriter {
   let AsmWriterClassName = "InstPrinter";
 }
@@ -196,7 +216,8 @@ def SuperHAsmWriter : AsmWriter {
 def SuperH : Target {
   let InstructionSet = SuperHInstrInfo;
   let AssemblyParsers = [SuperHAsmParser];
-  let AssemblyParserVariants = [SuperHAsmParserVariant];
+  let AssemblyParserVariants = [SuperHAsmParserVariant,
+                                SHmediaAsmParserVariant];
   let AssemblyWriters = [SuperHAsmWriter];
   let AllowRegisterRenaming = 1;
 }

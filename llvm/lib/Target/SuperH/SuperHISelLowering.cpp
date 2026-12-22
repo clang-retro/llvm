@@ -51,7 +51,7 @@ SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
     : TargetLowering(TM, STI), Subtarget(STI) {
   addRegisterClass(MVT::i32, &SH::GPRRegClass);
   if (STI.hasFPRegs())
-    addRegisterClass(MVT::f32, &SH::FR32RegClass);
+    addRegisterClass(MVT::f32, &SH::FPR32RegClass);
   if (STI.hasDoubleRegs())
     addRegisterClass(MVT::f64, &SH::DR64RegClass);
   computeRegisterProperties(STI.getRegisterInfo());
@@ -985,7 +985,7 @@ static SDValue convertToLoc(SDValue V, const CCValAssign &VA, const SDLoc &DL,
 static const TargetRegisterClass *getRegClassFor(MVT VT) {
   switch (VT.SimpleTy) {
   case MVT::f32:
-    return &SH::FR32RegClass;
+    return &SH::FPR32RegClass;
   case MVT::f64:
     return &SH::DR64RegClass;
   default:
@@ -1177,7 +1177,7 @@ void SuperHTargetLowering::saveVarArgRegisters(SDValue &Chain, const SDLoc &DL,
     unsigned Reg = NumFPRegs + I;
     if (Swap)
       Reg ^= 1;
-    Register VReg = RegInfo.createVirtualRegister(&SH::FR32RegClass);
+    Register VReg = RegInfo.createVirtualRegister(&SH::FPR32RegClass);
     RegInfo.addLiveIn(FPArgRegs[Reg], VReg);
     SDValue V = DAG.getCopyFromReg(Chain, DL, VReg, MVT::f32);
     SDValue Addr =
@@ -1593,7 +1593,7 @@ SuperHTargetLowering::getRegForInlineAsmConstraint(
       if (VT == MVT::f64 && Subtarget.hasDoubleRegs())
         return {0U, &SH::DR64RegClass};
       if (Subtarget.hasFPRegs())
-        return {0U, &SH::FR32RegClass};
+        return {0U, &SH::FPR32RegClass};
       break;
     case 'd':
       if (Subtarget.hasDoubleRegs())

@@ -35,16 +35,25 @@ class SHInstBase<dag outs, dag ins, string asmstr, list<dag> pattern>
   let AsmString = asmstr;
   let Pattern = pattern;
   let DecoderNamespace = "SuperH";
+  let AsmVariantName = "gnu";
 
   // The instruction cannot be in a delay slot: it changes the PC or it
   // reads the PC.
   bit NoDelaySlot = 0;
   FPPrecision Precision = FPNone;
   FPSize SizeMode = SZNone;
+  // An SH-5 SHmedia instruction: one 32-bit word in the byte order of the
+  // data.
+  bit SHmedia = 0;
+  // The SHmedia field at bits 15-10 is a copy of the field at bits 25-20
+  // ("fabs.s frg,frf"). The encoder writes the copy; the decoder ignores it.
+  bit ReusePrev = 0;
 
   let TSFlags{0} = NoDelaySlot;
   let TSFlags{2-1} = Precision.Value;
   let TSFlags{4-3} = SizeMode.Value;
+  let TSFlags{5} = SHmedia;
+  let TSFlags{6} = ReusePrev;
 }
 
 // A 16-bit instruction.
@@ -61,6 +70,19 @@ class SHInst32<dag outs, dag ins, string asmstr, list<dag> pattern = []>
     : SHInstBase<outs, ins, asmstr, pattern> {
   let Size = 4;
   let NoDelaySlot = 1;
+  field bits<32> Inst;
+  field bits<32> SoftFail = 0;
+}
+
+// An SH-5 SHmedia instruction. The operand fields are at bits 25-20,
+// 19-10 (or 15-10) and 9-4. Bits 31-26 and 19-16 are the opcode.
+class SMInst<dag outs, dag ins, string asmstr, list<dag> pattern = []>
+    : SHInstBase<outs, ins, asmstr, pattern> {
+  let Size = 4;
+  let SHmedia = 1;
+  let DecoderNamespace = "SHmedia";
+  let AsmVariantName = "shmedia";
+  let Predicates = [InSHmedia];
   field bits<32> Inst;
   field bits<32> SoftFail = 0;
 }

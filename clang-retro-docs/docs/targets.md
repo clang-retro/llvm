@@ -32,7 +32,7 @@ puts it.
 | Windows NT 3.1 to 4.0, DEC Alpha (experimental, not complete) | `alpha-pc-windows4.0-gnu` | COFF | none yet | none yet | none yet; refer to [DEC Alpha](alpha.md) |
 | 6502 computers and consoles: Apple II, Atari 8-bit, Commodore 64, NES and more | `mos` (with `mos-PLATFORM-clang`) | ELF | lld with the platform's `link.ld` | the platform's format (for example PRG, NES or XEX) | [mos-sdk](https://github.com/clang-retro/mos-sdk) |
 | Linux on Itanium (experimental) | `ia64-unknown-linux-gnu` | ELF (GNU `as`) | GNU `ld` | ELF program | none yet; refer to [IA-64](ia64.md) |
-| SuperH SH-1 to SH-4A, SH-2A, SH-DSP and J2 (experimental) | `sh4-unknown-elf`, `sh3-unknown-elf`, `sheb-unknown-elf` (SH-2A), `sh4-unknown-linux-gnu` | ELF | GNU `ld` | ELF program | none yet; refer to [SuperH](superh.md) |
+| SuperH SH-1 to SH-4A, SH-2A, SH-DSP, J2 and SH-5 (experimental; SH-5 assembler only) | `sh4-unknown-elf`, `sh3-unknown-elf`, `sheb-unknown-elf` (SH-2A), `sh4-unknown-linux-gnu` | ELF | GNU `ld` | ELF program | none yet; refer to [SuperH](superh.md) |
 
 ## MS-DOS, 16-bit Windows and OS/2 1.x
 

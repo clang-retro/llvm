@@ -72,7 +72,7 @@ private:
   /// Rewrites the operands of MI. Returns true if it changed MI.
   bool rewrite(MachineInstr &MI);
 
-  /// Returns the class without the one-register limit: GPR for R0C, FR32
+  /// Returns the class without the one-register limit: GPR for R0C, FPR32
   /// for FR0C.
   const TargetRegisterClass *getWideClass(const TargetRegisterClass *RC) const;
 };
@@ -89,13 +89,13 @@ FunctionPass *llvm::createSuperHFixedRegsPass() {
   return new SuperHFixedRegs();
 }
 
-/// Returns GPR for a class in GPR and FR32 for a class in FR32.
+/// Returns GPR for a class in GPR and FPR32 for a class in FPR32.
 const TargetRegisterClass *
 SuperHFixedRegs::getWideClass(const TargetRegisterClass *RC) const {
   if (SH::GPRRegClass.hasSubClassEq(RC))
     return &SH::GPRRegClass;
-  if (SH::FR32RegClass.hasSubClassEq(RC))
-    return &SH::FR32RegClass;
+  if (SH::FPR32RegClass.hasSubClassEq(RC))
+    return &SH::FPR32RegClass;
   return RC;
 }
 

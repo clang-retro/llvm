@@ -50,6 +50,11 @@ def sub_fv3 : SubRegIndex<32, 96>;
 foreach I = 0-15 in
   def R#I : SHReg<I, "r"#I>, DwarfRegNum<[I]>;
 
+// The SH-5 has 64 general registers in SHmedia mode. r0 to r15 are the
+// registers of SHcompact mode.
+foreach I = 16-63 in
+  def R#I : SHReg<I, "r"#I>;
+
 // The banked registers of privileged mode (SH-3 and later).
 foreach I = 0-7 in
   def R#I#_BANK : SHReg<I, "r"#I#"_bank">;
@@ -94,6 +99,10 @@ foreach I = 0-15 in {
   def XF#I : SHReg<I, "xf"#I>, DwarfRegNum<[!add(I, 87)]>;
 }
 
+// The SH-5 has 64 floating-point registers in SHmedia mode.
+foreach I = 16-63 in
+  def FR#I : SHReg<I, "fr"#I>;
+
 foreach I = [0, 2, 4, 6, 8, 10, 12, 14] in {
   def DR#I : SHRegWithSubRegs<I, "dr"#I,
                               [!cast<Register>("FR"#I),
@@ -112,6 +121,36 @@ foreach I = [0, 4, 8, 12] in
                                !cast<Register>("FR"#!add(I, 2)),
                                !cast<Register>("FR"#!add(I, 3))],
                               [sub_fv0, sub_fv1, sub_fv2, sub_fv3]>;
+
+// The SHmedia double registers dr16 to dr62.
+foreach I = 8-31 in
+  def DR#!mul(I, 2) : SHRegWithSubRegs<!mul(I, 2), "dr"#!mul(I, 2),
+                                      [!cast<Register>("FR"#!mul(I, 2)),
+                                       !cast<Register>("FR"#!add(!mul(I, 2), 1))],
+                                      [sub_fhi, sub_flo]>;
+
+// The SHmedia vector registers fv16 to fv60. The encoding is N / 4, as for
+// fv0 to fv12.
+foreach I = 4-15 in
+  def FV#!mul(I, 4) : SHRegWithSubRegs<I, "fv"#!mul(I, 4),
+                                      [!cast<Register>("FR"#!mul(I, 4)),
+                                       !cast<Register>("FR"#!add(!mul(I, 4), 1)),
+                                       !cast<Register>("FR"#!add(!mul(I, 4), 2)),
+                                       !cast<Register>("FR"#!add(!mul(I, 4), 3))],
+                                      [sub_fv0, sub_fv1, sub_fv2, sub_fv3]>;
+
+// The SHmedia matrix registers mtrx0, mtrx16, mtrx32 and mtrx48. Each is 16
+// floating-point registers.
+foreach I = 0-3 in
+  def MTRX#!mul(I, 16) : SHReg<!mul(I, 16), "mtrx"#!mul(I, 16)> {
+    let Aliases = !foreach(J, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13,
+                               14, 15],
+                           !cast<Register>("FR"#!add(!mul(I, 16), J)));
+  }
+
+// The SHmedia branch target registers.
+foreach I = 0-7 in
+  def TR#I : SHReg<I, "tr"#I>;
 
 // The SH-DSP registers. The encoding is the number of the register in the
 // destination fields of the DSP instructions (movs and the Dz field).
@@ -170,7 +209,7 @@ def MOVSAddr : RegisterClass<"SH", [i32], 32, (add R2, R3, R4, R5)> {
   let isAllocatable = 0;
 }
 
-def FR32 : RegisterClass<"SH", [f32], 32, (sequence "FR%u", 0, 15)>;
+def FPR32 : RegisterClass<"SH", [f32], 32, (sequence "FR%u", 0, 15)>;
 
 // fr0 alone, the first operand of fmac.
 def FR0C : RegisterClass<"SH", [f32], 32, (add FR0)>;
@@ -195,6 +234,21 @@ def FPULC : RegisterClass<"SH", [i32, f32], 32, (add FPUL)>;
 
 def MTRXC : RegisterClass<"SH", [i32], 32, (add XMTRX)> {
   let isAllocatable = 0;
+}
+
+// The SHmedia register classes. The general registers are 64 bits. The
+// classes are for the assembler and the disassembler only: SHmedia code
+// generation is not done yet.
+let isAllocatable = 0 in {
+def SMGPR : RegisterClass<"SH", [i64], 64, (sequence "R%u", 0, 63)>;
+def SMFPR : RegisterClass<"SH", [f32], 32, (sequence "FR%u", 0, 63)>;
+def SMDPR : RegisterClass<"SH", [f64], 64,
+                          (sequence "DR%u", 0, 62, 2)>;
+def SMFVR : RegisterClass<"SH", [v4f32], 128,
+                          (sequence "FV%u", 0, 60, 4)>;
+def SMMTRX : RegisterClass<"SH", [i32], 32, (add MTRX0, MTRX16, MTRX32,
+                                                 MTRX48)>;
+def TRC : RegisterClass<"SH", [i64], 64, (sequence "TR%u", 0, 7)>;
 }
 
 def CCR : RegisterClass<"SH", [i32], 32, (add T)> {

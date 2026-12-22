@@ -13,6 +13,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "SuperHBaseInfo.h"
 #include "SuperHFixupKinds.h"
 #include "SuperHMCTargetDesc.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -92,6 +93,33 @@ public:
            3;
   }
 
+  /// Return the field of an SHmedia immediate of \p Bits bits: the value
+  /// divided by \p Scale.
+  template <unsigned Bits, unsigned Scale>
+  unsigned getSMImmOpValue(const MCInst &MI, unsigned OpNo,
+                           SmallVectorImpl<MCFixup> &Fixups,
+                           const MCSubtargetInfo &STI) const {
+    return unsigned(MI.getOperand(OpNo).getImm() / Scale) & ((1u << Bits) - 1);
+  }
+
+  /// Return the field of an SHmedia vector register fvN: N. The register
+  /// encoding is N / 4.
+  unsigned getSMFVOpValue(const MCInst &MI, unsigned OpNo,
+                          SmallVectorImpl<MCFixup> &Fixups,
+                          const MCSubtargetInfo &STI) const {
+    return Ctx.getRegisterInfo()->getEncodingValue(
+               MI.getOperand(OpNo).getReg()) *
+           4;
+  }
+
+  /// Return the field of the target of pta, ptb or pt: the offset divided
+  /// by 4. A symbol makes a fixup.
+  unsigned getSMPCRelOpValue(const MCInst &MI, unsigned OpNo,
+                             SmallVectorImpl<MCFixup> &Fixups,
+                             const MCSubtargetInfo &STI) const {
+    return getPCRelOpValue<SH::fixup_sh_pt16>(MI, OpNo, Fixups, STI);
+  }
+
   /// Return the field of a PC-relative operand. A symbol makes a fixup of
   /// kind \p Kind, and the field is zero.
   template <unsigned Kind>
@@ -109,6 +137,16 @@ void SuperHMCCodeEmitter::encodeInstruction(const MCInst &MI,
   const llvm::endianness E = Ctx.getAsmInfo().isLittleEndian()
                                  ? llvm::endianness::little
                                  : llvm::endianness::big;
+  const MCInstrDesc &Desc = MCII.get(MI.getOpcode());
+  // An SHmedia instruction is one 32-bit word in the data byte order. Some
+  // instructions have one register operand that GNU as writes in two
+  // fields: bits 15-10 are a copy of bits 25-20.
+  if (SHII::isSHmedia(Desc)) {
+    if (SHII::isReusePrev(Desc))
+      Bits |= ((Bits >> 20) & 0x3f) << 10;
+    support::endian::write<uint32_t>(CB, uint32_t(Bits), E);
+    return;
+  }
   if (MCII.get(MI.getOpcode()).getSize() == 4)
     support::endian::write<uint16_t>(CB, uint16_t(Bits >> 16), E);
   support::endian::write<uint16_t>(CB, uint16_t(Bits), E);

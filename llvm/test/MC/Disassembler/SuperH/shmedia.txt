@@ -1,0 +1,40 @@
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh5 -mattr=+shmedia --disassemble \
+# RUN:   %s | FileCheck %s
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh5 -mattr=+shmedia --disassemble \
+# RUN:   %s 2>&1 >/dev/null | FileCheck %s --check-prefix=ERR
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh5 --disassemble %s \
+# RUN:   | FileCheck %s --check-prefix=COMPACT
+
+# In SHmedia mode each instruction is one 32-bit word. Without +shmedia, the
+# SH-5 disassembles SHcompact (SH-4) words.
+
+# CHECK: add r1,r2,r3
+# COMPACT: div0u
+0x00 0x19 0x08 0x30
+
+# GNU objdump prints the control registers with names, and the others as crN.
+# CHECK: getcon sr,r3
+0x24 0x0f 0xfc 0x30
+# CHECK: putcon r3,cr40
+0x6c 0x3f 0xfe 0x80
+
+# fmov.s has one source register. GNU as writes it in two fields. The
+# disassembler ignores the second field (bits 15-10).
+# CHECK: fmov.s fr7,fr8
+0x38 0x70 0x1c 0x80
+# CHECK: fmov.s fr7,fr8
+0x38 0x70 0x00 0x80
+
+# A register number that is not a multiple of the register size is not
+# valid: dr3, fv5 and mtrx8. GNU objdump prints these names.
+# ERR: [[@LINE+1]]:1: warning: invalid instruction encoding
+0x34 0x31 0x13 0xe0
+# ERR: [[@LINE+1]]:1: warning: invalid instruction encoding
+0x14 0x56 0xf0 0x90
+# ERR: [[@LINE+1]]:1: warning: invalid instruction encoding
+0x15 0x8e 0x20 0xc0
+
+# CHECK: fld.p r1,8,fp6
+0x98 0x10 0x04 0x60
+# CHECK: pta/l .+20,tr1
+0xe8 0x00 0x16 0x10

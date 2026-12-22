@@ -55,6 +55,13 @@ public:
   /// when it does not.
   void printPCRel(const MCInst *MI, uint64_t Address, unsigned OpNo,
                   raw_ostream &O);
+
+  /// Print an SHmedia control register: its name, or "crN" if it has no
+  /// name.
+  void printSMCReg(const MCInst *MI, unsigned OpNo, raw_ostream &O);
+
+  /// Print an SHmedia register pair drN with the name "fpN".
+  void printSMFP(const MCInst *MI, unsigned OpNo, raw_ostream &O);
 };
 
 } // end namespace llvm

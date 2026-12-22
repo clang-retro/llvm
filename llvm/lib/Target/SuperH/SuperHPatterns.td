@@ -163,8 +163,8 @@ def UMULLOHI_P : SHPseudo<(outs GPR:$lo, GPR:$hi), (ins GPR:$Rm, GPR:$Rk),
 let usesCustomInserter = 1, Uses = [T], hasSideEffects = 0 in {
 def SELECT_T : SHPseudo<(outs GPR:$Rn), (ins GPR:$t, GPR:$f),
                         [(set GPR:$Rn, (SHselect GPR:$t, GPR:$f))]>;
-def SELECT_T_F32 : SHPseudo<(outs FR32:$Rn), (ins FR32:$t, FR32:$f),
-                            [(set FR32:$Rn, (SHselect FR32:$t, FR32:$f))]>;
+def SELECT_T_F32 : SHPseudo<(outs FPR32:$Rn), (ins FPR32:$t, FPR32:$f),
+                            [(set FPR32:$Rn, (SHselect FPR32:$t, FPR32:$f))]>;
 def SELECT_T_F64 : SHPseudo<(outs DR64:$Rn), (ins DR64:$t, DR64:$f),
                             [(set DR64:$Rn, (SHselect DR64:$t, DR64:$f))]>;
 }
@@ -438,8 +438,8 @@ def : Pat<(and GPR:$a, shnotbit:$i), (BCLR (SHNotBitNum $i), GPR:$a)>;
 let Predicates = [HasSH2AFPU], AddedComplexity = -1 in {
 def : Pat<(f32 (load (addrDisp12L GPR:$b, disp12x4:$d))),
           (FMOVS_LDD12 GPR:$b, disp12x4:$d)>;
-def : Pat<(store FR32:$v, (addrDisp12L GPR:$b, disp12x4:$d)),
-          (FMOVS_STD12 FR32:$v, GPR:$b, disp12x4:$d)>;
+def : Pat<(store FPR32:$v, (addrDisp12L GPR:$b, disp12x4:$d)),
+          (FMOVS_STD12 FPR32:$v, GPR:$b, disp12x4:$d)>;
 }
 
 //===----------------------------------------------------------------------===//
@@ -455,9 +455,9 @@ def shfpneg1 : FPImmLeaf<f32, [{ return Imm.isExactlyValue(-1.0); }]>;
 let Predicates = [HasFPU] in {
 def : Pat<(f32 (load (addrIdx GPR:$i, GPR:$b))), (FMOVS_LDX (COPY_TO_REGCLASS GPR:$i, R0C), GPR:$b)>;
 def : Pat<(f32 (load (addrReg GPR:$b))), (FMOVS_LD GPR:$b)>;
-def : Pat<(store FR32:$v, (addrIdx GPR:$i, GPR:$b)),
-          (FMOVS_STX FR32:$v, (COPY_TO_REGCLASS GPR:$i, R0C), GPR:$b)>;
-def : Pat<(store FR32:$v, (addrReg GPR:$b)), (FMOVS_ST FR32:$v, GPR:$b)>;
+def : Pat<(store FPR32:$v, (addrIdx GPR:$i, GPR:$b)),
+          (FMOVS_STX FPR32:$v, (COPY_TO_REGCLASS GPR:$i, R0C), GPR:$b)>;
+def : Pat<(store FPR32:$v, (addrReg GPR:$b)), (FMOVS_ST FPR32:$v, GPR:$b)>;
 let AddedComplexity = 10 in
 def : Pat<(f32 (load (SHpcrel tconstpool:$cp))),
           (FMOVS_LD (MOVA tconstpool:$cp))>;
@@ -467,25 +467,25 @@ def : Pat<(f32 shfp1), (FLDI1)>;
 def : Pat<(f32 shfpneg0), (FNEG (FLDI0))>;
 def : Pat<(f32 shfpneg1), (FNEG (FLDI1))>;
 
-def : Pat<(fadd FR32:$a, FR32:$b), (FADD FR32:$a, FR32:$b)>;
-def : Pat<(fsub FR32:$a, FR32:$b), (FSUB FR32:$a, FR32:$b)>;
-def : Pat<(fmul FR32:$a, FR32:$b), (FMUL FR32:$a, FR32:$b)>;
-def : Pat<(fdiv FR32:$a, FR32:$b), (FDIV FR32:$a, FR32:$b)>;
-def : Pat<(fneg FR32:$a), (FNEG FR32:$a)>;
-def : Pat<(fabs FR32:$a), (FABS FR32:$a)>;
-def : Pat<(fma FR32:$a, FR32:$b, FR32:$c), (FMAC (COPY_TO_REGCLASS FR32:$a, FR0C), FR32:$b, FR32:$c)>;
+def : Pat<(fadd FPR32:$a, FPR32:$b), (FADD FPR32:$a, FPR32:$b)>;
+def : Pat<(fsub FPR32:$a, FPR32:$b), (FSUB FPR32:$a, FPR32:$b)>;
+def : Pat<(fmul FPR32:$a, FPR32:$b), (FMUL FPR32:$a, FPR32:$b)>;
+def : Pat<(fdiv FPR32:$a, FPR32:$b), (FDIV FPR32:$a, FPR32:$b)>;
+def : Pat<(fneg FPR32:$a), (FNEG FPR32:$a)>;
+def : Pat<(fabs FPR32:$a), (FABS FPR32:$a)>;
+def : Pat<(fma FPR32:$a, FPR32:$b, FPR32:$c), (FMAC (COPY_TO_REGCLASS FPR32:$a, FR0C), FPR32:$b, FPR32:$c)>;
 
-def : Pat<(SHfcmpeq FR32:$a, FR32:$b), (FCMPEQ FR32:$a, FR32:$b)>;
-def : Pat<(SHfcmpgt FR32:$a, FR32:$b), (FCMPGT FR32:$a, FR32:$b)>;
+def : Pat<(SHfcmpeq FPR32:$a, FPR32:$b), (FCMPEQ FPR32:$a, FPR32:$b)>;
+def : Pat<(SHfcmpgt FPR32:$a, FPR32:$b), (FCMPGT FPR32:$a, FPR32:$b)>;
 
 def : Pat<(f32 (sint_to_fp GPR:$a)), (FLOAT (LDS_FPUL GPR:$a))>;
-def : Pat<(i32 (fp_to_sint FR32:$a)), (STS_FPUL (FTRC FR32:$a))>;
+def : Pat<(i32 (fp_to_sint FPR32:$a)), (STS_FPUL (FTRC FPR32:$a))>;
 def : Pat<(f32 (bitconvert GPR:$a)), (FSTS (LDS_FPUL GPR:$a))>;
-def : Pat<(i32 (bitconvert FR32:$a)), (STS_FPUL (FLDS FR32:$a))>;
+def : Pat<(i32 (bitconvert FPR32:$a)), (STS_FPUL (FLDS FPR32:$a))>;
 }
 
 let Predicates = [HasFSQRT] in
-def : Pat<(fsqrt FR32:$a), (FSQRT FR32:$a)>;
+def : Pat<(fsqrt FPR32:$a), (FSQRT FPR32:$a)>;
 
 let Predicates = [HasFPUDouble] in {
 def : Pat<(f64 (load (addrReg GPR:$b))), (FLOAD_D GPR:$b)>;
@@ -507,6 +507,6 @@ def : Pat<(SHfcmpgt DR64:$a, DR64:$b), (FCMPGT_D DR64:$a, DR64:$b)>;
 
 def : Pat<(f64 (sint_to_fp GPR:$a)), (FLOAT_D (LDS_FPUL GPR:$a))>;
 def : Pat<(i32 (fp_to_sint DR64:$a)), (STS_FPUL (FTRC_D DR64:$a))>;
-def : Pat<(f64 (fpextend FR32:$a)), (FCNVSD (FLDS FR32:$a))>;
+def : Pat<(f64 (fpextend FPR32:$a)), (FCNVSD (FLDS FPR32:$a))>;
 def : Pat<(f32 (fpround DR64:$a)), (FSTS (FCNVDS DR64:$a))>;
 }

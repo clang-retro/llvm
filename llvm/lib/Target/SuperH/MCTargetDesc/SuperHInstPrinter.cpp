@@ -7,6 +7,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "SuperHInstPrinter.h"
+#include "SuperHBaseInfo.h"
 #include "SuperHDSPCodec.h"
 #include "SuperHMCTargetDesc.h"
 #include "llvm/MC/MCAsmInfo.h"
@@ -87,4 +88,19 @@ void SuperHInstPrinter::printPCRel(const MCInst *MI, uint64_t Address,
   if (Offset >= 0)
     O << '+';
   O << Offset;
+}
+
+void SuperHInstPrinter::printSMCReg(const MCInst *MI, unsigned OpNo,
+                                    raw_ostream &O) {
+  unsigned N = unsigned(MI->getOperand(OpNo).getImm());
+  StringRef Name = SHII::getSMCRegName(N);
+  if (Name.empty())
+    O << "cr" << N;
+  else
+    O << Name;
+}
+
+void SuperHInstPrinter::printSMFP(const MCInst *MI, unsigned OpNo,
+                                  raw_ostream &O) {
+  O << "fp" << MRI.getEncodingValue(MI->getOperand(OpNo).getReg());
 }
