@@ -1,13 +1,8 @@
 ; RUN: not llc -mtriple=sh5eb-unknown-elf -mattr=+shmedia -o /dev/null < %s 2>&1 | FileCheck %s
 
-; SHmedia code generation does not do floating-point values, structures
-; passed by value and functions with variable arguments yet. llc reports
-; an error and does not make wrong code.
-
-; CHECK: error: {{.*}}floatarg
-define i32 @floatarg(float %f) {
-  ret i32 0
-}
+; SHmedia code generation does not do structures passed by value and
+; functions with variable arguments yet. llc reports an error and does not
+; make wrong code.
 
 ; CHECK: error: {{.*}}byvalarg
 define i32 @byvalarg(ptr byval([12 x i8]) %s) {

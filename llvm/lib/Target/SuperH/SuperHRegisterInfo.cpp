@@ -179,9 +179,13 @@ static unsigned getSMAccessSize(unsigned Opc) {
     return 2;
   case SH::SM_LD_L:
   case SH::SM_ST_L:
+  case SH::SM_FLD_S:
+  case SH::SM_FST_S:
     return 4;
   case SH::SM_LD_Q:
   case SH::SM_ST_Q:
+  case SH::SM_FLD_D:
+  case SH::SM_FST_D:
     return 8;
   default:
     return 0;

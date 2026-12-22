@@ -250,10 +250,23 @@ def SMGPR : RegisterClass<"SH", [i64, i32], 64, (sequence "R%u", 0, 63)> {
                         (sequence "R%u", 24, 27), R63)];
   let AltOrderSelect = [{ return 1; }];
 }
+// The SHmedia floating-point registers. The members are in the order of
+// their numbers (for the disassembler). The allocation order puts the
+// caller-saved registers first: fr12 to fr15 and fr36 to fr63 are
+// callee-saved (GCC sh64).
+def SMFPR : RegisterClass<"SH", [f32], 32, (sequence "FR%u", 0, 63)> {
+  let AltOrders = [(add (sequence "FR%u", 0, 11), (sequence "FR%u", 16, 35),
+                        (sequence "FR%u", 12, 15),
+                        (sequence "FR%u", 36, 63))];
+  let AltOrderSelect = [{ return 1; }];
+}
+def SMDPR : RegisterClass<"SH", [f64], 64, (sequence "DR%u", 0, 62, 2)> {
+  let AltOrders = [(add (sequence "DR%u", 0, 10, 2),
+                        (sequence "DR%u", 16, 34, 2), DR12, DR14,
+                        (sequence "DR%u", 36, 62, 2))];
+  let AltOrderSelect = [{ return 1; }];
+}
 let isAllocatable = 0 in {
-def SMFPR : RegisterClass<"SH", [f32], 32, (sequence "FR%u", 0, 63)>;
-def SMDPR : RegisterClass<"SH", [f64], 64,
-                          (sequence "DR%u", 0, 62, 2)>;
 def SMFVR : RegisterClass<"SH", [v4f32], 128,
                           (sequence "FV%u", 0, 60, 4)>;
 def SMMTRX : RegisterClass<"SH", [i32], 32, (add MTRX0, MTRX16, MTRX32,

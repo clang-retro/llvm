@@ -15,9 +15,14 @@
 //  - Each argument takes one 8-byte slot: the first eight slots are r2-r9,
 //    the other slots are on the stack. A value of 4 bytes or less is in the
 //    high-address half of a stack slot on a big-endian CPU.
-//  - The result is in r2. The return address is in r18.
+//  - A named float or double goes in the next free fr0-fr11 (a double in
+//    a pair) and its slot stays unused. When these registers are full, it
+//    uses its slot: a float in the low 32 bits of the general register, a
+//    double in the full register.
+//  - The result is in r2, fr0 or dr0. The return address is in r18.
 //  - The callee saves r10-r14 (GCC keeps only their low 32 bits),
-//    r28-r35 and r44-r59. The stack pointer r15 is aligned to 8 bytes.
+//    r28-r35, r44-r59, fr12-fr15 and fr36-fr63. The stack pointer r15 is
+//    aligned to 8 bytes.
 //
 // The slot rules are the same as in SHcompact mode, so the arguments use
 // SuperHTargetLowering::analyzeSH5Arguments.
@@ -43,7 +48,14 @@ using namespace llvm;
 void SuperHTargetLowering::initSHmedia() {
   addRegisterClass(MVT::i32, &SH::SMGPRRegClass);
   addRegisterClass(MVT::i64, &SH::SMGPRRegClass);
+  const bool HasFPU = Subtarget.hasFPRegs();
+  if (HasFPU) {
+    addRegisterClass(MVT::f32, &SH::SMFPRRegClass);
+    addRegisterClass(MVT::f64, &SH::SMDPRRegClass);
+  }
   computeRegisterProperties(Subtarget.getRegisterInfo());
+  if (HasFPU)
+    initSHmediaFP();
 
   setStackPointerRegisterToSaveRestore(SH::R15);
   setBooleanContents(ZeroOrOneBooleanContent);
@@ -79,7 +91,9 @@ void SuperHTargetLowering::initSHmedia() {
           ISD::SRA_PARTS})
       setOperationAction(Op, VT, Expand);
   }
-  setOperationAction(ISD::BRCOND, MVT::Other, Expand);
+  // A branch on a boolean is "bne c,r63". It is Legal, so that a branch
+  // on a floating-point compare is not made into an FP BR_CC.
+  setOperationAction(ISD::BRCOND, MVT::Other, Legal);
   setOperationAction(ISD::BR_JT, MVT::Other, Expand);
   setOperationAction(ISD::MULHS, MVT::i64, Expand);
   setOperationAction(ISD::MULHU, MVT::i64, Expand);
@@ -112,23 +126,65 @@ void SuperHTargetLowering::initSHmedia() {
   MaxStoresPerMemmoveOptSize = 4;
 }
 
+/// Set the operation actions of the SHmedia FPU. The FPU has separate
+/// single and double instructions, so no FPSCR mode is necessary. The
+/// conversions to and from integers go through the FPU registers (fmov.ls,
+/// float.ls, ftrc.sl, fmov.sl), and the compares (fcmpeq, fcmpgt, fcmpge,
+/// fcmpun) put 0 or 1 in a general register.
+void SuperHTargetLowering::initSHmediaFP() {
+  for (MVT VT : {MVT::f32, MVT::f64}) {
+    // movi, shori and fmov.ls or fmov.qd (SuperHDAGToDAGISel).
+    setOperationAction(ISD::ConstantFP, VT, Legal);
+    // A branch on a compare becomes a compare and a branch on its result.
+    setOperationAction(ISD::BR_CC, VT, Expand);
+    setOperationAction(ISD::SELECT_CC, VT, Expand);
+    // The FPU has no unordered-or-equal and ordered-not-equal compares.
+    setCondCodeAction({ISD::SETONE, ISD::SETUEQ}, VT, Expand);
+    // The C library does these (fmod, fma, sin, ...).
+    for (unsigned Op :
+         {ISD::FREM, ISD::FMA, ISD::FSIN, ISD::FCOS, ISD::FPOW, ISD::FEXP,
+          ISD::FEXP2, ISD::FEXP10, ISD::FLOG, ISD::FLOG2, ISD::FLOG10,
+          ISD::FCEIL, ISD::FFLOOR, ISD::FTRUNC, ISD::FRINT, ISD::FNEARBYINT,
+          ISD::FROUND, ISD::FROUNDEVEN})
+      setOperationAction(Op, VT, LibCall);
+    // These become other operations or library calls.
+    for (unsigned Op :
+         {ISD::FCOPYSIGN, ISD::FSINCOS, ISD::FPOWI, ISD::FMINNUM, ISD::FMAXNUM,
+          ISD::FMINIMUM, ISD::FMAXIMUM, ISD::FP16_TO_FP, ISD::FP_TO_FP16,
+          ISD::LROUND, ISD::LLROUND, ISD::LRINT, ISD::LLRINT})
+      setOperationAction(Op, VT, Expand);
+  }
+  // A select of a floating-point value is a select (cmvne) of its bits.
+  setOperationAction(ISD::SELECT, MVT::f32, Promote);
+  AddPromotedToType(ISD::SELECT, MVT::f32, MVT::i32);
+  setOperationAction(ISD::SELECT, MVT::f64, Promote);
+  AddPromotedToType(ISD::SELECT, MVT::f64, MVT::i64);
+
+  // An unsigned i32 is a signed i64 (ftrc.sq, ftrc.dq, float.qs, float.qd).
+  for (unsigned Op : {ISD::FP_TO_UINT, ISD::UINT_TO_FP})
+    setOperationAction(Op, MVT::i32, Promote);
+  for (unsigned Op : {ISD::FP_TO_UINT, ISD::UINT_TO_FP})
+    setOperationAction(Op, MVT::i64, Expand);
+
+  setLoadExtAction(ISD::EXTLOAD, MVT::f64, MVT::f32, Expand);
+  setTruncStoreAction(MVT::f64, MVT::f32, Expand);
+}
+
 /// Assign the arguments with the SH-5 slot rules. Report an error for an
-/// argument that SHmedia code generation does not support yet: a
-/// floating-point value, a structure of more than 8 bytes or an array.
+/// argument that SHmedia code generation does not support yet: a structure
+/// of more than 8 bytes or an array.
 ///
 /// \param VTs, Flags, OrigIdx  The parts of the arguments.
-/// \param OrigTys  The IR type of each part.
 void SuperHTargetLowering::analyzeSHmediaArguments(
     CCState &State, ArrayRef<MVT> VTs, ArrayRef<ISD::ArgFlagsTy> Flags,
-    ArrayRef<unsigned> OrigIdx, ArrayRef<Type *> OrigTys, const SDLoc &DL,
-    SelectionDAG &DAG) const {
+    ArrayRef<unsigned> OrigIdx, const SDLoc &DL, SelectionDAG &DAG) const {
   for (unsigned I = 0, E = VTs.size(); I != E; ++I) {
     const bool MultiPart = I + 1 != E && OrigIdx[I + 1] == OrigIdx[I];
-    if (OrigTys[I]->isFloatingPointTy() || Flags[I].isByVal() || MultiPart) {
+    if (Flags[I].isByVal() || MultiPart) {
       DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
           DAG.getMachineFunction().getFunction(),
-          "SHmedia arguments of floating-point, structure (more than 8 "
-          "bytes) or array type are not supported yet",
+          "SHmedia arguments of structure (more than 8 bytes) or array "
+          "type are not supported yet",
           DL.getDebugLoc()));
       break;
     }
@@ -137,19 +193,10 @@ void SuperHTargetLowering::analyzeSHmediaArguments(
   analyzeSH5Arguments(State, VTs, Flags, OrigIdx, {}, Plan);
 }
 
-/// Report an error for a floating-point result, which SHmedia code
-/// generation does not support yet.
-static void checkSHmediaResult(SelectionDAG &DAG, const SDLoc &DL, Type *Ty) {
-  if (Ty && Ty->isFloatingPointTy())
-    DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
-        DAG.getMachineFunction().getFunction(),
-        "SHmedia floating-point results are not supported yet",
-        DL.getDebugLoc()));
-}
-
 /// Copy the arguments of an SHmedia function out of the registers and the
-/// stack. A register argument is a copy from its 64-bit register (i32 or
-/// i64). A stack argument is a load from its slot.
+/// stack. A register argument is a copy from its register: a 64-bit
+/// general register (i32 or i64), or an FPU register. A stack argument is
+/// a load from its slot.
 SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
     SDValue Chain, bool IsVarArg, const SmallVectorImpl<ISD::InputArg> &Ins,
     const SDLoc &DL, SelectionDAG &DAG,
@@ -162,22 +209,19 @@ SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
         MF.getFunction(),
         "SHmedia functions with variable arguments are not supported yet",
         DL.getDebugLoc()));
-  checkSHmediaResult(DAG, DL, MF.getFunction().getReturnType());
 
   SmallVector<MVT, 16> VTs;
   SmallVector<ISD::ArgFlagsTy, 16> Flags;
   SmallVector<unsigned, 16> OrigIdx;
-  SmallVector<Type *, 16> OrigTys;
   for (const ISD::InputArg &In : Ins) {
     VTs.push_back(In.VT);
     Flags.push_back(In.Flags);
     OrigIdx.push_back(In.OrigArgIndex);
-    OrigTys.push_back(In.OrigTy);
   }
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(MF.getFunction().getCallingConv(), IsVarArg, MF, ArgLocs,
                  *DAG.getContext());
-  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, OrigTys, DL, DAG);
+  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, DL, DAG);
 
   for (const CCValAssign &VA : ArgLocs) {
     // An unsupported argument (see analyzeSHmediaArguments) is undefined.
@@ -187,7 +231,8 @@ SDValue SuperHTargetLowering::lowerSHmediaFormalArguments(
     }
     SDValue V;
     if (VA.isRegLoc()) {
-      Register VReg = RegInfo.createVirtualRegister(&SH::SMGPRRegClass);
+      Register VReg =
+          RegInfo.createVirtualRegister(getRegClassFor(VA.getLocVT()));
       RegInfo.addLiveIn(VA.getLocReg(), VReg);
       V = DAG.getCopyFromReg(Chain, DL, VReg, VA.getLocVT());
     } else {
@@ -218,21 +263,18 @@ SuperHTargetLowering::lowerSHmediaCall(CallLoweringInfo &CLI,
   SDValue Callee = CLI.Callee;
   MachineFunction &MF = DAG.getMachineFunction();
   CLI.IsTailCall = false;
-  checkSHmediaResult(DAG, DL, CLI.RetTy);
 
   SmallVector<MVT, 16> VTs;
   SmallVector<ISD::ArgFlagsTy, 16> Flags;
   SmallVector<unsigned, 16> OrigIdx;
-  SmallVector<Type *, 16> OrigTys;
   for (const ISD::OutputArg &Out : Outs) {
     VTs.push_back(Out.VT);
     Flags.push_back(Out.Flags);
     OrigIdx.push_back(Out.OrigArgIndex);
-    OrigTys.push_back(Out.OrigTy);
   }
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
-  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, OrigTys, DL, DAG);
+  analyzeSHmediaArguments(CCInfo, VTs, Flags, OrigIdx, DL, DAG);
   unsigned NumBytes = alignTo(CCInfo.getStackSize(), 8);
 
   Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
@@ -288,7 +330,7 @@ SuperHTargetLowering::lowerSHmediaCall(CallLoweringInfo &CLI,
   Chain = DAG.getCALLSEQ_END(Chain, NumBytes, 0, Glue, DL);
   Glue = Chain.getValue(1);
 
-  // The result is in r2.
+  // The result is in r2, fr0 or dr0.
   SmallVector<CCValAssign, 4> RVLocs;
   CCState RVInfo(CLI.CallConv, CLI.IsVarArg, MF, RVLocs, *DAG.getContext());
   RVInfo.AnalyzeCallResult(Ins, getRetCC());
@@ -302,7 +344,8 @@ SuperHTargetLowering::lowerSHmediaCall(CallLoweringInfo &CLI,
   return Chain;
 }
 
-/// Return from an SHmedia function: copy the result to r2, then SM_RET
+/// Return from an SHmedia function: copy the result to r2, fr0 or dr0, then
+/// SM_RET
 /// (ptabs r18 and blink). The epilogue restores r18 before the return.
 SDValue SuperHTargetLowering::lowerSHmediaReturn(
     SDValue Chain, const SmallVectorImpl<ISD::OutputArg> &Outs,

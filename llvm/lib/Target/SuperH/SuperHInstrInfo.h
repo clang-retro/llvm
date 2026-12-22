@@ -141,9 +141,16 @@ public:
                         const DebugLoc &DL, Register Dst, Register Base,
                         int64_t Offset) const;
 
+  /// Return the SHmedia register class of the physical register Reg.
+  static const TargetRegisterClass *getSMRegClass(MCRegister Reg);
+
 private:
-  /// Copy, store or load an SHmedia general register. Return false if the
-  /// registers are not SHmedia general registers.
+  /// Return the SHmedia store and load opcodes that spill a register of RC.
+  static std::pair<unsigned, unsigned>
+  getSMSpillOpcodes(const TargetRegisterClass *RC);
+
+  /// Copy an SHmedia register (general or floating-point). Return false if
+  /// no SHmedia instruction copies the pair.
   bool copySMRegister(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
                       const DebugLoc &DL, Register DestReg, Register SrcReg,
                       bool KillSrc) const;
