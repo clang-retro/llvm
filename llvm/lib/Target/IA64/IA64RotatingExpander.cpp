@@ -241,6 +241,14 @@ bool IA64RotatingExpander::analyze() {
     for (MachineInstr *MI : ExitChain)
       ExitPreds.push_back(MI->getOperand(0).getReg());
     CondLiveOut = hasUseAfterLoop(ExitPreds.front());
+    // br.wtop puts 0 in p16, so p(15+L) is 0 at the start of each iteration
+    // in which p(16+L), the predicate of the last stage, is 1.
+    OrChain = ExitChain.size() > 1 &&
+              IA64InstrInfo::getPredicatedOrCompareOpcode(
+                  ExitChain.front()->getOpcode()) &&
+              llvm::all_of(llvm::drop_begin(ExitChain), [](MachineInstr *MI) {
+                return IA64::getParCmpType(MI->getDesc()) == IA64::ParCmpOr;
+              });
   }
   for (MachineBasicBlock *Pred : Loop.predecessors()) {
     if (Pred == &Loop)
@@ -545,6 +553,10 @@ IA64RotatingExpander::rewriteBody(SmallVectorImpl<MachineInstr *> &New) {
     unsigned OldIdx;
     unsigned Opc = TII.getPredicatedOpcode(*MI, OldIdx);
     assert(Opc && "analyze() accepted an instruction without a predicate");
+    // The target of the first compare is 0 when it runs: an or-type
+    // compare gives the same result, in the group of the other compares.
+    if (OrChain && MI == ExitChain.front())
+      Opc = IA64InstrInfo::getPredicatedOrCompareOpcode(MI->getOpcode());
     Register Old;
     if (OldIdx) {
       Register Dst = MI->getOperand(0).getReg();

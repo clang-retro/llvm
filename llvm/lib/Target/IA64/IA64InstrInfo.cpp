@@ -1125,6 +1125,29 @@ bool IA64InstrInfo::getLoopConditionChain(
   return false;
 }
 
+/// Map the plain compare \p Opc to the predicated form of its or-type
+/// parallel compare.
+unsigned IA64InstrInfo::getPredicatedOrCompareOpcode(unsigned Opc) {
+  unsigned Or;
+  switch (Opc) {
+  case IA64::CMPEQ:
+    Or = IA64::CMPEQ_OR;
+    break;
+  case IA64::CMPEQI:
+    Or = IA64::CMPEQI_OR;
+    break;
+  case IA64::CMPNE:
+    Or = IA64::CMPNE_OR;
+    break;
+  case IA64::CMPNEI:
+    Or = IA64::CMPNEI_OR;
+    break;
+  default:
+    return 0;
+  }
+  return IA64::getPredFormByBase(Or)->Pred;
+}
+
 unsigned IA64InstrInfo::getSpeculativeLoadOpcode(unsigned Opc) {
   switch (Opc) {
   case IA64::LD1:

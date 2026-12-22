@@ -143,6 +143,11 @@ public:
   /// Return the speculative form (ld.s) of the load \p Opc, or 0.
   static unsigned getSpeculativeLoadOpcode(unsigned Opc);
 
+  /// Return the predicated or-type parallel compare (cmp.eq.or) that has the
+  /// same relation as the plain compare \p Opc, or 0. The two predicated
+  /// forms have the same operands.
+  static unsigned getPredicatedOrCompareOpcode(unsigned Opc);
+
   /// Find the instructions in \p BB that compute the loop condition \p P:
   /// a plain compare, then up to three parallel compares (cmp.and, cmp.or)
   /// that each read the predicate of the instruction before. Each predicate

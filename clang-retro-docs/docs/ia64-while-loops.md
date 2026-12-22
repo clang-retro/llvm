@@ -112,9 +112,44 @@ The backend makes the `or` a compare and a parallel compare. Example
 
 The kernel is two instruction groups: one element each 2 cycles.
 
+### Loops that skip characters
+
+A loop that skips some characters, such as spaces and tabs, exits in a
+`switch`. Its latch only goes back to the header:
+
+```
+header: c = load p; switch c, end [' ', latch; '\t', latch]
+latch:  p2 = p + 1; br header
+```
+
+- If all of the cases go to one block, and the switch has 4 cases or
+  fewer, the pass changes the switch to a compare for each case and an
+  `or`.
+- If the latch only goes back to the header, and it has no instruction
+  that can fault or has side effects, the pass moves the latch into the
+  header. The loop then has one block and one exit.
+
+The loop condition is then an `or` of compares. `br.wtop` puts 0 in
+`p16`, so the target `p(15+L)` of the loop condition is 0 when the
+compares run. Thus the first compare is also a parallel compare
+(`cmp.eq.or`), and all of the compares go in one instruction group:
+
+```
+.LBB0_2:
+        (p17) chk.s.m r33, .LBB0_6
+        (p17) cmp.eq.or p16, p0 = 32, r33
+        ld1.s r32 = [r9], 1
+        (p17) cmp.eq.or p16, p0 = 9, r33
+        (p16) br.wtop.sptk .LBB0_2
+```
+
+The kernel is one instruction group: one element each cycle.
+
 `-mllvm -ia64-loop-exit-merge=false` disables the pass.
 `-mllvm -ia64-loop-exit-merge-max=N` sets the maximum number of
 instructions to move.
+`-mllvm -ia64-loop-exit-merge-max-cases=N` sets the maximum number of
+cases of a switch to change.
 
 ## Speculation and recovery
 
@@ -168,8 +203,9 @@ iteration, and a Ski test can compare its results with the plain loop.
   and a varargs callee can store them with `st8`, which causes a NaT
   consumption fault. Thus the epilogue of a function with such a loop
   writes 0 to each rotating general register.
-- The compare and the parallel compares of the loop condition need two
-  instruction groups.
+- A loop condition that is an "and" of compares (`strchr`) needs two
+  instruction groups: the compare, then the parallel compares. An "or"
+  of compares needs one group.
 - If a general register value of a speculative stage is NaT and the
   register allocator spills it with `st8`, the store causes a NaT
   consumption fault. Kernels are small, so the allocator usually does
