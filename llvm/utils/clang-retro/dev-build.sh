@@ -22,7 +22,8 @@
 # latest main commit (the llvm-devcache release, which
 # .github/workflows/clang-retro-devcache.yml fills). Thus a new checkout
 # compiles only the files that are different from main. The cache works
-# only on a Linux host with the same clang as CI (Ubuntu 24.04, clang 18).
+# only on a Linux host with the same clang and libstdc++ as CI (Ubuntu
+# 24.04: clang 18 and GCC 13).
 #
 # With no NINJA-TARGET, the script builds DEV_TOOLS: clang, lld, llc, opt,
 # llvm-mc, the object tools and the lit test tools.
@@ -44,6 +45,10 @@
 #              is empty, 2 to add it to CCACHE_DIR always (after main
 #              changed a lot), 0 to never download it
 #   CMAKE      cmake 3.31 or later (default: cmake)
+#   GCC_DIR    the GCC installation whose libstdc++ clang uses (default:
+#              /usr/lib/gcc/x86_64-linux-gnu/13 when it exists). CI has
+#              more than one GCC, and clang takes the newest, so the script
+#              names one. Set it empty to let clang select.
 set -e
 
 # Locate the source tree and set the defaults.
@@ -64,11 +69,12 @@ DEV_TOOLS="clang lld llc opt llvm-mc llvm-objdump llvm-readobj llvm-readelf
 # The cache settings must be the same in CI and in local builds, because
 # the hash of each object includes them. BASEDIR makes the paths in the
 # hash relative to the checkout, so that a checkout in a different
-# directory gets the same hashes. The compiler is compared by its
-# contents, not by its time stamp.
+# directory gets the same hashes. The compiler is compared by its version
+# text, not by its file, because the runner images and Ubuntu can have
+# different builds of the same clang.
 export CCACHE_DIR=${CCACHE_DIR:-$HOME/.cache/clang-retro-ccache}
 export CCACHE_BASEDIR=$LLVM_SRC
-export CCACHE_COMPILERCHECK=content
+export CCACHE_COMPILERCHECK='%compiler% --version'
 export CCACHE_DEPEND=1
 export CCACHE_SLOPPINESS=pch_defines,time_macros,include_file_mtime,include_file_ctime
 export CCACHE_MAXSIZE=${CCACHE_MAXSIZE:-5G}
@@ -117,7 +123,13 @@ seed_cache() {
   fi
 }
 
-command -v ccache >/dev/null || { echo "dev-build.sh: install ccache" >&2; exit 1; }
+for tool in ccache zstd curl ninja; do
+  command -v $tool >/dev/null || { echo "dev-build.sh: install $tool" >&2; exit 1; }
+done
+if [ -z "${GCC_DIR+x}" ] && [ -d /usr/lib/gcc/x86_64-linux-gnu/13 ]; then
+  GCC_DIR=/usr/lib/gcc/x86_64-linux-gnu/13
+fi
+gcc_flag=${GCC_DIR:+--gcc-install-dir=$GCC_DIR}
 EXPERIMENTAL_TARGETS=${EXPERIMENTAL_TARGETS-$(experimental_targets)}
 seed_cache
 
@@ -133,6 +145,7 @@ if [ ! -f "$BUILD/build.ninja" ]; then
     -DLLVM_TARGETS_TO_BUILD="$TARGETS" \
     -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD="$EXPERIMENTAL_TARGETS" \
     -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+    -DCMAKE_C_FLAGS="$gcc_flag" -DCMAKE_CXX_FLAGS="$gcc_flag" \
     -DLLVM_USE_LINKER=lld \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     -DLLVM_INCLUDE_BENCHMARKS=OFF -DLLVM_INCLUDE_EXAMPLES=OFF \
