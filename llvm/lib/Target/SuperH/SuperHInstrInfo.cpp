@@ -137,11 +137,9 @@ void SuperHInstrInfo::storeRegToStackSlot(
       MFI.getObjectAlign(FrameIndex));
   RegState KillFlag = getKillRegState(IsKill);
 
-  // SHmedia: st.q, 8 bytes for an i32 or an i64 value.
+  // SHmedia: st.q (8 bytes for an i32 or an i64 value), fst.s or fst.d.
   if (STI.inSHmedia()) {
-    assert(SH::SMGPRRegClass.hasSubClassEq(RC) &&
-           "cannot spill this SHmedia register class");
-    BuildMI(MBB, MI, DL, get(SH::SM_ST_Q))
+    BuildMI(MBB, MI, DL, get(getSMSpillOpcodes(RC).first))
         .addFrameIndex(FrameIndex)
         .addImm(0)
         .addReg(SrcReg, KillFlag)
@@ -197,11 +195,9 @@ void SuperHInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       MachineMemOperand::MOLoad, MFI.getObjectSize(FrameIndex),
       MFI.getObjectAlign(FrameIndex));
 
-  // SHmedia: ld.q.
+  // SHmedia: ld.q, fld.s or fld.d.
   if (STI.inSHmedia()) {
-    assert(SH::SMGPRRegClass.hasSubClassEq(RC) &&
-           "cannot reload this SHmedia register class");
-    BuildMI(MBB, MI, DL, get(SH::SM_LD_Q), DestReg)
+    BuildMI(MBB, MI, DL, get(getSMSpillOpcodes(RC).second), DestReg)
         .addFrameIndex(FrameIndex)
         .addImm(0)
         .addMemOperand(MMO)
@@ -245,6 +241,8 @@ Register SuperHInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
   case SH::MOVL_LDD12:
   case SH::FMOVS_LDD12:
   case SH::SM_LD_Q:
+  case SH::SM_FLD_S:
+  case SH::SM_FLD_D:
     if (MI.getOperand(1).isFI() && MI.getOperand(2).isImm() &&
         MI.getOperand(2).getImm() == 0) {
       FrameIndex = MI.getOperand(1).getIndex();
@@ -269,7 +267,10 @@ Register SuperHInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
                                              int &FrameIndex) const {
   switch (MI.getOpcode()) {
   case SH::SM_ST_Q:
-    // st.q: the base, the displacement, then the stored register.
+  case SH::SM_FST_S:
+  case SH::SM_FST_D:
+    // st.q, fst.s and fst.d: the base, the displacement, then the stored
+    // register.
     if (MI.getOperand(0).isFI() && MI.getOperand(1).isImm() &&
         MI.getOperand(1).getImm() == 0) {
       FrameIndex = MI.getOperand(0).getIndex();

@@ -988,6 +988,9 @@ void SuperHTargetLowering::analyzeSH5Arguments(
                                          CCValAssign::Full));
         FPCount += 2;
         SkipSlot();
+      } else if (Slot < NumSlotRegs && Subtarget.inSHmedia()) {
+        // SHmedia code writes the full register (fmov.dq).
+        TakeSlot(I, VT, MVT::i64, CCValAssign::BCvt);
       } else if (Slot < NumSlotRegs) {
         TakeImage(I, 1, 8);
       } else {

@@ -292,12 +292,14 @@ private:
   /// Set the legal types and the operation actions of SHmedia mode.
   void initSHmedia();
 
+  /// Set the SHmedia floating-point actions.
+  void initSHmediaFP();
+
   /// Assign the arguments of an SHmedia call or function. Report an error
   /// for the arguments that SHmedia code generation does not support yet.
   void analyzeSHmediaArguments(CCState &State, ArrayRef<MVT> VTs,
                                ArrayRef<ISD::ArgFlagsTy> Flags,
-                               ArrayRef<unsigned> OrigIdx,
-                               ArrayRef<Type *> OrigTys, const SDLoc &DL,
+                               ArrayRef<unsigned> OrigIdx, const SDLoc &DL,
                                SelectionDAG &DAG) const;
 
   /// Copy the arguments of an SHmedia function out of the registers and

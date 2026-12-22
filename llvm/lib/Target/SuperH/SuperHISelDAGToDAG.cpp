@@ -449,13 +449,29 @@ bool SuperHDAGToDAGISel::selectSMAddr(SDValue N, SDValue &Base, SDValue &Disp,
   return true;
 }
 
-/// Make the constant V: "movi" with the high 16 bits (signed), then one
-/// "shori" for each further 16 bits. An i32 constant is sign-extended, so
-/// it takes at most two instructions.
-SDNode *SuperHDAGToDAGISel::makeSMConstant(int64_t V, const SDLoc &DL, MVT VT) {
+/// Return the number of movi and shori instructions that make V.
+static unsigned getSMConstantParts(int64_t V) {
   unsigned Parts = 1;
   while (Parts < 4 && !isIntN(16 * Parts, V))
     ++Parts;
+  return Parts;
+}
+
+/// Make the constant V: "movi" with the high 16 bits (signed), then one
+/// "shori" for each further 16 bits. An i32 constant is sign-extended, so
+/// it takes at most two instructions. A value with many low zero bits (for
+/// example a double constant) is a shorter constant and "shlli", as GCC
+/// does.
+SDNode *SuperHDAGToDAGISel::makeSMConstant(int64_t V, const SDLoc &DL, MVT VT) {
+  const unsigned Parts = getSMConstantParts(V);
+  if (V != 0 && Parts > 1) {
+    const unsigned Zeros = llvm::countr_zero(uint64_t(V));
+    const int64_t Short = V >> Zeros;
+    if (getSMConstantParts(Short) + 1 < Parts)
+      return CurDAG->getMachineNode(
+          SH::SM_SHLLI, DL, VT, SDValue(makeSMConstant(Short, DL, VT), 0),
+          CurDAG->getTargetConstant(Zeros, DL, MVT::i64));
+  }
   SDNode *R = CurDAG->getMachineNode(
       SH::SM_MOVI, DL, VT,
       CurDAG->getSignedTargetConstant(SignExtend64<16>(V >> (16 * (Parts - 1))),
@@ -515,6 +531,21 @@ bool SuperHDAGToDAGISel::selectSHmedia(SDNode *N) {
       return true;
     }
     ReplaceNode(N, makeSMConstant(V, DL, VT));
+    return true;
+  }
+  case ISD::ConstantFP: {
+    // The bits of the constant in a general register (movi and shori, or
+    // r63 for +0.0), then fmov.ls or fmov.qd, as GCC does.
+    const bool IsDouble = N->getSimpleValueType(0) == MVT::f64;
+    const MVT IntVT = IsDouble ? MVT::i64 : MVT::i32;
+    APInt Bits = cast<ConstantFPSDNode>(N)->getValueAPF().bitcastToAPInt();
+    SDValue Int =
+        Bits.isZero()
+            ? CurDAG->getCopyFromReg(CurDAG->getEntryNode(), DL, SH::R63, IntVT)
+            : SDValue(makeSMConstant(Bits.getSExtValue(), DL, IntVT), 0);
+    ReplaceNode(
+        N, CurDAG->getMachineNode(IsDouble ? SH::SM_FMOV_QD : SH::SM_FMOV_LS,
+                                  DL, N->getSimpleValueType(0), Int));
     return true;
   }
   case ISD::GlobalAddress:

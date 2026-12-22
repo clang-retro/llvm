@@ -130,7 +130,7 @@ bool SuperHSHmediaFrameLowering::spillCalleeSavedRegisters(
     if (!MRI.isLiveIn(Reg))
       MBB.addLiveIn(Reg);
     TII.storeRegToStackSlot(MBB, MI, Reg, true, I.getFrameIdx(),
-                            &SH::SMGPRRegClass, Register(),
+                            SuperHInstrInfo::getSMRegClass(Reg), Register(),
                             MachineInstr::FrameSetup);
   }
   return true;
@@ -143,8 +143,8 @@ bool SuperHSHmediaFrameLowering::restoreCalleeSavedRegisters(
   const SuperHInstrInfo &TII = *STI.getInstrInfo();
   for (const CalleeSavedInfo &I : CSI)
     TII.loadRegFromStackSlot(MBB, MI, I.getReg(), I.getFrameIdx(),
-                             &SH::SMGPRRegClass, Register(), 0,
-                             MachineInstr::FrameDestroy);
+                             SuperHInstrInfo::getSMRegClass(I.getReg()),
+                             Register(), 0, MachineInstr::FrameDestroy);
   return true;
 }
 

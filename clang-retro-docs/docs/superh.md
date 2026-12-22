@@ -96,9 +96,9 @@ SuperH ABI.
   (our own code). Refer to
   [SuperH code generation](superh-codegen.md#sh-5-shcompact).
 - The code generator makes SHmedia code for the SH-5 (`-m5-32media`):
-  integers, 64-bit integers, pointers and small structures. The code links
-  and runs with GCC objects. Floating point, large structures and
-  variable arguments are later work. Refer to
+  integers, 64-bit integers, pointers, `float`, `double` and small
+  structures. The code links and runs with GCC objects. Large structures
+  and variable arguments are later work. Refer to
   [SuperH code generation](superh-codegen.md#sh-5-shmedia).
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and

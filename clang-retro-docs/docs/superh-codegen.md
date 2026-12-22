@@ -249,9 +249,10 @@ GCC 6 (`sh64-elf -m5-32media`).
 | Item | SHmedia ABI |
 | --- | --- |
 | Integer arguments | `r2` to `r9`, then 8-byte stack slots. On a big-endian CPU, a 4-byte value is at offset 4 of its slot. |
-| Result | `r2` |
+| Floating-point arguments | The next free `fr0` to `fr11` for a `float`, the next free pair `dr0` to `dr10` for a `double`. A `float` uses the free odd half of a pair. The slot of the argument stays unused. When these registers are full, the argument uses its slot: the low 32 bits of the general register for a `float`, all 64 bits for a `double`, or the stack. These are the SHcompact rules. |
+| Result | `r2`, `fr0` (`float`) or `dr0` (`double`) |
 | Return address | `r18` |
-| Callee-saved registers | `r10` to `r14`, `r18`, `r28` to `r35`, `r44` to `r59` |
+| Callee-saved registers | `r10` to `r14`, `r18`, `r28` to `r35`, `r44` to `r59`, `fr12` to `fr15`, `fr36` to `fr63` |
 | Frame pointer | `r14` |
 | Stack pointer | `r15`. The stack stays aligned to 8 bytes. |
 | Reserved registers | `r16`, `r17`, `r24` to `r27` (as GCC) and `r63` (always zero) |
@@ -267,10 +268,22 @@ Code examples:
 | Address of a symbol | `movi ((_x >> 16) & 65535),r0` then `shori (_x & 65535),r0` |
 | Copy | `add r2,r63,r3` |
 | Branch | `pt .L1,tr0` then `bgt r2,r3,tr0` (also `beq`, `bne`, `bge`, `bgtu`, `bgeu`, `beqi`, `bnei`) |
+| `float` constant | `movi 16320,r0`, `shori 0,r0` then `fmov.ls r0,fr0` (1.5) |
+| `double` constant | `movi 1,r0`, `shlli r0,62,r0` then `fmov.qd r0,dr0` (2.0) |
+| `int` to `float` | `fmov.ls r2,fr0` then `float.ls fr0,fr0` |
+| `double` to `int` | `ftrc.dl dr0,fr0` then `fmov.sl fr0,r2` |
+| Floating-point compare | `fcmpgt.d dr0,dr2,r2` (0 or 1). Also `fcmpeq`, `fcmpge` and `fcmpun`. |
 
 The SHmedia code uses only the branch target register `tr0`. The
-prologue saves each callee-saved register with `st.q` (64 bits). GCC saves
-only the low 32 bits of `r10` to `r14`. The two methods are compatible.
+prologue saves each callee-saved general register with `st.q` (64 bits)
+and each callee-saved floating-point pair with `fst.d`. GCC saves only the
+low 32 bits of `r10` to `r14`. The two methods are compatible.
+
+The FPU has separate single-precision and double-precision instructions,
+so the SHmedia code does not change `FPSCR`. An unsigned 32-bit
+conversion uses the 64-bit conversion (`ftrc.dq`, `float.qd`). A select of
+a floating-point value is `cmvne` on its bits. `fmod`, `fma`, `sin` and
+the rounding functions are calls to the C library.
 
 The SHmedia code and the GCC objects link and run together. The functions
 of the SHmedia assembler, the `.cranges` section and the `STO_SH5_ISA32`
@@ -279,8 +292,10 @@ symbol flag are the same as for assembly code. Refer to
 
 Limits (later work):
 
-- Floating-point values. A function with a `float` or `double` argument
-  or result gives an error.
+- `-m5-32media-nofpu`. The floating-point operations are calls to the
+  soft-float routines of compiler-rt, which do not have an SHmedia version
+  yet.
+- Complex numbers are not checked against GCC.
 - Structures of more than 8 bytes as arguments, and functions with
   variable arguments. These give an error. A call to a function with
   variable arguments, for example `printf`, is permitted.
@@ -288,8 +303,8 @@ Limits (later work):
 - Division. The code calls the compiler-rt division routines, which do
   not have an SHmedia version yet.
 - Calls between SHmedia and SHcompact functions.
-- Optimizations: `pt` out of loops, indexed loads (`ldx`), and more than
-  one branch target register.
+- Optimizations: `pt` out of loops, indexed loads (`ldx`, `fldx`), `fmac`
+  and more than one branch target register.
 
 GCC 6.5 cannot make SHmedia code without a correction: GCC 6 inverted a
 test in `sh_legitimate_constant_p`, and the compiler stops at each symbol
@@ -392,8 +407,9 @@ SH-5 simulator of GDB 8.1.1. These are the last releases with the SH-5.
 The script corrects a defect of the simulator: it converted the
 single-precision FPU registers between `float` and `double`. It also
 corrects the SHmedia constants of GCC 6.5. Then `run.sh` runs the ABI
-test. `MODE=media` runs the SHmedia test (integers, pointers and small
-structures):
+test. `MODE=media` runs the SHmedia test (integers, pointers, `float`,
+`double` and structures of 8 bytes or less). It also runs `fp.c`, which
+prints the results of floating-point arithmetic, conversions and compares:
 
 ```sh
 llvm/utils/clang-retro/superh-sh5/build-tools.sh $HOME/sh5-tools

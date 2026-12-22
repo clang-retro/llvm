@@ -9,8 +9,10 @@
 # and compares the output with the reference. It does this in the two byte
 # orders. All the SHcompact programs use the SHcompact trampolines of
 # compiler-rt (superh/sh5_trampolines.S), which clang builds. The SHmedia
-# programs use the "int" types of gen.py (no floating point, no structure
-# of more than 8 bytes, no variable arguments).
+# programs use the "media" types of gen.py (no structure of more than 8
+# bytes, no variable arguments). In SHmedia mode, the script also builds
+# fp.c (floating-point arithmetic, conversions and compares) with GCC and
+# clang and compares the output.
 #
 # Environment:
 #   CLANG  the clang to test (default: clang in PATH)
@@ -45,7 +47,7 @@ link_run() {
 # The options of each mode, the start-up code and the types of gen.py.
 case $MODE in
 compact) MOPT=-m5-compact; CRT0=crt0.s; TYPES=all ;;
-media) MOPT=-m5-32media; CRT0=crt0-media.s; TYPES=int ;;
+media) MOPT=-m5-32media; CRT0=crt0-media.s; TYPES=media ;;
 *) echo "MODE must be compact or media"; exit 2 ;;
 esac
 
@@ -86,5 +88,30 @@ for endian in b l; do
     done
   done
 done
+
+# The floating-point program (SHmedia mode).
+if [ $MODE = media ]; then
+  for endian in b l; do
+    if [ $endian = b ]; then GF="$MOPT -mb"; T=sheb-unknown-elf
+    else GF="$MOPT -ml"; T=sh-unknown-elf; fi
+    d=$OUT/fp$endian
+    mkdir -p "$d"
+    EXTRA=
+    $GCC $GF -c "$HERE/$CRT0" -o "$d/crt0.o" &&
+      $GCC $GF -O2 -c "$HERE/lib.c" -o "$d/lib.o" &&
+      $GCC $GF -O2 -fno-math-errno -c "$HERE/fp.c" -o "$d/fp.gcc.o" || exit 1
+    ref=$(link_run "$d" "$d/fp.gcc.o")
+    [ -n "$ref" ] || { echo "FAIL fp $endian: no reference output"; exit 1; }
+    for o in -O0 -O2; do
+      if $CLANG --target=$T $MOPT $o -fno-math-errno -c "$HERE/fp.c" \
+           -o "$d/fp$o.o" &&
+         [ "$(link_run "$d" "$d/fp$o.o")" == "$ref" ]; then
+        pass=$((pass + 1))
+      else
+        echo "FAIL fp $endian $o"; fail=$((fail + 1))
+      fi
+    done
+  done
+fi
 echo "pass=$pass fail=$fail"
 [ "$fail" -eq 0 ]

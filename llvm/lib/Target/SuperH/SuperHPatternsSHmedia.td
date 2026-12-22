@@ -253,6 +253,8 @@ multiclass SMBranch<ValueType VT> {
 }
 defm : SMBranch<i32>;
 defm : SMBranch<i64>;
+// A branch on a boolean (for example a floating-point compare).
+def : Pat<(brcond i32:$c, bb:$d), (SM_BCC 1, $c, (i32 R63), bb:$d)>;
 
 // Loads. ld.l, ld.w and ld.b sign-extend; ld.uw and ld.ub zero-extend. The
 // address is a base register (i32) and a displacement (i64).
@@ -292,5 +294,100 @@ def : Pat<(truncstorei32 i64:$v, (smaddr4 i32:$b, smsimm10x4:$d)),
           (SM_ST_L $b, smsimm10x4:$d, $v)>;
 def : Pat<(store i64:$v, (smaddr8 i32:$b, smsimm10x8:$d)),
           (SM_ST_Q $b, smsimm10x8:$d, $v)>;
+
+//===----------------------------------------------------------------------===//
+// Floating point (SuperHTargetLowering::initSHmediaFP)
+//===----------------------------------------------------------------------===//
+
+// The arithmetic of each precision.
+multiclass SMFPArith<ValueType VT, Instruction Add, Instruction Sub,
+                     Instruction Mul, Instruction Div, Instruction Neg,
+                     Instruction Abs, Instruction Sqrt> {
+  def : Pat<(fadd VT:$a, VT:$b), (Add $a, $b)>;
+  def : Pat<(fsub VT:$a, VT:$b), (Sub $a, $b)>;
+  def : Pat<(fmul VT:$a, VT:$b), (Mul $a, $b)>;
+  def : Pat<(fdiv VT:$a, VT:$b), (Div $a, $b)>;
+  def : Pat<(fneg VT:$a), (Neg $a)>;
+  def : Pat<(fabs VT:$a), (Abs $a)>;
+  def : Pat<(fsqrt VT:$a), (Sqrt $a)>;
+}
+defm : SMFPArith<f32, SM_FADD_S, SM_FSUB_S, SM_FMUL_S, SM_FDIV_S, SM_FNEG_S,
+                 SM_FABS_S, SM_FSQRT_S>;
+defm : SMFPArith<f64, SM_FADD_D, SM_FSUB_D, SM_FMUL_D, SM_FDIV_D, SM_FNEG_D,
+                 SM_FABS_D, SM_FSQRT_D>;
+
+// The compares give 0 or 1 in a general register. The FPU has "equal",
+// "greater than", "greater or equal" and "unordered". The other conditions
+// swap the operands or invert the result (xori 1). SETONE and SETUEQ are
+// expanded.
+multiclass SMFPSetCC<ValueType VT, Instruction Eq, Instruction Gt,
+                     Instruction Ge, Instruction Un> {
+  foreach CC = [SETOEQ, SETEQ] in
+  def : Pat<(i32 (setcc VT:$a, VT:$b, CC)), (Eq $a, $b)>;
+  foreach CC = [SETOGT, SETGT] in
+  def : Pat<(i32 (setcc VT:$a, VT:$b, CC)), (Gt $a, $b)>;
+  foreach CC = [SETOGE, SETGE] in
+  def : Pat<(i32 (setcc VT:$a, VT:$b, CC)), (Ge $a, $b)>;
+  foreach CC = [SETOLT, SETLT] in
+  def : Pat<(i32 (setcc VT:$a, VT:$b, CC)), (Gt $b, $a)>;
+  foreach CC = [SETOLE, SETLE] in
+  def : Pat<(i32 (setcc VT:$a, VT:$b, CC)), (Ge $b, $a)>;
+  def : Pat<(i32 (setcc VT:$a, VT:$b, SETUO)), (Un $a, $b)>;
+  def : Pat<(i32 (setcc VT:$a, VT:$b, SETO)), (SM_XORI (Un $a, $b), 1)>;
+  foreach CC = [SETUNE, SETNE] in
+  def : Pat<(i32 (setcc VT:$a, VT:$b, CC)), (SM_XORI (Eq $a, $b), 1)>;
+  def : Pat<(i32 (setcc VT:$a, VT:$b, SETUGT)), (SM_XORI (Ge $b, $a), 1)>;
+  def : Pat<(i32 (setcc VT:$a, VT:$b, SETUGE)), (SM_XORI (Gt $b, $a), 1)>;
+  def : Pat<(i32 (setcc VT:$a, VT:$b, SETULT)), (SM_XORI (Ge $a, $b), 1)>;
+  def : Pat<(i32 (setcc VT:$a, VT:$b, SETULE)), (SM_XORI (Gt $a, $b), 1)>;
+
+  // A branch on an inverted compare is "beq" on the compare.
+  foreach CC = [SETUNE, SETNE] in
+  def : Pat<(brcond (i32 (setcc VT:$a, VT:$b, CC)), bb:$d),
+            (SM_BCC 0, (Eq $a, $b), (i32 R63), bb:$d)>;
+  def : Pat<(brcond (i32 (setcc VT:$a, VT:$b, SETO)), bb:$d),
+            (SM_BCC 0, (Un $a, $b), (i32 R63), bb:$d)>;
+  def : Pat<(brcond (i32 (setcc VT:$a, VT:$b, SETUGT)), bb:$d),
+            (SM_BCC 0, (Ge $b, $a), (i32 R63), bb:$d)>;
+  def : Pat<(brcond (i32 (setcc VT:$a, VT:$b, SETUGE)), bb:$d),
+            (SM_BCC 0, (Gt $b, $a), (i32 R63), bb:$d)>;
+  def : Pat<(brcond (i32 (setcc VT:$a, VT:$b, SETULT)), bb:$d),
+            (SM_BCC 0, (Ge $a, $b), (i32 R63), bb:$d)>;
+  def : Pat<(brcond (i32 (setcc VT:$a, VT:$b, SETULE)), bb:$d),
+            (SM_BCC 0, (Gt $a, $b), (i32 R63), bb:$d)>;
+}
+defm : SMFPSetCC<f32, SM_FCMPEQ_S, SM_FCMPGT_S, SM_FCMPGE_S, SM_FCMPUN_S>;
+defm : SMFPSetCC<f64, SM_FCMPEQ_D, SM_FCMPGT_D, SM_FCMPGE_D, SM_FCMPUN_D>;
+
+// The conversions. An integer goes to an FPU register (fmov.ls for 32
+// bits, fmov.qd for 64 bits), then float.* converts it. ftrc.* gives an
+// integer in an FPU register; fmov.sl (sign-extended) or fmov.dq moves it
+// to a general register.
+def : Pat<(f32 (sint_to_fp i32:$a)), (SM_FLOAT_LS (SM_FMOV_LS $a))>;
+def : Pat<(f64 (sint_to_fp i32:$a)), (SM_FLOAT_LD (SM_FMOV_LS $a))>;
+def : Pat<(f32 (sint_to_fp i64:$a)), (SM_FLOAT_QS (SM_FMOV_QD $a))>;
+def : Pat<(f64 (sint_to_fp i64:$a)), (SM_FLOAT_QD (SM_FMOV_QD $a))>;
+def : Pat<(i32 (fp_to_sint f32:$a)), (SM_FMOV_SL (SM_FTRC_SL $a))>;
+def : Pat<(i32 (fp_to_sint f64:$a)), (SM_FMOV_SL (SM_FTRC_DL $a))>;
+def : Pat<(i64 (fp_to_sint f32:$a)), (SM_FMOV_DQ (SM_FTRC_SQ $a))>;
+def : Pat<(i64 (fp_to_sint f64:$a)), (SM_FMOV_DQ (SM_FTRC_DQ $a))>;
+def : Pat<(f64 (fpextend f32:$a)), (SM_FCNV_SD $a)>;
+def : Pat<(f32 (fpround f64:$a)), (SM_FCNV_DS $a)>;
+
+// The bits of a value in the other register file.
+def : Pat<(f32 (bitconvert i32:$a)), (SM_FMOV_LS $a)>;
+def : Pat<(i32 (bitconvert f32:$a)), (SM_FMOV_SL $a)>;
+def : Pat<(f64 (bitconvert i64:$a)), (SM_FMOV_QD $a)>;
+def : Pat<(i64 (bitconvert f64:$a)), (SM_FMOV_DQ $a)>;
+
+// Loads and stores: fld.s, fld.d, fst.s and fst.d.
+def : Pat<(f32 (load (smaddr4 i32:$b, smsimm10x4:$d))),
+          (SM_FLD_S $b, smsimm10x4:$d)>;
+def : Pat<(f64 (load (smaddr8 i32:$b, smsimm10x8:$d))),
+          (SM_FLD_D $b, smsimm10x8:$d)>;
+def : Pat<(store f32:$v, (smaddr4 i32:$b, smsimm10x4:$d)),
+          (SM_FST_S $b, smsimm10x4:$d, $v)>;
+def : Pat<(store f64:$v, (smaddr8 i32:$b, smsimm10x8:$d)),
+          (SM_FST_D $b, smsimm10x8:$d, $v)>;
 
 } // Predicates = [InSHmedia]
