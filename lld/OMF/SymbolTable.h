@@ -38,6 +38,11 @@ public:
   void addLazy(llvm::StringRef name, ArchiveFile *archive,
                const llvm::object::Archive::Symbol &sym);
   void addAlias(llvm::StringRef name, ObjFile *file, llvm::StringRef target);
+  /// Add an import from a DLL: by ordinal, or by entry name if ordinal is 0.
+  /// A definition in an object replaces it, and it keeps archive members
+  /// from being loaded for the name.
+  void addImport(llvm::StringRef name, llvm::StringRef module,
+                 llvm::StringRef entry, uint16_t ordinal);
 
   /// Mark a symbol as needed: load its archive member, and the target of an
   /// alias.

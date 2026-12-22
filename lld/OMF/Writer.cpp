@@ -28,11 +28,17 @@
 //  - Segments of class DWARF (debug information) are not part of the
 //    program, and are not written.
 //
+// NE output (Windows and OS/2) changes the layout so that each frame is one
+// NE segment (see NEWriter.cpp): the segments of a group are put together,
+// each frame starts at a paragraph and holds no part of another, and the
+// loader applies the fixups that need the address of a segment.
+//
 //===----------------------------------------------------------------------===//
 
 #include "Writer.h"
 #include "Config.h"
 #include "InputFiles.h"
+#include "NE.h"
 #include "SymbolTable.h"
 #include "lld/Common/ErrorHandler.h"
 #include "lld/Common/Memory.h"
@@ -65,6 +71,8 @@ struct Target {
   /// The segment that holds the target, or nullptr (a group, an absolute
   /// symbol).
   const OutputSegment *seg = nullptr;
+  /// An imported symbol (NE output), or nullptr.
+  Symbol *import = nullptr;
 };
 
 /// The size of an MZ header without relocations, and the room for each one.
@@ -93,6 +101,13 @@ private:
   void findStack();
   void writeExe();
   void writeCom();
+  void writeNEFile();
+  bool isNE() const {
+    return ctx.arg.format == OutputFormat::Windows ||
+           ctx.arg.format == OutputFormat::OS2;
+  }
+  bool applyNERelocation(const Chunk *c, const Relocation &r,
+                         const Target &target, Frame frame, int64_t addend);
   void writeFile(ArrayRef<uint8_t> header, ArrayRef<uint8_t> body);
 
   Frame chunkFrame(const Chunk *c) const;
@@ -110,6 +125,8 @@ private:
   std::vector<uint8_t> image;
   /// The MZ relocations: the segment and offset of each base fixup.
   std::vector<std::pair<uint16_t, uint16_t>> relocations;
+  /// NE output: the segments, entries and relocations.
+  NEImage ne;
   /// The end of the bytes that go in the file.
   uint32_t fileEnd = 0;
   DenseSet<std::pair<Symbol *, ObjFile *>> reportedUndefined;
@@ -206,6 +223,10 @@ void Writer::markLive() {
     }
   }
 
+  // NE: the exported symbols.
+  for (const ExportSpec &e : ctx.exports)
+    enqueueSymbol(ctx.symtab->find(e.internal.empty() ? e.name : e.internal));
+
   while (!worklist.empty()) {
     const Chunk *c = worklist.pop_back_val();
     for (const Relocation &r : c->relocs) {
@@ -263,12 +284,53 @@ void Writer::createSegments() {
 
   for (auto &[name, segs] : classes)
     llvm::append_range(layout.segments, segs);
+
+  // NE: a group is one NE segment, so its segments go together, where its
+  // first one is.
+  if (isNE()) {
+    std::vector<OutputSegment *> ordered;
+    DenseSet<Group *> done;
+    for (OutputSegment *seg : layout.segments) {
+      if (!seg->group) {
+        ordered.push_back(seg);
+        continue;
+      }
+      if (!done.insert(seg->group).second)
+        continue;
+      for (OutputSegment *s : layout.segments)
+        if (s->group == seg->group)
+          ordered.push_back(s);
+    }
+    layout.segments = std::move(ordered);
+  }
 }
 
 /// Give each live chunk and each segment its address.
+///
+/// NE: each frame starts at a paragraph. A frame is a group, or segments
+/// in no group that the linker packs as packSegments does for DOS.
 void Writer::assignAddresses() {
   uint64_t addr = 0;
-  for (OutputSegment *seg : layout.segments) {
+  // NE: the first segment of the current frame, and its address.
+  const OutputSegment *unit = nullptr;
+  uint64_t unitAddr = 0;
+  for (size_t i = 0; i < layout.segments.size(); ++i) {
+    OutputSegment *seg = layout.segments[i];
+    uint64_t segStart = addr;
+    bool newUnit = false;
+    if (isNE()) {
+      bool code = seg->className.ends_with_insensitive("CODE");
+      newUnit = !unit || seg->group != unit->group ||
+                (!seg->group &&
+                 (code != unit->className.ends_with_insensitive("CODE") ||
+                  (!code && seg->chunks.size() &&
+                   seg->chunks.front()->align != unit->align)));
+      if (newUnit) {
+        addr = alignTo(addr, 16);
+        unit = seg;
+        unitAddr = addr;
+      }
+    }
     bool first = true;
     uint64_t end = addr;
     // place: give a chunk its address in this segment.
@@ -297,15 +359,25 @@ void Writer::assignAddresses() {
     if (first)
       seg->addr = addr;
     // --stack makes the stack segment at least that large.
-    if (seg->combine == OMF::SC_Stack && end - seg->addr < ctx.arg.stackSize)
+    if (seg->combine == OMF::SC_Stack &&
+        end - seg->addr < ctx.arg.stackSize)
       end = seg->addr + ctx.arg.stackSize;
+    // NE: segments in no group that do not fit in the frame start a new
+    // one.
+    if (isNE() && !newUnit && !seg->group && end - unitAddr >= 0xffff) {
+      addr = segStart;
+      unit = nullptr;
+      --i;
+      continue;
+    }
     addr = end;
     seg->size = end - seg->addr;
-    seg->frame = seg->addr >> 4;
+    seg->frame = isNE() ? unitAddr >> 4 : seg->addr >> 4;
     if (end - uint64_t(seg->frame) * 16 > 0x10000)
       error("segment " + seg->name + " is larger than 64 KiB");
-    if (end > maxImageSize) {
-      error("the program is larger than 1 MiB");
+    if (end > (isNE() ? 0x1000000 : maxImageSize)) {
+      error("the program is larger than " +
+            Twine(isNE() ? "16 MiB" : "1 MiB"));
       return;
     }
   }
@@ -449,9 +521,21 @@ bool Writer::computeTarget(ObjFile *file, uint8_t method, uint32_t index,
     return true;
   }
   case OMF::T_External: {
-    const Symbol *sym = resolveSymbol(file, index);
+    Symbol *sym = resolveSymbol(file, index);
     if (!sym)
       return false;
+    if (sym->kind == Symbol::ImportKind) {
+      if (!isNE()) {
+        error("symbol " + sym->name + " is imported from " +
+              sym->importModule + ", which needs NE output "
+              "(--format=windows or --format=os2)\n>>> referenced by " +
+              toString(file));
+        return false;
+      }
+      out.import = sym;
+      out.addr = disp;
+      return true;
+    }
     out.frame = symbolFrame(sym);
     out.addr = symbolAddr(sym) + disp;
     if (sym->kind == Symbol::DefinedKind && !sym->chunk->absolute)
@@ -483,7 +567,8 @@ bool Writer::computeFrame(ObjFile *file, uint8_t method, uint32_t index,
     return true;
   case OMF::F_External:
     if (const Symbol *sym = resolveSymbol(file, index)) {
-      out = symbolFrame(sym);
+      // The frame of an import is the import's: the loader gives it.
+      out = sym->kind == Symbol::ImportKind ? target.frame : symbolFrame(sym);
       return true;
     }
     return false;
@@ -511,9 +596,12 @@ void Writer::applyRelocations(const Chunk *c) {
 
     uint32_t loc = c->addr + r.Offset;
     uint8_t *p = image.data() + loc;
-    auto where = [&] {
-      return c->getDisplayName() + "+0x" + utohexstr(r.Offset) + " (to " +
-             r.TargetName + ")";
+    if (isNE() && applyNERelocation(c, r, target, frame, 0))
+      continue;
+    auto where = [&]() -> std::string {
+      return (c->getDisplayName() + "+0x" + utohexstr(r.Offset) + " (to " +
+              r.TargetName + ")")
+          .str();
     };
     // The offset of the target in the frame, which must be in it.
     int64_t frameOffset = int64_t(target.addr) - int64_t(frame.number) * 16;
@@ -526,7 +614,8 @@ void Writer::applyRelocations(const Chunk *c) {
                         "fixup");
       return frameOffset + addend;
     };
-    // addBase: write a frame number, and an MZ relocation for it.
+    // addBase: write a frame number, and an MZ relocation for it. (NE
+    // output has its own, in applyNERelocation.)
     auto addBase = [&](uint32_t at) {
       uint8_t *b = image.data() + at;
       endian::write16le(b, endian::read16le(b) + frame.number);
@@ -573,6 +662,136 @@ void Writer::applyRelocations(const Chunk *c) {
       error(where() + ": unsupported fixup location type " + Twine(r.LocType));
     }
   }
+}
+
+/// NE: apply a fixup that needs the address of a segment, which only the
+/// loader knows, by adding an NE relocation. A far pointer becomes one
+/// relocation for both words. A target in a moveable code segment goes
+/// through its moveable entry, which the loader keeps up to date.
+///
+/// \param c      The chunk that holds the fixup.
+/// \param r      The fixup.
+/// \param target The resolved target.
+/// \param frame  The frame of the fixup.
+/// \param addend Unused; the addend is in the image.
+/// \returns True if the fixup is done (or is an error), false if it needs
+///          no relocation and is applied as for DOS.
+bool Writer::applyNERelocation(const Chunk *c, const Relocation &r,
+                               const Target &target, Frame frame,
+                               int64_t addend) {
+  (void)addend;
+  uint32_t loc = c->addr + r.Offset;
+  uint8_t *p = image.data() + loc;
+  auto where = [&]() -> std::string {
+    return (c->getDisplayName() + "+0x" + utohexstr(r.Offset) + " (to " +
+            r.TargetName + ")")
+        .str();
+  };
+  uint8_t locSeg = ne.segmentOfFrame.lookup(c->osec->frame);
+  NESegment &seg = ne.segments[locSeg - 1];
+  // add: add a relocation. A value in place that is not 0 makes it
+  // additive; else the place ends the chain of the relocation (FFFFh).
+  auto add = [&](NERelocation rel, uint8_t *word) {
+    rel.offset = loc - seg.addr;
+    rel.additive = endian::read16le(word) != 0;
+    if (!rel.additive)
+      endian::write16le(word, 0xffff);
+    seg.relocs.push_back(rel);
+  };
+
+  if (target.import) {
+    if (!r.SegRelative) {
+      error(where() + ": a self-relative fixup to an imported symbol is not "
+                      "possible");
+      return true;
+    }
+    target.import->importUsed = true;
+    NERelocation rel{};
+    rel.kind = NERelocation::Import;
+    rel.import = target.import;
+    switch (r.LocType) {
+    case OMF::LT_Pointer32:
+      rel.addrType = ne::addrFarPointer;
+      if (endian::read16le(p + 2) != 0) {
+        error(where() + ": a far pointer to an imported symbol cannot have "
+                        "a segment addend");
+        return true;
+      }
+      break;
+    case OMF::LT_Base16:
+      rel.addrType = ne::addrSegment;
+      break;
+    case OMF::LT_Offset16:
+    case 5:
+      rel.addrType = ne::addrOffset;
+      break;
+    case OMF::LT_LowByte:
+      rel.addrType = ne::addrLowByte;
+      break;
+    default:
+      error(where() + ": unsupported fixup type to an imported symbol");
+      return true;
+    }
+    // The displacement of the fixup is added to the value in place.
+    if (target.addr) {
+      uint16_t v = endian::read16le(p) + target.addr;
+      endian::write16le(p, v);
+    }
+    add(rel, p);
+    return true;
+  }
+
+  if (!r.SegRelative && target.seg && target.seg->frame != c->osec->frame) {
+    error(where() + ": a self-relative fixup to another segment is not "
+                    "possible in an NE file");
+    return true;
+  }
+  if (r.LocType != OMF::LT_Base16 && r.LocType != OMF::LT_Pointer32)
+    return false;
+  if (frame.absolute)
+    return false; // A fixed paragraph: no relocation, as for DOS.
+  if (r.LocType == OMF::LT_Pointer32 && ctx.arg.relax &&
+      relaxFarBranch(c, r, target, frame))
+    return true;
+
+  uint8_t targetSeg = ne.segmentOfFrame.lookup(frame.number);
+  if (!targetSeg) {
+    error(where() + ": the frame of the fixup is not a segment of the "
+                    "program");
+    return true;
+  }
+  int64_t frameOffset = int64_t(target.addr) - int64_t(frame.number) * 16;
+  if (frameOffset < 0 || frameOffset > 0xffff) {
+    error(where() + ": the target is outside the 64 KiB frame of the fixup");
+    return true;
+  }
+  NERelocation rel{};
+  rel.kind = NERelocation::Internal;
+  uint8_t *segWord = r.LocType == OMF::LT_Pointer32 ? p + 2 : p;
+  if (endian::read16le(segWord) != 0) {
+    error(where() + ": a segment fixup with an addend is not possible in an "
+                    "NE file");
+    return true;
+  }
+  uint16_t offset = frameOffset;
+  if (r.LocType == OMF::LT_Pointer32) {
+    // The loader writes the offset: the target with the addend.
+    offset += endian::read16le(p);
+    endian::write16le(p, 0);
+    rel.addrType = ne::addrFarPointer;
+  } else {
+    rel.addrType = ne::addrSegment;
+  }
+  const NESegment &dest = ne.segments[targetSeg - 1];
+  if (dest.isCode && (dest.flags & ne::segMovable)) {
+    rel.segment = 0xff;
+    rel.target = getMovableEntry(ne, targetSeg, offset);
+  } else {
+    rel.segment = targetSeg;
+    rel.target = offset;
+  }
+  add(rel, p);
+  return true;
 }
 
 /// --relax: make a far call or jump to the same segment near, as the DOS
@@ -644,7 +863,10 @@ void Writer::findEntry() {
         break;
       }
     if (!main) {
-      error("no start address: link the startup code first, or use --entry");
+      // A DLL needs no start address.
+      if (!(isNE() && ctx.arg.dll))
+        error("no start address: link the startup code first, or use "
+              "--entry");
       return;
     }
     const auto &start = *main->getObj().startAddress();
@@ -660,6 +882,7 @@ void Writer::findEntry() {
     return;
   }
   layout.entryFrame = frame.number;
+  layout.hasEntry = true;
   layout.entryOffset = offset;
 }
 
@@ -675,6 +898,51 @@ void Writer::findStack() {
   }
   if (ctx.arg.format == OutputFormat::Exe)
     warn("no stack segment");
+}
+
+/// NE: find the segments of DGROUP, the start address and the stack, and
+/// write the file.
+void Writer::writeNEFile() {
+  if (Group *dgroup = ctx.symtab->getGroup("DGROUP");
+      !dgroup->segments.empty())
+    ne.autoData = ne.segmentOfFrame.lookup(dgroup->frame);
+  if (layout.hasEntry) {
+    ne.entrySegment = ne.segmentOfFrame.lookup(layout.entryFrame);
+    ne.entryOffset = layout.entryOffset;
+  }
+  // The stack: in DGROUP, at its end. As the Watcom linkers do, a program
+  // gets a stack (SP 0: the loader puts it after DGROUP) of the size of
+  // --stack, or of the stack segment. The stack segment is not part of the
+  // size of DGROUP; if it is smaller than --stack, it becomes the stack.
+  if (!ctx.arg.dll && ne.autoData) {
+    NESegment &dg = ne.segments[ne.autoData - 1];
+    ne.stackSegment = ne.autoData;
+    uint32_t stack = ctx.arg.stackSize;
+    const OutputSegment *stackSeg = nullptr;
+    for (const OutputSegment *seg : layout.segments)
+      if (seg->combine == OMF::SC_Stack)
+        stackSeg = seg;
+    if (stackSeg && stackSeg->frame == dg.frame) {
+      if (!stack)
+        stack = stackSeg->size;
+      uint32_t uninit = dg.memSize - dg.fileSize;
+      if (uninit < stack) {
+        stack = uninit;
+        dg.memSize = dg.fileSize;
+      } else {
+        dg.memSize -= stack;
+      }
+    }
+    ne.stackSize = stack;
+  }
+  for (const NESegment &s : ne.segments)
+    if (s.relocs.size() > 0xffff)
+      error("too many relocations in an NE segment");
+  if (errorCount())
+    return;
+  layout.fileSize = writeNE(ne, image);
+  for (const NESegment &s : ne.segments)
+    layout.relocations += s.relocs.size();
 }
 
 /// Write the output file: a header, then the body.
@@ -768,8 +1036,27 @@ void Writer::run() {
   if (errorCount())
     return;
   layOutGroups();
-  packSegments();
+  if (!isNE())
+    packSegments();
   buildImage();
+  if (isNE()) {
+    createNESegments(layout, ne);
+    for (auto [frame, seg] : ne.segmentOfFrame)
+      layout.frameLabels[frame] = seg;
+    addNEExports(ne, [&](const Symbol *sym, uint8_t &seg, uint16_t &off) {
+      Frame f = symbolFrame(sym);
+      seg = ne.segmentOfFrame.lookup(f.number);
+      int64_t o = int64_t(symbolAddr(sym)) - int64_t(f.number) * 16;
+      if (f.absolute || !seg || o < 0 || o > 0xffff) {
+        error("cannot export " + sym->name + ": not in a segment");
+        return false;
+      }
+      off = o;
+      return true;
+    });
+    if (errorCount())
+      return;
+  }
   for (OutputSegment *seg : layout.segments)
     for (Chunk *c : seg->chunks) {
       if (c->live)
@@ -784,6 +1071,8 @@ void Writer::run() {
     return;
   if (ctx.arg.format == OutputFormat::Com)
     writeCom();
+  else if (isNE())
+    writeNEFile();
   else
     writeExe();
   if (!ctx.arg.mapFile.empty())

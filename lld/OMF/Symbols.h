@@ -43,6 +43,7 @@ public:
     CommonKind,    ///< A communal variable (COMDEF).
     LazyKind,      ///< Defined by an archive member not loaded yet.
     AliasKind,     ///< Another name for aliasTarget (ALIAS).
+    ImportKind,    ///< Imported from a DLL (NE output only).
   };
 
   llvm::StringRef name;
@@ -68,12 +69,20 @@ public:
   /// AliasKind: the symbol that the name stands for.
   Symbol *aliasTarget = nullptr;
 
+  /// ImportKind: the DLL, and the name or ordinal of the entry in it.
+  llvm::StringRef importModule;
+  llvm::StringRef importName;
+  uint16_t importOrdinal = 0;
+  /// ImportKind: a live fixup refers to it, so its module is needed.
+  bool importUsed = false;
+
   /// LazyKind: the archive and its symbol table entry.
   ArchiveFile *archive = nullptr;
   std::optional<llvm::object::Archive::Symbol> archiveSymbol;
 
   bool isDefined() const {
-    return kind == DefinedKind || kind == AbsoluteKind || kind == CommonKind;
+    return kind == DefinedKind || kind == AbsoluteKind || kind == CommonKind ||
+           kind == ImportKind;
   }
   bool isUndefined() const { return kind == UndefinedKind; }
 

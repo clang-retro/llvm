@@ -1,0 +1,50 @@
+# The NE options: an OS/2 Presentation Manager program with a stub, a file
+# alignment, a module name and segment attributes; a Windows 3.1 program in
+# protected mode with resources.
+
+# RUN: llvm-mc -triple=i8086-pc-win16 -filetype=obj %S/ne-exe.s -o %t.o
+# RUN: llvm-mc -triple=i8086-pc-win16 -target-abi=large -filetype=obj %S/Inputs/far.s -o %t.far.o
+# RUN: rm -rf %t.dir && mkdir %t.dir && cd %t.dir
+# RUN: %python %S/Inputs/nefiles.py .
+
+# RUN: omf-ld --format=os2 --app-type=pm -o PM.EXE %t.o %t.far.o \
+# RUN:   --import=MessageBox=PMWIN.1 --import=ExitProcess=DOSCALLS.5 \
+# RUN:   --import=GetVersion=DOSCALLS.3 --stub=stub.exe --alignment=16 \
+# RUN:   --segment-flags=code:moveable,discardable \
+# RUN:   --segment-flags=_DATA:preload --module-name=MYPM
+# RUN: %python %S/Inputs/nedump.py PM.EXE | FileCheck %s --check-prefix=PM
+
+# The stub is 80 bytes. The code is moveable, so the far pointer to farfn
+# in the data goes through a moveable entry. A segment of DGROUP that is
+# preloaded makes DGROUP preloaded.
+# PM:      stub=80 linker=5.1
+# PM-NEXT: flags=0302 autodata=2 heap=0x0 stack=0x200
+# PM-NEXT: CS:IP=1:0000 SS:SP=2:0000
+# PM-NEXT: segments=2 modules=2 movable=1 align=4 resources=0
+# PM-NEXT: os=1 other=00 expver=0.00
+# PM-NEXT: segment 1: file=0xd0 size=0x1c min=0x1c moveable relocs discardable dpl3
+# PM:      segment 2: file=0x110 size=0x8 min=0x18 data preload relocs dpl3
+# PM-NEXT:   reloc segment at 0006 -> entry 1
+# PM-NEXT: entry 1: moveable 1:001b flags=00
+# PM-NEXT: resident 0: MYPM
+# PM-NEXT: nonresident 0: PM.EXE
+# PM-NEXT: module 1: PMWIN
+# PM-NEXT: module 2: DOSCALLS
+
+# RUN: omf-ld --format=windows --protmode --windows-version=3.1 -o RES.EXE \
+# RUN:   %t.o %t.far.o --import=MessageBox=USER.1 \
+# RUN:   --import=ExitProcess=KERNEL.5 --import=GetVersion=KERNEL.3 \
+# RUN:   --resource=r.res
+# RUN: %python %S/Inputs/nedump.py RES.EXE | FileCheck %s --check-prefix=RES
+
+# The resources are grouped by type.
+# RES:      flags=020a autodata=2 heap=0x0 stack=0x200
+# RES:      segments=2 modules=2 movable=0 align=1 resources=3
+# RES-NEXT: os=2 other=00 expver=3.10
+# RES:      resource 4/1: file=0x18c size=0x4 flags=0030
+# RES-NEXT: resource 4/2: file=0x190 size=0x2 flags=0030
+# RES-NEXT: resource MYTYPE/HELLO: file=0x192 size=0x4 flags=0030
+
+# RUN: not omf-ld --format=os2 -o X.EXE %t.o %t.far.o --resource=r.res \
+# RUN:   2>&1 | FileCheck %s --check-prefix=OS2RES
+# OS2RES: error: --resource: only Windows resources are supported; add OS/2 resources after the link

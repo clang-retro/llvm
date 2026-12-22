@@ -1,0 +1,21 @@
+# Imports from IMPDEF comments in an object, by ordinal and by name. They
+# need NE output.
+
+# RUN: llvm-mc -triple=i8086-pc-win16 -filetype=obj %S/ne-exe.s -o %t.o
+# RUN: llvm-mc -triple=i8086-pc-win16 -target-abi=large -filetype=obj %S/Inputs/far.s -o %t.far.o
+# RUN: %python %S/Inputs/impdef.py %t.o %t.imp.o MessageBox=USER.1 \
+# RUN:   ExitProcess=KERNEL.ExitProc GetVersion=KERNEL.3
+# RUN: omf-ld --format=windows -o %t.exe %t.imp.o %t.far.o
+# RUN: %python %S/Inputs/nedump.py %t.exe | FileCheck %s
+
+# CHECK:      segments=2 modules=2
+# CHECK:        reloc far at 0009 -> import 1.1
+# CHECK-NEXT:   reloc far at 000e -> import 2.ExitProc
+# CHECK-NEXT:   reloc offset at 0018 -> import 2.3
+# CHECK:      module 1: USER
+# CHECK-NEXT: module 2: KERNEL
+
+# RUN: not omf-ld -o %t.dos.exe %t.imp.o %t.far.o 2>&1 \
+# RUN:   | FileCheck %s --check-prefix=DOS
+# DOS: error: symbol MessageBox is imported from USER, which needs NE output (--format=windows or --format=os2)
+# DOS-NEXT: >>> referenced by {{.*}}ne-impdef.test.tmp.imp.o

@@ -34,6 +34,19 @@
 // NEDLL-SAME: "file" "{{.*}}os2{{/|\\\\}}small{{/|\\\\}}libentry.obj"
 // NEDLL-SAME: "library" "{{.*}}os2{{/|\\\\}}small{{/|\\\\}}dll{{/|\\\\}}libc.lib"
 
+// -fuse-ld=lld links 16-bit programs with omf-ld.
+// RUN: %clang --target=i8086-pc-os2 --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -fuse-ld=lld -mwindows -### %s 2>&1 | FileCheck %s --check-prefix=NELLD
+// NELLD: "{{.*}}omf-ld{{(\.exe)?}}" "--format=os2" "--app-type=pm" "--heap=4096" "--stack=8192" "--protmode"
+// NELLD-SAME: "@{{.*}}os2{{/|\\\\}}os2.lnk"
+// RUN: %clang --target=i8086-pc-os2 --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -fuse-ld=lld -shared -### %s -o MYLIB.DLL 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=NEDLLLLD
+// NEDLLLLD:      "--format=os2" "--dll" "--init-instance" "--multiple-data" "--heap=4096" "--protmode"
+// NEDLLLLD-NOT:  "--stack
+// NEDLLLLD-SAME: "{{.*}}os2{{/|\\\\}}small{{/|\\\\}}libentry.obj"
+// NEDLLLLD-SAME: "{{.*}}os2{{/|\\\\}}small{{/|\\\\}}dll{{/|\\\\}}libc.lib"
+
 // Protected mode has no segment arithmetic, so no tiny or huge model.
 // RUN: not %clang --target=i8086-pc-os2 -mcmodel=huge -### -c %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=HUGE

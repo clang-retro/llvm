@@ -36,9 +36,13 @@ using namespace llvm;
 using namespace lld;
 using namespace lld::omf;
 
-/// Write a frame and an offset as ffff:oooo.
-static void writeAddress(raw_ostream &os, uint32_t addr, uint16_t frame) {
-  os << format("%04x:%04x", frame, addr - uint32_t(frame) * 16);
+/// Write a frame (NE: its segment number) and an offset as ffff:oooo.
+static void writeAddress(raw_ostream &os, const Layout &layout, uint32_t addr,
+                         uint16_t frame) {
+  uint16_t label = layout.frameLabels.empty()
+                       ? frame
+                       : layout.frameLabels.lookup(frame);
+  os << format("%04x:%04x", label, addr - uint32_t(frame) * 16);
 }
 
 void lld::omf::writeMapFile(const Layout &layout) {
@@ -58,7 +62,7 @@ void lld::omf::writeMapFile(const Layout &layout) {
     os << format("%-22s %-14s %-14s ", seg->name.str().c_str(),
                  seg->className.str().c_str(),
                  seg->group ? seg->group->name.str().c_str() : "AUTO");
-    writeAddress(os, seg->addr, seg->frame);
+    writeAddress(os, layout, seg->addr, seg->frame);
     os << format("       %08x\n", seg->size);
   }
 
@@ -106,7 +110,7 @@ void lld::omf::writeMapFile(const Layout &layout) {
     });
     os << "Module: " << toString(file) << "\n";
     for (const Entry &e : entries) {
-      writeAddress(os, e.addr, e.frame);
+      writeAddress(os, layout, e.addr, e.frame);
       os << "       " << e.name << "\n";
     }
   }
@@ -115,9 +119,15 @@ void lld::omf::writeMapFile(const Layout &layout) {
   os << "                        +--------------------+\n";
   os << "                        |   Linker Summary   |\n";
   os << "                        +--------------------+\n\n";
-  os << format("Entry point address: %04x:%04x\n", layout.entryFrame,
+  uint16_t entryLabel = layout.frameLabels.empty()
+                            ? layout.entryFrame
+                            : layout.frameLabels.lookup(layout.entryFrame);
+  os << format("Entry point address: %04x:%04x\n", entryLabel,
                layout.entryOffset);
-  os << format("Stack:               %04x:%04x\n", layout.stackFrame,
+  uint16_t stackLabel = layout.frameLabels.empty()
+                            ? layout.stackFrame
+                            : layout.frameLabels.lookup(layout.stackFrame);
+  os << format("Stack:               %04x:%04x\n", stackLabel,
                layout.stackOffset);
   os << format("Memory size:         %08x (%u.)\n", layout.imageSize,
                layout.imageSize);

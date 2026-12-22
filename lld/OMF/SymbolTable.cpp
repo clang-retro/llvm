@@ -17,6 +17,9 @@
 //    which is not weak needs. A weak external (WKEXT) does not load members,
 //    and resolves to its default when nothing defines the name.
 //  - An alias (ALIAS) stands for its target when nothing defines the name.
+//  - An import (NE output) defines a name, as the Watcom linkers do: an
+//    archive member is not loaded for it, but a definition in an object
+//    replaces it. Of two imports of one name, the first is kept.
 //
 //===----------------------------------------------------------------------===//
 
@@ -119,6 +122,7 @@ Symbol *SymbolTable::addDefined(StringRef name, ObjFile *file, Chunk *chunk,
   case Symbol::LazyKind:
   case Symbol::CommonKind:
   case Symbol::AliasKind:
+  case Symbol::ImportKind:
     break;
   }
   sym->kind = Symbol::DefinedKind;
@@ -164,6 +168,7 @@ Symbol *SymbolTable::addCommon(StringRef name, ObjFile *file, uint32_t size) {
   case Symbol::UndefinedKind:
   case Symbol::LazyKind:
   case Symbol::AliasKind:
+  case Symbol::ImportKind:
     break;
   }
   sym->kind = Symbol::CommonKind;
@@ -198,6 +203,18 @@ void SymbolTable::addAlias(StringRef name, ObjFile *file, StringRef target) {
     sym->used = false;
     markUsed(sym);
   }
+}
+
+void SymbolTable::addImport(StringRef name, StringRef module, StringRef entry,
+                            uint16_t ordinal) {
+  Symbol *sym = insert(name, nullptr);
+  if (sym->kind != Symbol::UndefinedKind && sym->kind != Symbol::LazyKind)
+    return;
+  sym->kind = Symbol::ImportKind;
+  sym->importModule = module;
+  sym->importName = ordinal ? StringRef() : (entry.empty() ? name : entry);
+  sym->importOrdinal = ordinal;
+  sym->archiveSymbol.reset();
 }
 
 bool SymbolTable::resolveWeakDefaults() {

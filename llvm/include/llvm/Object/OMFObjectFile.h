@@ -87,6 +87,25 @@ public:
     uint32_t Displacement;
   };
 
+  /// An EXPDEF comment: a name that a Windows or OS/2 program or DLL
+  /// exports.
+  struct Export {
+    StringRef Name;     // The exported name.
+    StringRef Internal; // The symbol, or empty for the exported name.
+    uint16_t Ordinal;   // 0 if the comment gives none.
+    bool Resident;      // Keep the name in the resident name table.
+    bool NoData;        // The function does not use the data segment.
+    uint8_t ParamWords; // The parameter words to copy (OS/2 IOPL code).
+  };
+
+  /// An IMPDEF comment: a name that a program imports from a DLL.
+  struct Import {
+    StringRef Name;   // The internal name, which the program refers to.
+    StringRef Module; // The DLL.
+    StringRef Entry;  // The name in the DLL (empty: Name), if not Ordinal.
+    uint16_t Ordinal; // 0 if imported by name.
+  };
+
   enum SymbolKind { SK_Defined, SK_Undefined, SK_Common, SK_Absolute };
 
   struct Symbol {
@@ -119,6 +138,8 @@ public:
   ArrayRef<Comdat> comdats() const { return Comdats; }
   /// The group names. Index 0 is the empty name (no group).
   ArrayRef<StringRef> groups() const { return Groups; }
+  ArrayRef<Export> exports() const { return Exports; }
+  ArrayRef<Import> imports() const { return Imports; }
   /// The start address, if the module has one.
   const std::optional<StartAddress> &startAddress() const { return Start; }
 
@@ -187,6 +208,8 @@ private:
   std::vector<Comdat> Comdats;
   SmallVector<StringRef, 4> Groups = {StringRef()};
   std::optional<StartAddress> Start;
+  std::vector<Export> Exports;
+  std::vector<Import> Imports;
 };
 
 } // end namespace object

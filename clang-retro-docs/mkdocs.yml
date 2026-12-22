@@ -24,7 +24,7 @@ nav:
   - Home: index.md
   - Targets: targets.md
   - The 8086 backend: i8086.md
-  - DOS programs with lld: omf-lld.md
+  - 16-bit programs with lld: omf-lld.md
   - 68k: m68k.md
   - PowerPC: powerpc.md
   - Windows NT on PowerPC: powerpc-winnt.md

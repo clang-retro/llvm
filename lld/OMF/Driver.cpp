@@ -6,9 +6,10 @@
 //
 //===----------------------------------------------------------------------===//
 //
-// omf-ld: a linker for 16-bit DOS programs. It takes OMF objects, as clang
-// makes them for the i8086 DOS targets, and archives of them, and writes an
-// MZ executable or a .COM program.
+// omf-ld: a linker for 16-bit DOS, Windows and OS/2 programs. It takes OMF
+// objects, as clang makes them for the i8086 targets, and archives of them,
+// and writes a DOS MZ executable or .COM program, or a 16-bit Windows or
+// OS/2 1.x NE program or DLL.
 //
 // Archives are searched as DOS linkers search libraries: a member is loaded
 // whenever it defines a name that the program needs, whatever the order of
@@ -17,6 +18,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "Config.h"
+#include "Directives.h"
 #include "InputFiles.h"
 #include "SymbolTable.h"
 #include "Writer.h"
@@ -70,6 +72,8 @@ public:
 
 private:
   void readConfig(opt::InputArgList &args);
+  void readNEConfig(opt::InputArgList &args);
+  void addImports(opt::InputArgList &args);
   void createFiles(opt::InputArgList &args);
   void addFile(StringRef path);
   void addLibrary(StringRef name);
@@ -77,13 +81,11 @@ private:
 };
 } // namespace
 
-/// Parse the command line, with response files (@file) expanded.
+/// Parse the command line, with response files (@file) expanded and the
+/// directives of the Watcom linkers changed into options.
 opt::InputArgList OMFOptTable::parse(ArrayRef<const char *> argv) {
   SmallVector<const char *, 256> vec(argv.data(), argv.data() + argv.size());
-  cl::TokenizerCallback quoting = Triple(sys::getProcessTriple()).isOSWindows()
-                                      ? cl::TokenizeWindowsCommandLine
-                                      : cl::TokenizeGNUCommandLine;
-  cl::ExpandResponseFiles(saver(), quoting, vec);
+  expandArgs(vec);
 
   unsigned missingIndex, missingCount;
   opt::InputArgList args = ParseArgs(vec, missingIndex, missingCount);
@@ -167,8 +169,13 @@ void LinkerDriver::readConfig(opt::InputArgList &args) {
       ctx.arg.format = OutputFormat::Exe;
     else if (s == "com")
       ctx.arg.format = OutputFormat::Com;
+    else if (s == "windows")
+      ctx.arg.format = OutputFormat::Windows;
+    else if (s == "os2")
+      ctx.arg.format = OutputFormat::OS2;
     else
-      error("unknown --format value: " + s + " (expected exe or com)");
+      error("unknown --format value: " + s +
+            " (expected exe, com, windows or os2)");
   }
 
   if (const opt::Arg *arg = args.getLastArg(OPT_stack)) {
@@ -180,6 +187,8 @@ void LinkerDriver::readConfig(opt::InputArgList &args) {
       ctx.arg.stackSize = size;
   }
 
+  readNEConfig(args);
+
   StringRef limit = args.getLastArgValue(OPT_error_limit);
   if (!limit.empty()) {
     unsigned n;
@@ -187,6 +196,172 @@ void LinkerDriver::readConfig(opt::InputArgList &args) {
       error("invalid --error-limit value: " + limit);
     else
       errorHandler().errorLimit = n;
+  }
+}
+
+/// Read a number option.
+///
+/// \param args The options.
+/// \param id   The option.
+/// \param max  The largest value allowed.
+/// \param out  Set to the value, if the option is given and valid.
+static void getNumber(opt::InputArgList &args, unsigned id, uint64_t max,
+                      uint32_t &out) {
+  const opt::Arg *arg = args.getLastArg(id);
+  if (!arg)
+    return;
+  StringRef s = arg->getValue();
+  uint64_t n;
+  if (s.getAsInteger(0, n) || n > max)
+    error("invalid value for " + arg->getSpelling() + ": " + s);
+  else
+    out = n;
+}
+
+/// Read the options of NE output into ctx.arg, and the exports into
+/// ctx.exports. They are errors for DOS output.
+void LinkerDriver::readNEConfig(opt::InputArgList &args) {
+  bool ne = ctx.arg.format == OutputFormat::Windows ||
+            ctx.arg.format == OutputFormat::OS2;
+  static const unsigned neOptions[] = {
+      OPT_alignment,     OPT_app_type,      OPT_description, OPT_dll,
+      OPT_export,        OPT_heap,          OPT_import,      OPT_init_instance,
+      OPT_module_name,   OPT_multiple_data, OPT_protmode,    OPT_resource,
+      OPT_segment_flags, OPT_stub,          OPT_windows_version};
+  if (!ne) {
+    for (unsigned id : neOptions)
+      for (const opt::Arg *arg : args.filtered(id))
+        error(arg->getSpelling() + " needs --format=windows or --format=os2");
+    return;
+  }
+
+  ctx.arg.dll = args.hasArg(OPT_dll);
+  ctx.arg.protmode = args.hasArg(OPT_protmode);
+  ctx.arg.initInstance = args.hasArg(OPT_init_instance);
+  ctx.arg.multipleData = args.hasArg(OPT_multiple_data);
+  getNumber(args, OPT_heap, 0xffff, ctx.arg.heapSize);
+  ctx.arg.description = args.getLastArgValue(OPT_description).str();
+  ctx.arg.moduleName = args.getLastArgValue(OPT_module_name).str();
+  ctx.arg.stub = args.getLastArgValue(OPT_stub).str();
+  ctx.arg.resourceFile = args.getLastArgValue(OPT_resource).str();
+  // OS/2 keeps resources in segments of their own, which os2rc.py of the
+  // OS/2 SDK adds after the link.
+  if (!ctx.arg.resourceFile.empty() &&
+      ctx.arg.format == OutputFormat::OS2)
+    error("--resource: only Windows resources are supported; add OS/2 "
+          "resources after the link");
+
+  uint32_t align = 0;
+  getNumber(args, OPT_alignment, 0x8000, align);
+  if (align && !isPowerOf2_32(align))
+    error("--alignment must be a power of 2");
+  else if (align)
+    ctx.arg.alignShift = std::max(1u, Log2_32(align));
+
+  if (const opt::Arg *arg = args.getLastArg(OPT_app_type)) {
+    StringRef s = arg->getValue();
+    if (s == "fullscreen")
+      ctx.arg.appType = AppType::FullScreen;
+    else if (s == "compatible")
+      ctx.arg.appType = AppType::Compatible;
+    else if (s == "pm")
+      ctx.arg.appType = AppType::PM;
+    else
+      error("unknown --app-type value: " + s);
+  }
+
+  // The version as major.minor, where minor is 2 digits: 3.1 is 3.10.
+  if (const opt::Arg *arg = args.getLastArg(OPT_windows_version)) {
+    StringRef s = arg->getValue();
+    auto [major, minor] = s.split('.');
+    unsigned ma = 0, mi = 0;
+    if (major.getAsInteger(10, ma) || ma > 255 ||
+        (!minor.empty() && minor.getAsInteger(10, mi)) || mi > 99)
+      error("invalid --windows-version value: " + s);
+    else
+      ctx.arg.windowsVersion =
+          (ma << 8) | (minor.size() == 1 ? mi * 10 : mi);
+  }
+
+  // NAME[.ORD][=SYM][,resident][,private]
+  for (const opt::Arg *arg : args.filtered(OPT_export)) {
+    SmallVector<StringRef, 3> parts;
+    StringRef(arg->getValue()).split(parts, ',');
+    ExportSpec e;
+    auto [name, internal] = parts[0].split('=');
+    auto [base, ord] = name.rsplit('.');
+    unsigned n = 0;
+    if (name.contains('.') && !ord.getAsInteger(10, n)) {
+      if (n == 0 || n > 0xffff)
+        error("invalid ordinal in --export=" + StringRef(arg->getValue()));
+      e.name = base;
+      e.ordinal = n;
+    } else {
+      e.name = name;
+    }
+    e.internal = internal;
+    for (StringRef p : ArrayRef(parts).drop_front()) {
+      if (p == "resident")
+        e.resident = true;
+      else if (p == "private")
+        e.isPrivate = true;
+      else
+        error("unknown attribute in --export=" + StringRef(arg->getValue()) +
+              ": " + p);
+    }
+    if (e.name.empty())
+      error("--export: expected a name");
+    ctx.exports.push_back(e);
+  }
+
+  // code|data|class=NAME|NAME:ATTR,...
+  for (const opt::Arg *arg : args.filtered(OPT_segment_flags)) {
+    auto [what, attrs] = StringRef(arg->getValue()).split(':');
+    SegmentRule rule;
+    if (what == "code")
+      rule.kind = SegmentRule::Code;
+    else if (what == "data")
+      rule.kind = SegmentRule::Data;
+    else if (what.consume_front("class="))
+      rule.kind = SegmentRule::Class;
+    else
+      rule.kind = SegmentRule::Segment;
+    rule.name = what;
+    SmallVector<StringRef, 4> words;
+    attrs.split(words, ',', -1, false);
+    for (StringRef w : words) {
+      uint16_t set, clear;
+      if (!segmentAttribute(w, set, clear)) {
+        error("unknown segment attribute in --segment-flags: " + w);
+        continue;
+      }
+      rule.set = (rule.set & ~clear) | set;
+      rule.clear = (rule.clear & ~set) | clear;
+    }
+    ctx.arg.segmentRules.push_back(rule);
+  }
+}
+
+/// Add the --import symbols: NAME=MODULE, NAME=MODULE.ORDINAL or
+/// NAME=MODULE.ENTRY.
+void LinkerDriver::addImports(opt::InputArgList &args) {
+  for (const opt::Arg *arg : args.filtered(OPT_import)) {
+    auto [name, target] = StringRef(arg->getValue()).split('=');
+    auto [module, entry] = target.split('.');
+    unsigned ordinal = 0;
+    if (!entry.empty() && isDigit(entry[0]) &&
+        (entry.getAsInteger(10, ordinal) || ordinal == 0 ||
+         ordinal > 0xffff)) {
+      error("invalid ordinal in --import=" + StringRef(arg->getValue()));
+      continue;
+    }
+    if (name.empty() || module.empty()) {
+      error("invalid --import=" + StringRef(arg->getValue()) +
+            " (expected <symbol>=<module>[.<ordinal>|.<name>])");
+      continue;
+    }
+    ctx.symtab->addImport(name, module, ordinal ? StringRef() : entry,
+                          ordinal);
   }
 }
 
@@ -222,7 +397,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   if (args.hasArg(OPT_help)) {
     parser.printHelp(lld::outs(),
                      (std::string(argsArr[0]) + " [options] file...").c_str(),
-                     "LLVM Linker for 16-bit DOS (OMF)", false);
+                     "LLVM Linker for 16-bit DOS, Windows and OS/2 (OMF)",
+                     false);
     return;
   }
   if (args.hasArg(OPT_version) || args.hasArg(OPT_v))
@@ -240,6 +416,7 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   ctx.symtab = make<SymbolTable>();
+  addImports(args);
   createFiles(args);
   if (errorCount())
     return;

@@ -144,7 +144,28 @@
 // QUICKWINCC-NOT: warning:
 // QUICKWINCC-NOT: error:
 
-// lld does not write NE programs yet.
-// RUN: not %clang --target=i8086-pc-win16 --sysroot=%S/Inputs/msdos_tree \
+// -fuse-ld=lld links with omf-ld, which writes NE files too.
+// RUN: %clang --target=i8086-pc-win16 --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=lld -### %s 2>&1 | FileCheck %s --check-prefix=LLD
-// LLD: error: lld cannot link 16-bit Windows programs yet; use the Watcom linker (-fuse-ld=jwlink)
+// LLD:      "{{.*}}omf-ld{{(\.exe)?}}" "--format=windows" "--heap=4096" "--stack=8192" "--protmode" "--gc-sections" "-o" "a.exe"
+// LLD-SAME: "{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}win16{{/|\\\\}}small{{/|\\\\}}crt0.obj"
+// LLD-SAME: "{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}win16{{/|\\\\}}small{{/|\\\\}}libc.lib"
+// LLD-SAME: "@{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}win16{{/|\\\\}}windows.lnk"
+// LLD-NOT:  "format"
+
+// RUN: %clang --target=i8086-pc-win16 --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -fuse-ld=lld -shared -mcmodel=large -### %s -o MYLIB.DLL 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=LLD-DLL
+// LLD-DLL:      "--format=windows" "--dll" "--heap=4096" "--protmode" "--gc-sections" "-o" "MYLIB.DLL"
+// LLD-DLL-SAME: "{{.*}}lib{{/|\\\\}}win16{{/|\\\\}}large{{/|\\\\}}libentry.obj"
+
+// Before 3.10, a program must run in real mode: its code is fixed. The
+// resources go to --resource.
+// RUN: rm -rf %t && mkdir %t && touch %t/app.res
+// RUN: %clang --target=i8086-pc-win163.00 --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -fuse-ld=lld -### %s %t/app.res 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=LLD-REAL
+// LLD-REAL:      "--format=windows" "--heap=4096" "--stack=8192" "--windows-version=3.00" "--segment-flags=code:fixed"
+// LLD-REAL-NOT:  "--protmode"
+// LLD-REAL-SAME: "--resource={{.*}}app.res"
+// LLD-REAL-SAME: "@{{.*}}win16{{/|\\\\}}windows300.lnk"

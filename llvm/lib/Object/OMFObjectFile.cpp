@@ -11,7 +11,8 @@
 //
 // Supported records: THEADR, LHEADR, LNAMES, LLNAMES, SEGDEF, GRPDEF,
 // EXTDEF, LEXTDEF, CEXTDEF, COMDEF, LCOMDEF, PUBDEF, LPUBDEF, ALIAS, LEDATA,
-// LIDATA, FIXUPP (with threads), COMDAT, MODEND and the WKEXT comment.
+// LIDATA, FIXUPP (with threads), COMDAT, MODEND, and the WKEXT, EXPDEF and
+// IMPDEF comments.
 // COMDATs define symbols, and their data and fixups are kept apart from the
 // segments (see comdats()), so that a linker can choose which copy to keep.
 // Others (LINNUM, the other comments, ...) are skipped.
@@ -534,6 +535,36 @@ Error OMFObjectFile::parse() {
     case OMF::COMENT: {
       R.u8(); // Attributes.
       uint8_t Class = R.u8();
+      if (Class == OMF::CC_OMFExtension) {
+        uint8_t Subtype = R.u8();
+        if (Subtype == 0x02) { // EXPDEF.
+          Export E;
+          uint8_t Flags = R.u8();
+          E.Name = R.name();
+          E.Internal = R.name();
+          E.Ordinal = Flags & 0x80 ? R.u16() : 0;
+          E.Resident = Flags & 0x40;
+          E.NoData = Flags & 0x20;
+          E.ParamWords = Flags & 0x1f;
+          if (R.failed())
+            return Bad("bad EXPDEF comment");
+          Exports.push_back(E);
+        } else if (Subtype == 0x01) { // IMPDEF.
+          Import I;
+          bool ByOrdinal = R.u8();
+          I.Name = R.name();
+          I.Module = R.name();
+          I.Ordinal = 0;
+          if (ByOrdinal)
+            I.Ordinal = R.u16();
+          else
+            I.Entry = R.name();
+          if (R.failed() || I.Module.empty() || (ByOrdinal && !I.Ordinal))
+            return Bad("bad IMPDEF comment");
+          Imports.push_back(I);
+        }
+        break;
+      }
       if (Class != OMF::CC_WeakExtern)
         break;
       // WKEXT: pairs of a weak external and its default resolution.

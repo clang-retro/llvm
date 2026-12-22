@@ -3,9 +3,11 @@ llvm_tablegen(Options.inc -gen-opt-parser-defs)
 add_public_tablegen_target(OMFOptionsTableGen)
 
 add_lld_library(lldOMF
+  Directives.cpp
   Driver.cpp
   InputFiles.cpp
   MapFile.cpp
+  NEWriter.cpp
   SymbolTable.cpp
   Writer.cpp
 
