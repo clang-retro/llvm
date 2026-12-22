@@ -209,6 +209,7 @@ private:
   void emit(const Twine &option) { out.push_back(saver().save(option).data()); }
 
   void readImport();
+  void readAlias();
   void readExport();
   void readSegment();
   void readFormat();
@@ -230,6 +231,26 @@ void DirectiveReader::readImport() {
       return;
     }
     emit("--import=" + name + "=" + module);
+  } while (comma());
+}
+
+/// alias NAME=TARGET [, ...]: NAME is another name for TARGET.
+void DirectiveReader::readAlias() {
+  do {
+    std::string spec = next().str();
+    // "NAME=TARGET", "NAME = TARGET" or "NAME =TARGET".
+    if (peek() == "=") {
+      next();
+      spec += "=" + next().str();
+    } else if (peek().starts_with("=")) {
+      spec += next().str();
+    }
+    size_t eq = spec.find('=');
+    if (eq == 0 || eq == std::string::npos || eq + 1 == spec.size()) {
+      error("alias directive: expected NAME=TARGET");
+      return;
+    }
+    emit("--alias=" + spec);
   } while (comma());
 }
 
@@ -427,6 +448,8 @@ SmallVector<const char *, 256> DirectiveReader::run() {
     }
     if (matches(w, "import", 3))
       readImport();
+    else if (matches(w, "alias", 2))
+      readAlias();
     else if (matches(w, "export", 3))
       readExport();
     else if (matches(w, "segment", 3))

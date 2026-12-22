@@ -439,7 +439,8 @@ static void scanSections(MemoryBufferRef mb, StringMap<bool> &out) {
   consumeError(std::move(err));
 }
 
-void lld::omf::linkVxD(ArrayRef<std::string> inputs) {
+void lld::omf::linkVxD(ArrayRef<std::string> inputs,
+                        ArrayRef<std::string> aliases) {
   // The names of the input sections, to put each in the section of its
   // kind.
   StringMap<bool> sections;
@@ -497,6 +498,8 @@ void lld::omf::linkVxD(ArrayRef<std::string> inputs) {
   for (const ExportSpec &e : ctx.exports)
     args.push_back(
         ("/include:" + (e.internal.empty() ? e.name : e.internal)).str());
+  for (const std::string &alias : aliases)
+    args.push_back("/alternatename:" + alias);
   for (const std::string &path : inputs)
     args.push_back(path);
 

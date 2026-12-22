@@ -115,6 +115,8 @@ static std::optional<MemoryBufferRef> readFile(StringRef path) {
 }
 
 static std::optional<std::string> findLibrary(StringRef name);
+static std::vector<std::pair<StringRef, StringRef>>
+readAliases(opt::InputArgList &args);
 
 /// Add an object or an archive to the link.
 void LinkerDriver::addFile(StringRef path) {
@@ -432,6 +434,25 @@ std::vector<Import> LinkerDriver::readImports(opt::InputArgList &args) {
 void LinkerDriver::addImports(opt::InputArgList &args) {
   for (const Import &imp : readImports(args))
     ctx.symtab->addImport(imp.name, imp.module, imp.entry, imp.ordinal);
+  for (auto [name, target] : readAliases(args))
+    ctx.symtab->addAlias(name, nullptr, target);
+}
+
+/// Read the --alias options: NAME=TARGET.
+///
+/// \param args The options.
+/// \return Each alias: its name and its target.
+static std::vector<std::pair<StringRef, StringRef>>
+readAliases(opt::InputArgList &args) {
+  std::vector<std::pair<StringRef, StringRef>> out;
+  for (const opt::Arg *arg : args.filtered(OPT_alias)) {
+    auto [name, target] = StringRef(arg->getValue()).split('=');
+    if (name.empty() || target.empty())
+      error(Twine("--alias: expected NAME=TARGET: ") + arg->getValue());
+    else
+      out.push_back({name, target});
+  }
+  return out;
 }
 
 /// LE and LX output: link the ELF objects with lld's ELF linker, then write
@@ -451,6 +472,8 @@ void LinkerDriver::linkELF(opt::InputArgList &args) {
       break;
     }
   }
+  for (auto [name, target] : readAliases(args))
+    elfArgs.push_back(("--defsym=" + name + "=" + target).str());
   std::vector<Import> imports = readImports(args);
   if (errorCount())
     return;
@@ -474,9 +497,12 @@ void LinkerDriver::linkCOFF(opt::InputArgList &args) {
       break;
     }
   }
+  std::vector<std::string> aliases;
+  for (auto [name, target] : readAliases(args))
+    aliases.push_back((name + "=" + target).str());
   if (errorCount())
     return;
-  linkVxD(inputs);
+  linkVxD(inputs, aliases);
 }
 
 /// Add the input files and libraries, in command-line order.

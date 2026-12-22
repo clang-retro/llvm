@@ -21,6 +21,10 @@ multiclass B<string name, string help1, string help2> {
   def no_ # NAME: Flag<["--", "-"], "no-" # name>, HelpText<help2>;
 }
 
+def alias: J<"alias=">, MetaVarName<"<name>=<target>">,
+  HelpText<"Make <name> another name for <target>, if no object defines "
+           "<name>">;
+
 defm allow_multiple_definition: B<"allow-multiple-definition",
   "Allow multiple definitions: the first one is used",
   "Do not allow multiple definitions (default)">;

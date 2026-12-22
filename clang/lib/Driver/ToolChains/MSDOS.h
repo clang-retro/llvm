@@ -17,8 +17,9 @@ namespace driver {
 namespace toolchains {
 
 /// Toolchain for 16-bit real-mode DOS (i8086-*-msdos). Objects are OMF, and
-/// programs are linked with a Watcom-style linker (wlink or JWlink) into an
-/// MZ .EXE, or a .COM file for the tiny memory model. The same toolchain
+/// programs are linked with lld (omf-ld), or with a Watcom-style linker
+/// (-fuse-ld=wlink), into an MZ .EXE, or a .COM file for the tiny memory
+/// model. The same toolchain
 /// builds 16-bit Windows (i8086-pc-win16) NE programs, and DLLs with -shared,
 /// from the libraries in lib/win16/<model>/, and CP/M-86 (i8086-*-cpm) CMD
 /// programs, whose sysroot is <install>/i8086-cpm.
@@ -75,12 +76,13 @@ private:
 } // end namespace toolchains
 
 namespace tools {
-/// Helpers for the Watcom linkers (wlink and JWlink), shared by the DOS,
-/// Windows and OS/2 toolchains.
+/// Helpers for lld (omf-ld) and the Watcom linkers (wlink and JWlink),
+/// shared by the DOS, Windows and OS/2 toolchains.
 namespace watcom {
 /// A file name quoted for a linker directive if it needs it.
 const char *quoteName(const llvm::opt::ArgList &Args, StringRef Name);
-/// The linker: --ld-path=, -fuse-ld=, or wlink or jwlink next to clang.
+/// The Watcom linker: --ld-path=, -fuse-ld=, or wlink or jwlink next to
+/// clang.
 std::string getLinkerPath(const ToolChain &TC, const llvm::opt::ArgList &Args);
 /// A library given with -l<name>: <name>.lib, lib<name>.a or lib<name>.lib
 /// in the -L and toolchain library paths.

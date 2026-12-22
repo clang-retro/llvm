@@ -16,8 +16,8 @@ namespace clang {
 namespace driver {
 namespace toolchains {
 
-/// 32-bit DOS (i386-pc-msdos): ELF objects, linked into an LE executable by a
-/// Watcom linker (wlink or JWlink). The DOS/32A extender is the stub of the
+/// 32-bit DOS (i386-pc-msdos): ELF objects, linked into an LE executable by
+/// lld (omf-ld), or by a Watcom linker (-fuse-ld=wlink). The DOS/32A extender is the stub of the
 /// executable, so the program runs without a separate extender or DPMI host.
 /// 16-bit DOS uses the MSDOS toolchain.
 class LLVM_LIBRARY_VISIBILITY MSDOS32 : public ToolChain {

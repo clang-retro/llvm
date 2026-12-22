@@ -130,8 +130,9 @@ const char *tools::watcom::quoteName(const ArgList &Args, StringRef Name) {
   return Args.MakeArgString("'" + Name + "'");
 }
 
-/// Find the linker: --ld-path=, then -fuse-ld=<name> (wlink, jwlink or a
-/// path), then wlink or jwlink on the program path.
+/// Find the Watcom linker that useLLD() did not select lld for: --ld-path=,
+/// then -fuse-ld=<name> (wlink, jwlink or a path), then wlink or jwlink on
+/// the program path.
 std::string tools::watcom::getLinkerPath(const ToolChain &TC,
                                          const ArgList &Args) {
   if (Args.hasArg(options::OPT_ld_path_EQ))
@@ -262,17 +263,19 @@ static SmallVector<LinkInput, 16> collectLinkInputs(const toolchains::MSDOS &TC,
   return Result;
 }
 
+/// lld (omf-ld) is the default linker. --ld-path= or -fuse-ld= that names
+/// a Watcom linker (wlink, or JWlink) selects it: it takes directives.
 bool tools::watcom::useLLD(const ArgList &Args) {
-  if (const Arg *A = Args.getLastArg(options::OPT_ld_path_EQ)) {
-    StringRef Name = llvm::sys::path::stem(A->getValue());
-    return Name == "omf-ld" || Name == "ld-omf";
-  }
-  if (const Arg *A = Args.getLastArg(options::OPT_fuse_ld_EQ)) {
-    StringRef Name = A->getValue();
-    return Name == "lld" || Name == "omf-ld" ||
-           llvm::sys::path::stem(Name) == "omf-ld";
-  }
-  return false;
+  auto IsWatcom = [](StringRef Path) {
+    StringRef Name = llvm::sys::path::stem(Path);
+    return Name.equals_insensitive("wlink") ||
+           Name.equals_insensitive("jwlink");
+  };
+  if (const Arg *A = Args.getLastArg(options::OPT_ld_path_EQ))
+    return !IsWatcom(A->getValue());
+  if (const Arg *A = Args.getLastArg(options::OPT_fuse_ld_EQ))
+    return !IsWatcom(A->getValue());
+  return true;
 }
 
 std::string tools::watcom::getLLDPath(const ToolChain &TC,

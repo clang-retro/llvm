@@ -17,8 +17,8 @@ namespace driver {
 namespace toolchains {
 
 /// 32-bit OS/2 (2.0 and later): ELF objects, linked into an LX executable or
-/// DLL by a Watcom linker (wlink or JWlink). 16-bit OS/2 1.x uses the MSDOS
-/// toolchain.
+/// DLL by lld (omf-ld), or by a Watcom linker (-fuse-ld=wlink). 16-bit OS/2
+/// 1.x uses the MSDOS toolchain.
 class LLVM_LIBRARY_VISIBILITY OS2 : public ToolChain {
 public:
   OS2(const Driver &D, const llvm::Triple &Triple,

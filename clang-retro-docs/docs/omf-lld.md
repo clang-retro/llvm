@@ -11,27 +11,28 @@
 - A VxD (an LE virtual device driver) for Windows 3.x, 95, 98 and ME,
   from i386 COFF objects.
 
-clang uses it when you give `-fuse-ld=lld`. JWlink stays the default
-linker.
+clang uses it for these targets by default. It replaces JWlink, which
+the toolchain used before. `-fuse-ld=wlink` makes clang use the Open
+Watcom linker instead, with Watcom directives.
 
 ## Use
 
 ```sh
-clang --target=i8086-pc-msdos -mcmodel=small -fuse-ld=lld hello.c -o hello.exe
-clang --target=i8086-pc-msdos -mcmodel=tiny  -fuse-ld=lld hello.c -o hello.com
-clang --target=i8086-unknown-cpm -fuse-ld=lld hello.c -o hello.cmd
-clang --target=i8086-pc-win16 -mcmodel=large -fuse-ld=lld hello.c -o hello.exe
-clang --target=i8086-pc-win16 -shared -fuse-ld=lld mylib.c -o MYLIB.DLL
-clang --target=i8086-pc-os2 -fuse-ld=lld hello.c -o hello.exe
-clang --target=i386-pc-msdos -fuse-ld=lld hello.c -o hello.exe
-clang --target=i386-pc-os2 -fuse-ld=lld hello.c -o hello.exe
-clang --target=i386-pc-os2 -shared -fuse-ld=lld mylib.c -o MYLIB.DLL
+clang --target=i8086-pc-msdos -mcmodel=small hello.c -o hello.exe
+clang --target=i8086-pc-msdos -mcmodel=tiny  hello.c -o hello.com
+clang --target=i8086-unknown-cpm hello.c -o hello.cmd
+clang --target=i8086-pc-win16 -mcmodel=large hello.c -o hello.exe
+clang --target=i8086-pc-win16 -shared mylib.c -o MYLIB.DLL
+clang --target=i8086-pc-os2 hello.c -o hello.exe
+clang --target=i386-pc-msdos hello.c -o hello.exe
+clang --target=i386-pc-os2 hello.c -o hello.exe
+clang --target=i386-pc-os2 -shared mylib.c -o MYLIB.DLL
 ```
 
-clang finds `omf-ld` next to itself. To use a different linker, give
-its path: `-fuse-ld=/path/to/omf-ld` or `--ld-path=/path/to/omf-ld`.
+clang finds `omf-ld` next to itself. To use a different copy, give its
+path: `-fuse-ld=/path/to/omf-ld` or `--ld-path=/path/to/omf-ld`.
 clang gives `--gc-sections` to the linker. For CP/M-86, clang then runs
-`llvm-exe2cmd` on the result, as with JWlink.
+`llvm-exe2cmd` on the result.
 
 To run the linker directly:
 
@@ -48,6 +49,8 @@ omf-ld -o hello.exe crt0.obj hello.o -L$SYSROOT/lib/small -lc --Map=hello.map
 | `-o FILE` | The output file. |
 | `--format=exe`, `--format=com` | Write an MZ executable (the default) or a `.COM` file. |
 | `--format=windows`, `--format=os2` | Write an NE file for 16-bit Windows or OS/2 1.x. See [NE files](#ne-files). |
+| `--format=le`, `--format=lx` | Write an LE or LX file from ELF objects. See [LE and LX files](#le-and-lx-files). |
+| `--format=vxd` | Write a Windows VxD from COFF objects. See [VxD files](#vxd-files). |
 | `@FILE` | Read more options or Watcom directives from FILE. See [Directive files](#directive-files). |
 | `-e SYM`, `--entry=SYM` | The start address. The default is the start address in the first object that has one. |
 | `-L DIR`, `-l NAME` | Find a library. `-l NAME` finds `libNAME.a`, `NAME.lib` or `NAME.a`. `-l:FILE` finds `FILE`. |
@@ -56,6 +59,7 @@ omf-ld -o hello.exe crt0.obj hello.o -L$SYSROOT/lib/small -lc --Map=hello.map
 | `--relax`, `--no-relax` | Make a far call or jump in one frame near (the default is on). |
 | `--stack=N` | Make the stack segment at least N bytes. |
 | `--Map=FILE` | Write a map file. |
+| `--alias=NAME=TARGET` | Make NAME another name for TARGET, if no object defines NAME. This is the `alias` directive of the Watcom linkers. |
 | `--allow-multiple-definition` | Keep the first definition of a duplicate symbol. Without it, a duplicate is an error. |
 | `--error-limit=N`, `--verbose`, `--version`, `--help` | The usual lld options. |
 
@@ -352,6 +356,7 @@ The SDKs keep imports and exports in Watcom directive files, for example
 | Directive | Option |
 | --- | --- |
 | `import NAME MODULE.ORDINAL` | `--import=NAME=MODULE.ORDINAL` |
+| `alias NAME=TARGET` | `--alias=NAME=TARGET` |
 | `export NAME[.ORDINAL][=SYM] [resident] [private]` | `--export=...` |
 | `segment type code\|data ATTR...` | `--segment-flags=code:...` |
 | `segment class NAME ATTR...`, `segment NAME ATTR...` | `--segment-flags=...` |

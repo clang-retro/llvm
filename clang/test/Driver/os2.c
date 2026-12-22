@@ -34,9 +34,11 @@
 // NEDLL-SAME: "file" "{{.*}}os2{{/|\\\\}}small{{/|\\\\}}libentry.obj"
 // NEDLL-SAME: "library" "{{.*}}os2{{/|\\\\}}small{{/|\\\\}}dll{{/|\\\\}}libc.lib"
 
-// -fuse-ld=lld links 16-bit programs with omf-ld.
+// omf-ld is the default linker for 16-bit programs (also -fuse-ld=lld).
 // RUN: %clang --target=i8086-pc-os2 --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=lld -mwindows -### %s 2>&1 | FileCheck %s --check-prefix=NELLD
+// RUN: %clang --target=i8086-pc-os2 --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -mwindows -### %s 2>&1 | FileCheck %s --check-prefix=NELLD
 // NELLD: "{{.*}}omf-ld{{(\.exe)?}}" "--format=os2" "--app-type=pm" "--heap=4096" "--stack=8192" "--protmode"
 // NELLD-SAME: "@{{.*}}os2{{/|\\\\}}os2.lnk"
 // RUN: %clang --target=i8086-pc-os2 --sysroot=%S/Inputs/msdos_tree \
