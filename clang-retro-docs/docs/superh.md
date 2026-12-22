@@ -28,11 +28,14 @@ The architecture name gives the ISA level and the byte order:
 | `sh1`, `sh2`, `sh2a`, `sh2e` | SH-1, SH-2, SH-2A, SH-2E |
 | `sh3`, `sh3e` | SH-3, SH-3E |
 | `sh4`, `sh4a` | SH-4, SH-4A |
+| `sh5`, `sh64` | SH-5 in SHcompact mode, with the SH-5 ABI |
 | `sh` | the generic CPU (SH-1 instructions) |
 
 A name with no suffix, or with the suffix `l` or `el`, is little endian.
 The suffix `b` or `eb` is big endian. For example, `sh4-unknown-elf` and
-`sh4el-unknown-elf` are the same target.
+`sh4el-unknown-elf` are the same target. Thus `sh64-unknown-elf` is
+little endian. GCC `sh64-elf` is big endian: use `sh5eb-unknown-elf` for
+it.
 
 clang accepts the GCC options:
 
@@ -48,6 +51,8 @@ clang accepts the GCC options:
 | `-m2a`, `-m2a-single`, `-m2a-single-only`, `-m2a-nofpu` | The same for the SH-2A. GCC permits only big endian for the SH-2A. |
 | `-m4al` | SH4AL-DSP: the SH-4A with the DSP. No FPU. |
 | `-mj2` | J-core J2. No FPU. |
+| `-m5-compact` | SH-5 in SHcompact mode, with the SH-5 ABI. The FPU is in single-precision mode at calls. This option selects the `sh5` triple. |
+| `-m5-compact-nofpu` | The same with no FPU. |
 | `-mb`, `-ml` | Big endian, little endian. |
 
 On a triple with no OS (for example `sh4-unknown-elf`), C names get a `_`
@@ -81,7 +86,15 @@ SuperH ABI.
   give the same bytes and text as GNU binutils 2.30, the last release with
   the SH-5. The object files have the same SHmedia relocations, symbol
   flags and code ranges (`.cranges`) as GNU, so the GNU linker can link
-  them. The code generator does not make SH-5 code yet.
+  them.
+- The code generator makes SHcompact code for the SH-5
+  (`-m5-compact`), with the SH-5 ABI of GCC 6. Calls with integers,
+  pointers, `float` and `double` link and run with GCC objects. Calls with
+  64-bit integers, structures or variable arguments, and `double` without
+  an FPU, need the SHcompact call trampolines of GCC. They are not
+  supported yet: clang gives an error. The code generator does not make
+  SHmedia code yet. Refer to
+  [SuperH code generation](superh-codegen.md#sh-5-shcompact).
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and
   `va_arg`. Programs built with clang and GCC objects run correctly in

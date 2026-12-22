@@ -85,6 +85,8 @@ StringRef SuperH_MC::selectCPU(const Triple &TT, StringRef CPU) {
     return "sh4";
   case Triple::SuperHSubArch_4a:
     return "sh4a";
+  case Triple::SuperHSubArch_5:
+    return "sh5";
   default:
     return "generic";
   }

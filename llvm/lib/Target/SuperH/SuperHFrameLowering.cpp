@@ -35,9 +35,11 @@
 
 using namespace llvm;
 
-/// Make the frame lowering. The stack is aligned to 4 bytes.
+/// Make the frame lowering. The stack is aligned to 4 bytes, or to 8 bytes
+/// with the SH-5 ABI.
 SuperHFrameLowering::SuperHFrameLowering(const SuperHSubtarget &STI)
-    : TargetFrameLowering(StackGrowsDown, Align(4), 0), STI(STI) {}
+    : TargetFrameLowering(StackGrowsDown, Align(STI.hasSH5() ? 8 : 4), 0),
+      STI(STI) {}
 
 /// Return true if the function must keep a frame pointer.
 bool SuperHFrameLowering::hasFPImpl(const MachineFunction &MF) const {

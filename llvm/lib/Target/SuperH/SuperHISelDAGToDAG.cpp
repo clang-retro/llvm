@@ -164,10 +164,13 @@ bool SuperHDAGToDAGISel::selectAddrDisp12(SDValue N, SDValue &Base,
   return true;
 }
 
-/// Match @(r0,rn): the sum of two registers.
+/// Match @(r0,rn): the sum of two registers. GCC does not use this mode on
+/// the SH-5 (ALLOW_INDEXED_ADDRESS), because the SH-5 adds the two 64-bit
+/// registers: the sum of two 32-bit values can be outside the 32-bit
+/// address space.
 bool SuperHDAGToDAGISel::selectAddrIdx(SDValue N, SDValue &Index,
                                        SDValue &Base) {
-  if (N.getOpcode() != ISD::ADD)
+  if (N.getOpcode() != ISD::ADD || Subtarget->hasSH5())
     return false;
   SDValue A = N.getOperand(0), B = N.getOperand(1);
   if (isa<ConstantSDNode>(A) || isa<ConstantSDNode>(B) ||

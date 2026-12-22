@@ -21,7 +21,13 @@ namespace driver {
 namespace tools {
 namespace superh {
 
-/// Returns the CPU: the last GCC CPU option (-m1 to -m4a-single-only), or
+/// Changes the triple for the SH-5 options. The SH-5 ABI has its own data
+/// layout, so -m5-compact and -m5-compact-nofpu select the "sh5" triple,
+/// and an option for an older CPU (-m1 to -m4al) on an "sh5" triple
+/// removes the SH-5 part.
+void adjustSuperHTriple(const llvm::opt::ArgList &Args, llvm::Triple &Triple);
+
+/// Returns the CPU: the last GCC CPU option (-m1 to -m5-compact-nofpu), or
 /// -mcpu=, or the CPU that the triple names ("sh4" for sh4-*).
 std::string getSuperHTargetCPU(const llvm::opt::ArgList &Args,
                                const llvm::Triple &Triple);

@@ -7672,6 +7672,11 @@ let Flags = [TargetSpecific] in {
     HelpText<"Generate code for the SH-4A; double is float (SuperH only)">;
   def m4al : Flag<["-"], "m4al">, Group<m_superh_Features_Group>,
     HelpText<"Generate code for the SH4AL-DSP: SH-4A without the FPU, with the DSP (SuperH only)">;
+  def m5_compact : Flag<["-"], "m5-compact">, Group<m_superh_Features_Group>,
+    HelpText<"Generate SHcompact code for the SH-5 with the SH-5 ABI (SuperH only)">;
+  def m5_compact_nofpu : Flag<["-"], "m5-compact-nofpu">,
+    Group<m_superh_Features_Group>,
+    HelpText<"Generate SHcompact code for the SH-5 without the FPU (SuperH only)">;
   def ml : Flag<["-"], "ml">, Alias<mlittle_endian>,
     HelpText<"Generate little-endian code (SuperH only)">;
   def mb : Flag<["-"], "mb">, Alias<mbig_endian>,

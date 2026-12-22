@@ -65,6 +65,15 @@ struct SuperHRegisterInfo : public SuperHGenRegisterInfo {
                            unsigned FIOperandNum,
                            RegScavenger *RS = nullptr) const override;
 
+  /// Save a register for the register scavenger in MACH, when MACH is
+  /// free. The emergency spill slot can be out of reach of mov.l
+  /// @(disp,r15), for example above a large outgoing argument area.
+  bool saveScavengerRegister(MachineBasicBlock &MBB,
+                             MachineBasicBlock::iterator I,
+                             MachineBasicBlock::iterator &UseMI,
+                             const TargetRegisterClass *RC,
+                             Register Reg) const override;
+
   /// Return r14 if the function has a frame pointer, else r15.
   Register getFrameRegister(const MachineFunction &MF) const override;
 };

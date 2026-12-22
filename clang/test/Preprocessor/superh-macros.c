@@ -31,6 +31,10 @@
 // RUN: %clang --target=sh-unknown-elf -mcpu=sh-dsp -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH2,NOFPU
 // RUN: %clang --target=sh-unknown-elf -mcpu=sh3-dsp -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH3,NOFPU
 // RUN: %clang --target=sh4-unknown-linux-gnu -dM -E -x c /dev/null | FileCheck %s --check-prefix=LINUX
+// The SH-5 in SHcompact mode: __SH5__ is the pointer size of the ABI.
+// RUN: %clang --target=sheb-unknown-elf -m5-compact -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH5,DOUBLE
+// RUN: %clang --target=sheb-unknown-elf -m5-compact-nofpu -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH5,SH5NOFPU,NOFPU
+// RUN: %clang --target=sheb-unknown-elf -m5-compact -dM -E -x c /dev/null | not grep -E "__SH4|__SH3__"
 
 // ALL-DAG: #define __sh__ 1
 // ALL-DAG: #define __USER_LABEL_PREFIX__ _
@@ -45,6 +49,9 @@
 // BE-DAG: #define __BIG_ENDIAN__ 1
 // BE-DAG: #define __FLOAT_WORD_ORDER__ __ORDER_BIG_ENDIAN__
 
+// SH5-DAG: #define __SH5__ 32
+// SH5-DAG: #define __SHMEDIA__ 0
+// SH5NOFPU-DAG: #define __SH4_NOFPU__ 1
 // SH1-DAG: #define __SH1__ 1
 // SH1-DAG: #define __sh1__ 1
 // SH2-DAG: #define __SH2__ 1

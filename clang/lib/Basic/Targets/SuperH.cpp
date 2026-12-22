@@ -55,6 +55,9 @@ static constexpr SHCPUInfo CPUInfo[] = {
     {{"sh-dsp"}, 2, false, false, true, FK::None},
     {{"sh3-dsp"}, 3, false, false, true, FK::None},
     {{"sh4al-dsp"}, 4, true, false, true, FK::None},
+    // The SH-5 in SHcompact mode. Its FPU is the SH-4 FPU.
+    {{"sh5"}, 5, false, false, false, FK::Double},
+    {{"sh5-nofpu"}, 5, false, false, false, FK::None},
 };
 
 /// Makes the target. The types agree with GCC: 64-bit integers and double
@@ -71,6 +74,11 @@ SuperHTargetInfo::SuperHTargetInfo(const llvm::Triple &Triple,
   LongDoubleFormat = &llvm::APFloat::IEEEdouble();
   SuitableAlign = 32;
   DefaultAlignForAttributeAligned = 32;
+  // The SH-5 ABI (GCC sh64) aligns 64-bit integers and doubles to 8 bytes.
+  if (Triple.getSubArch() == llvm::Triple::SuperHSubArch_5) {
+    LongLongAlign = DoubleAlign = LongDoubleAlign = 64;
+    SuitableAlign = DefaultAlignForAttributeAligned = 64;
+  }
   MaxAtomicPromoteWidth = MaxAtomicInlineWidth = 32;
   SizeType = UnsignedInt;
   PtrDiffType = SignedInt;
@@ -113,6 +121,9 @@ bool SuperHTargetInfo::setCPU(StringRef Name) {
   HasDSP = It->DSP;
   FPU = It->FPU;
   SingleOnly = FPU == FK::Single;
+  // The SH-5 ABI keeps FPSCR.PR at 0 at function boundaries, as
+  // -m4-single does.
+  SingleDefault = ISA == 5 && FPU == FK::Double;
   return true;
 }
 
@@ -142,6 +153,7 @@ bool SuperHTargetInfo::hasFeature(StringRef Feature) const {
       .Case("sh2", ISA >= 2)
       .Case("sh3", ISA >= 3)
       .Case("sh4", ISA >= 4)
+      .Case("sh5", ISA >= 5)
       .Case("sh4a", IsSH4A)
       .Case("sh2a", IsSH2A)
       .Case("dsp", HasDSP)
@@ -211,6 +223,14 @@ void SuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
   };
 
   switch (ISA) {
+  case 5:
+    // The SH-5 in SHcompact mode. GCC gives -m5-compact-nofpu the SH-4
+    // macro of an SH-4 without an FPU.
+    Builder.defineMacro("__SH5__", "32");
+    Builder.defineMacro("__SHMEDIA__", "0");
+    if (!HasFPU)
+      Builder.defineMacro("__SH4_NOFPU__");
+    break;
   case 1:
     Builder.defineMacro("__sh1__");
     Builder.defineMacro("__SH1__");

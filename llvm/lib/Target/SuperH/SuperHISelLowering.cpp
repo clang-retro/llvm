@@ -811,6 +811,144 @@ void SuperHTargetLowering::analyzeWinCEArguments(
   NumIntRegs = std::min(Slot, 4u);
 }
 
+/// Assign the argument parts with the SH-5 32-bit ABI rules (GCC sh64,
+/// SHcompact mode). Each argument takes one 8-byte slot: the first eight
+/// slots are r2-r9, and the other slots are on the stack. A float or a
+/// double also goes in the next free fr0-fr11 (a double in a pair; a float
+/// uses the odd half of the last pair if it is free) and its slot stays
+/// unused. When the FPU registers are full, a floating-point argument uses
+/// its slot. A value of 4 bytes or less is in the high-address half of a
+/// stack slot on a big-endian CPU. The structure result address is in r2.
+///
+/// GCC passes 64-bit integers, structures, variable arguments and doubles
+/// in general registers through the SHcompact call trampolines of libgcc.
+/// These cases are not supported yet: they cause an error.
+void SuperHTargetLowering::analyzeSH5Arguments(CCState &State,
+                                               ArrayRef<MVT> VTs,
+                                               ArrayRef<ISD::ArgFlagsTy> Flags,
+                                               ArrayRef<unsigned> OrigIdx,
+                                               unsigned &NumIntRegs,
+                                               unsigned &NumFPRegs) const {
+  static const MCPhysReg SlotRegs[] = {SH::R2, SH::R3, SH::R4, SH::R5,
+                                       SH::R6, SH::R7, SH::R8, SH::R9};
+  static const MCPhysReg FPRegs[] = {SH::FR0, SH::FR1, SH::FR2,  SH::FR3,
+                                     SH::FR4, SH::FR5, SH::FR6,  SH::FR7,
+                                     SH::FR8, SH::FR9, SH::FR10, SH::FR11};
+  static const MCPhysReg DPRegs[] = {SH::DR0, SH::DR2, SH::DR4,
+                                     SH::DR6, SH::DR8, SH::DR10};
+  const unsigned NumSlotRegs = std::size(SlotRegs);
+  const unsigned NumFP = std::size(FPRegs);
+  const bool HasFPU = Subtarget.hasFPRegs();
+  const bool BigEndian = !Subtarget.isLittleEndian();
+  MachineFunction &MF = State.getMachineFunction();
+  unsigned Slot = 0, FPCount = 0;
+  // The odd half of a pair that a float left free, or 0.
+  MCPhysReg FreeSingle = 0;
+
+  // Report a case that needs the call trampolines.
+  auto Unsupported = [&](const char *What) {
+    MF.getFunction().getContext().diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(),
+        Twine("SH-5 SHcompact: ") + What + " is not supported yet"));
+  };
+  // Take the next slot: a register, or 8 bytes of stack. A 4-byte value
+  // in a stack slot is at offset 4 on a big-endian CPU.
+  auto TakeStack = [&](unsigned ValNo, MVT VT, MVT LocVT,
+                       CCValAssign::LocInfo Info) {
+    ++Slot;
+    int64_t Off = State.AllocateStack(8, Align(8));
+    if (BigEndian && LocVT.getStoreSize() == 4)
+      Off += 4;
+    State.addLoc(CCValAssign::getMem(ValNo, VT, Off, LocVT, Info));
+  };
+  auto TakeSlot = [&](unsigned ValNo, MVT VT, MVT LocVT,
+                      CCValAssign::LocInfo Info) {
+    if (Slot < NumSlotRegs)
+      State.addLoc(
+          CCValAssign::getReg(ValNo, VT, SlotRegs[Slot++], LocVT, Info));
+    else
+      TakeStack(ValNo, VT, LocVT, Info);
+  };
+  // Keep the slot of an argument that is in an FPU register. A stack slot
+  // stays in the argument area, so that the next arguments are at the
+  // correct offsets.
+  auto SkipSlot = [&]() {
+    if (Slot++ >= NumSlotRegs)
+      State.AllocateStack(8, Align(8));
+  };
+
+  if (State.isVarArg())
+    Unsupported("a call with variable arguments");
+
+  for (unsigned I = 0, E = VTs.size(); I != E;) {
+    // Find the parts of this argument.
+    unsigned End = I + 1;
+    while (End != E && OrigIdx[End] == OrigIdx[I] && VTs[End] == VTs[I])
+      ++End;
+    MVT VT = VTs[I];
+    ISD::ArgFlagsTy F = Flags[I];
+
+    if (F.isByVal() || End - I > 1) {
+      Unsupported(F.isByVal() ? "a structure argument"
+                              : "a 64-bit integer or double argument in "
+                                "general registers");
+      // Continue with stack slots, to finish the call.
+      for (unsigned P = I; P != End; ++P)
+        TakeStack(P, VTs[P], VTs[P], CCValAssign::Full);
+      I = End;
+      continue;
+    }
+
+    if (VT == MVT::f32 && HasFPU) {
+      if (FreeSingle) {
+        State.addLoc(
+            CCValAssign::getReg(I, VT, FreeSingle, VT, CCValAssign::Full));
+        FreeSingle = 0;
+        SkipSlot();
+      } else if (FPCount < NumFP) {
+        State.addLoc(
+            CCValAssign::getReg(I, VT, FPRegs[FPCount], VT, CCValAssign::Full));
+        FPCount += 2;
+        if (FPCount < NumFP)
+          FreeSingle = FPRegs[FPCount - 1];
+        SkipSlot();
+      } else {
+        TakeSlot(I, VT, VT, CCValAssign::Full);
+      }
+      I = End;
+      continue;
+    }
+    if (VT == MVT::f64) {
+      assert(Subtarget.hasDoubleRegs() && "f64 is not a legal type");
+      if (FPCount < NumFP) {
+        State.addLoc(CCValAssign::getReg(I, VT, DPRegs[FPCount / 2], VT,
+                                         CCValAssign::Full));
+        FPCount += 2;
+        SkipSlot();
+      } else {
+        if (Slot < NumSlotRegs)
+          Unsupported("a double argument in general registers");
+        TakeStack(I, VT, VT, CCValAssign::Full);
+      }
+      I = End;
+      continue;
+    }
+
+    // An integer, a pointer or (without an FPU) a float: one slot.
+    CCValAssign::LocInfo Info = CCValAssign::Full;
+    if (VT == MVT::f32)
+      Info = CCValAssign::BCvt;
+    else if (VT != MVT::i32)
+      Info = F.isSExt()   ? CCValAssign::SExt
+             : F.isZExt() ? CCValAssign::ZExt
+                          : CCValAssign::AExt;
+    TakeSlot(I, VT, MVT::i32, Info);
+    I = End;
+  }
+  NumIntRegs = std::min(Slot, NumSlotRegs);
+  NumFPRegs = std::min(FPCount, NumFP);
+}
+
 /// Assign the argument parts with the GCC rules. A group is the parts of one
 /// original argument. NumIntRegs and NumFPRegs return the counts of r4-r7
 /// and fr4-fr11 that the arguments use, for va_start.
@@ -822,6 +960,10 @@ void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
   if (Subtarget.isTargetWinCE()) {
     analyzeWinCEArguments(State, VTs, Flags, NumIntRegs);
     NumFPRegs = 0;
+    return;
+  }
+  if (Subtarget.hasSH5()) {
+    analyzeSH5Arguments(State, VTs, Flags, OrigIdx, NumIntRegs, NumFPRegs);
     return;
   }
   const bool HasFPU = Subtarget.hasFPRegs();
@@ -926,6 +1068,8 @@ void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
 
 /// Return the return value convention of the subtarget.
 CCAssignFn *SuperHTargetLowering::getRetCC() const {
+  if (Subtarget.hasSH5())
+    return RetCC_SuperH_SH5;
   return Subtarget.isTargetWinCE() ? RetCC_SuperH_WinCE : RetCC_SuperH;
 }
 
@@ -1340,6 +1484,16 @@ SuperHTargetLowering::LowerCall(CallLoweringInfo &CLI,
                          DAG, InVals);
 }
 
+/// Report an SH-5 result that needs the return trampoline: a result in
+/// more than one register (a 64-bit integer, or a double without an FPU).
+void SuperHTargetLowering::checkSH5Result(MachineFunction &MF,
+                                          ArrayRef<CCValAssign> RVLocs) const {
+  if (Subtarget.hasSH5() && RVLocs.size() > 1)
+    MF.getFunction().getContext().diagnose(DiagnosticInfoUnsupported(
+        MF.getFunction(), "SH-5 SHcompact: a 64-bit result in general "
+                          "registers is not supported yet"));
+}
+
 /// Copy the results of a call out of the return registers.
 SDValue SuperHTargetLowering::lowerCallResult(
     SDValue Chain, SDValue InGlue, CallingConv::ID CallConv, bool IsVarArg,
@@ -1349,6 +1503,7 @@ SDValue SuperHTargetLowering::lowerCallResult(
   CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
   CCInfo.AnalyzeCallResult(Ins, getRetCC());
+  checkSH5Result(DAG.getMachineFunction(), RVLocs);
   for (const CCValAssign &VA : RVLocs) {
     SDValue V =
         DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(), InGlue);
@@ -1375,6 +1530,7 @@ SuperHTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   SmallVector<CCValAssign, 4> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
   CCInfo.AnalyzeReturn(Outs, getRetCC());
+  checkSH5Result(MF, RVLocs);
 
   SDValue Glue;
   SmallVector<SDValue, 4> Ops = {Chain};
@@ -1525,8 +1681,9 @@ bool SuperHTargetLowering::isLegalAddressingMode(const DataLayout &DL,
     return AM.BaseOffs >= 0 && AM.BaseOffs <= 15 * (int64_t)Size &&
            AM.BaseOffs % Size == 0;
   }
-  // @(r0,rn): base + index, no offset.
-  return AM.Scale == 1 && AM.HasBaseReg && AM.BaseOffs == 0 && Size <= 4;
+  // @(r0,rn): base + index, no offset. Not on the SH-5 (see selectAddrIdx).
+  return !Subtarget.hasSH5() && AM.Scale == 1 && AM.HasBaseReg &&
+         AM.BaseOffs == 0 && Size <= 4;
 }
 
 /// On the J2, makes each atomic read-modify-write operation a cas.l loop.

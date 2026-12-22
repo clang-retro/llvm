@@ -14,6 +14,7 @@
 #include "ToolChains/AVR.h"
 #include "ToolChains/AmigaOS.h"
 #include "ToolChains/Arch/RISCV.h"
+#include "ToolChains/Arch/SuperH.h"
 #include "ToolChains/AtariTOS.h"
 #include "ToolChains/BareMetal.h"
 #include "ToolChains/CPM80.h"
@@ -717,6 +718,9 @@ static llvm::Triple computeTargetTriple(const Driver &D, StringRef TargetTriple,
       Args.claimAllArgs(options::OPT_mlittle_endian, options::OPT_mbig_endian);
     }
   }
+
+  // The SuperH SH-5 options select the "sh5" triple.
+  tools::superh::adjustSuperHTriple(Args, Target);
 
   // Skip further flag support on OSes which don't support '-m32' or '-m64'.
   if (Target.getArch() == llvm::Triple::tce)

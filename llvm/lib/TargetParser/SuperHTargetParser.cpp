@@ -32,26 +32,29 @@ static bool isEndianSuffix(StringRef Rest) {
          Rest == "eb";
 }
 
-/// Removes the ISA part ("sh", "sh1" ... "sh4a") from the front of ArchName
-/// and returns its kind. The remainder must be an endian suffix. The names
-/// "sh2e" and "sh3e" take only the suffixes "eb", "el" and the empty
+/// Removes the ISA part ("sh", "sh1" ... "sh4a", "sh5", "sh64") from the front
+/// of ArchName and returns its kind. The remainder must be an endian suffix.
+/// The names "sh2e" and "sh3e" take only the suffixes "eb", "el" and the empty
 /// suffix, because "sh2eb" is "sh2" with the "eb" suffix.
 static SuperH::ISAKind consumeISAKind(StringRef &ArchName) {
   // The list puts the longer names first, so that "sh4a" does not match
   // as "sh4" with the remainder "a".
   static const SHISA ISANames[] = {
-    {"sh2a", SuperH::ISAKind::SH2A},
-    {"sh2e", SuperH::ISAKind::SH2E},
-    {"sh3e", SuperH::ISAKind::SH3E},
-    {"sh4a", SuperH::ISAKind::SH4A},
-    {"sh1", SuperH::ISAKind::SH1},
-    {"sh2", SuperH::ISAKind::SH2},
-    {"sh3", SuperH::ISAKind::SH3},
-    {"sh4", SuperH::ISAKind::SH4},
+      {"sh2a", SuperH::ISAKind::SH2A},
+      {"sh2e", SuperH::ISAKind::SH2E},
+      {"sh3e", SuperH::ISAKind::SH3E},
+      {"sh4a", SuperH::ISAKind::SH4A},
+      // GCC calls the SH-5 target "sh64" (sh64-elf, sh64-linux).
+      {"sh64", SuperH::ISAKind::SH5},
+      {"sh1", SuperH::ISAKind::SH1},
+      {"sh2", SuperH::ISAKind::SH2},
+      {"sh3", SuperH::ISAKind::SH3},
+      {"sh4", SuperH::ISAKind::SH4},
+      {"sh5", SuperH::ISAKind::SH5},
 
-    // If no subtype is defined, assume 4a, this conforms to
-    // what GCC does.
-    {"sh", SuperH::ISAKind::SH4A},
+      // If no subtype is defined, assume 4a, this conforms to
+      // what GCC does.
+      {"sh", SuperH::ISAKind::SH4A},
   };
 
   for (const SHISA &KV : ISANames) {
@@ -68,7 +71,6 @@ static SuperH::ISAKind consumeISAKind(StringRef &ArchName) {
   return SuperH::ISAKind::INVALID;
 }
 
-// SH1-4A
 /// Returns the ISA of a SuperH architecture name such as "sh4al".
 SuperH::ISAKind SuperH::parseArchISA(StringRef ArchName) {
   return consumeISAKind(ArchName);
