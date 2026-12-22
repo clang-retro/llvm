@@ -1,0 +1,85 @@
+# Build the LLVM tools for x86 and run the tests of lld for DOS
+# (lld/test/OMF), of the OMF object reader (llvm/test/Object/X86/omf*) and
+# of the clang drivers that can use it (DOS, CP/M-86 and 16-bit Windows).
+#
+# A pull request runs this workflow only when it changes the DOS linker,
+# the OMF reader or writer, the DOS drivers or their tests. A push to main
+# always runs it. ccache keeps the build of an unchanged LLVM short.
+name: clang-retro OMF linker tests
+
+on:
+  pull_request:
+    paths:
+      - 'lld/OMF/**'
+      - 'lld/test/OMF/**'
+      - 'lld/Common/DriverDispatcher.cpp'
+      - 'lld/include/lld/Common/Driver.h'
+      - 'lld/tools/lld/**'
+      - 'lld/test/lit.cfg.py'
+      - 'llvm/include/llvm/Object/OMFObjectFile.h'
+      - 'llvm/lib/Object/OMFObjectFile.cpp'
+      - 'llvm/lib/MC/OMFObjectWriter.cpp'
+      - 'llvm/lib/MC/MCOMFStreamer.cpp'
+      - 'llvm/test/Object/X86/omf*'
+      - 'clang/lib/Driver/ToolChains/MSDOS.*'
+      - 'clang/test/Driver/msdos.c'
+      - 'clang/test/Driver/cpm.c'
+      - 'clang/test/Driver/win16.c'
+      - '.github/workflows/clang-retro-omf.yml'
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.docs/**', 'mkdocs.yml', 'clang-retro-docs/**', 'LICENSE*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  omf:
+    name: OMF linker lit tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 180
+    env:
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      CCACHE_MAXSIZE: 2G
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build ccache clang lld
+          pip install --user 'cmake>=3.31'
+      - uses: actions/cache@v6
+        with:
+          path: .ccache
+          key: ccache-omf-${{ github.sha }}
+          restore-keys: ccache-omf-
+      - name: Configure
+        run: |
+          cmake -G Ninja -S llvm -B build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DLLVM_ENABLE_ASSERTIONS=ON \
+            -DLLVM_TARGETS_TO_BUILD=X86 \
+            -DLLVM_ENABLE_PROJECTS="clang;lld" \
+            -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ \
+            -DLLVM_USE_LINKER=lld \
+            -DLLVM_CCACHE_BUILD=ON \
+            -DLLVM_INCLUDE_BENCHMARKS=OFF \
+            -DLLVM_INCLUDE_EXAMPLES=OFF
+      - name: Build
+        run: ninja -C build llvm-mc llvm-readobj llvm-objdump llvm-nm llvm-ar lld clang FileCheck not count split-file llvm-config
+      - name: Test
+        run: |
+          build/bin/llvm-lit -sv lld/test/OMF llvm/test/Object/X86/omf.s \
+            llvm/test/Object/X86/omf-malformed.test
+          build/bin/llvm-lit -sv clang/test/Driver/msdos.c \
+            clang/test/Driver/cpm.c clang/test/Driver/win16.c
+      - run: ccache -s
+        if: always()

@@ -11,9 +11,10 @@
 //
 // Supported records: THEADR, LHEADR, LNAMES, LLNAMES, SEGDEF, GRPDEF,
 // EXTDEF, LEXTDEF, CEXTDEF, COMDEF, LCOMDEF, PUBDEF, LPUBDEF, ALIAS, LEDATA,
-// LIDATA, FIXUPP (with threads), COMDAT and MODEND. COMDATs define symbols
-// but their data and fixups are not kept. Others (COMENT, LINNUM, ...) are
-// skipped.
+// LIDATA, FIXUPP (with threads), COMDAT, MODEND and the WKEXT comment.
+// COMDATs define symbols, and their data and fixups are kept apart from the
+// segments (see comdats()), so that a linker can choose which copy to keep.
+// Others (LINNUM, the other comments, ...) are skipped.
 //
 //===----------------------------------------------------------------------===//
 
@@ -156,13 +157,15 @@ Error OMFObjectFile::parse() {
   ArrayRef<uint8_t> Buf(
       reinterpret_cast<const uint8_t *>(getData().data()), getData().size());
   SmallVector<StringRef, 32> Names = {StringRef()}; // Indices start at 1.
-  SmallVector<StringRef, 4> Groups = {StringRef()};
   SmallVector<int32_t, 32> Externals = {-1}; // External index to symbol.
   SmallVector<std::pair<StringRef, StringRef>, 4> Aliases;
+  SmallVector<std::pair<unsigned, unsigned>, 4> WeakExterns;
   int32_t LastDataSeg = -1;
   uint32_t LastDataOffset = 0;
-  // Fixups after a COMDAT record apply to its data, which this reader does
-  // not place in a segment, so they are skipped.
+  // Fixups after a COMDAT record apply to its data, which is kept apart from
+  // the segments. Fixups after an LIDATA record are not supported.
+  int32_t LastComdat = -1;
+  bool LastDataIterated = false;
   bool LastDataIsComdat = false;
   Thread FrameThreads[4], TargetThreads[4];
 
@@ -212,9 +215,10 @@ Error OMFObjectFile::parse() {
       Segment S;
       uint8_t ACBP = R.u8();
       uint8_t A = ACBP >> 5;
+      uint16_t AbsFrame = 0;
       if (A == OMF::SA_Absolute) {
-        R.u16(); // Frame number.
-        R.u8();  // Offset.
+        AbsFrame = R.u16(); // Frame number.
+        R.u8();             // Offset.
       }
       static const uint16_t Aligns[] = {1, 1, 2, 16, 256, 4, 1, 1};
       S.Align = std::min<uint16_t>(Aligns[A], 255);
@@ -235,6 +239,8 @@ Error OMFObjectFile::parse() {
         return Bad("bad SEGDEF");
       S.Name = Names[NameIdx];
       S.Class = Names[ClassIdx];
+      S.Frame = AbsFrame;
+      S.Absolute = A == OMF::SA_Absolute;
       Segments.push_back(std::move(S));
       break;
     }
@@ -294,18 +300,28 @@ Error OMFObjectFile::parse() {
 
     case OMF::PUBDEF:
     case 0xB6: { // LPUBDEF
-      R.index(); // Group.
+      unsigned Group = R.index();
       unsigned Seg = R.index();
+      uint16_t Frame = 0;
+      if (Group >= Groups.size())
+        return Bad("bad PUBDEF group");
       if (Seg == 0)
-        R.u16(); // Frame number.
+        Frame = R.u16();
       else if (!CheckSeg(Seg))
         return Bad("bad PUBDEF segment");
       while (R.more()) {
         StringRef Name = R.name();
         uint32_t Offset = R.word(Is32);
         R.index(); // Type index.
-        Symbols.push_back({Name, Seg ? SK_Defined : SK_Absolute,
-                           (Type & ~1) == 0xB6, int32_t(Seg) - 1, Offset, 0});
+        Symbol Sym = {Name,
+                      Seg ? SK_Defined : SK_Absolute,
+                      (Type & ~1) == 0xB6,
+                      int32_t(Seg) - 1,
+                      Offset,
+                      0};
+        Sym.Group = Group;
+        Sym.Frame = Frame;
+        Symbols.push_back(Sym);
       }
       break;
     }
@@ -331,22 +347,27 @@ Error OMFObjectFile::parse() {
       if (S.Data.size() < S.Size)
         S.Data.resize(S.Size);
       std::copy(Bytes.begin(), Bytes.end(), S.Data.begin() + Offset);
+      S.HasData = true;
       LastDataSeg = Seg - 1;
       LastDataOffset = Offset;
       LastDataIsComdat = false;
+      LastDataIterated = (Type & ~1) != OMF::LEDATA;
       break;
     }
 
     case OMF::COMDAT: { // and LCOMDAT
       uint8_t Flags = R.u8();
       uint8_t Attr = R.u8();
-      R.u8();       // Alignment.
-      R.word(Is32); // Offset of this piece.
-      R.index();    // Type index.
+      uint8_t AlignCode = R.u8();
+      uint32_t Offset = R.word(Is32); // Offset of this piece.
+      R.index();                      // Type index.
       int32_t Seg = -1;
+      unsigned Group = 0;
       if ((Attr & 0x0f) == 0) { // Explicit allocation: a public base.
-        R.index(); // Group.
+        Group = R.index();
         unsigned SegIdx = R.index();
+        if (Group >= Groups.size())
+          return Bad("bad COMDAT group");
         if (SegIdx == 0)
           R.u16(); // Frame number.
         else if (!CheckSeg(SegIdx))
@@ -356,11 +377,47 @@ Error OMFObjectFile::parse() {
       unsigned NameIdx = R.index();
       if (NameIdx == 0 || !CheckName(NameIdx))
         return Bad("bad COMDAT name index");
-      // A continuation adds data to the COMDAT already defined.
-      if (!(Flags & 0x01))
-        Symbols.push_back({Names[NameIdx], Seg >= 0 ? SK_Defined : SK_Absolute,
-                           bool(Flags & 0x04), Seg, 0, 0, false, true});
+      ArrayRef<uint8_t> Bytes = R.rest();
+      if (Flags & 0x02)
+        return Bad("iterated COMDAT data is not supported");
+      // A continuation adds data to the COMDAT already defined. Otherwise
+      // this record starts a new COMDAT, and its symbol.
+      if (Flags & 0x01) {
+        if (LastComdat < 0 || Comdats[LastComdat].Name != Names[NameIdx])
+          return Bad("COMDAT continuation without a COMDAT");
+      } else {
+        static const uint16_t Aligns[] = {0, 1, 2, 16, 256, 4, 0, 0};
+        Comdat C;
+        C.Name = Names[NameIdx];
+        C.Symbol = Symbols.size();
+        C.Selection = Attr >> 4;
+        C.Allocation = Attr & 0x0f;
+        C.Segment = Seg;
+        C.Align = Aligns[AlignCode & 7];
+        C.Local = Flags & 0x04;
+        LastComdat = Comdats.size();
+        Comdats.push_back(std::move(C));
+        Symbol Sym = {Names[NameIdx],
+                      Seg >= 0 ? SK_Defined : SK_Absolute,
+                      bool(Flags & 0x04),
+                      Seg,
+                      0,
+                      0,
+                      false,
+                      true};
+        Sym.Group = Group;
+        Sym.Comdat = LastComdat;
+        Symbols.push_back(Sym);
+      }
+      Comdat &C = Comdats[LastComdat];
+      if (uint64_t(Offset) + Bytes.size() > 0x1000000)
+        return Bad("COMDAT too large");
+      if (C.Data.size() < Offset + Bytes.size())
+        C.Data.resize(Offset + Bytes.size());
+      std::copy(Bytes.begin(), Bytes.end(), C.Data.begin() + Offset);
+      LastDataOffset = Offset;
       LastDataIsComdat = true;
+      LastDataIterated = false;
       break;
     }
 
@@ -379,6 +436,8 @@ Error OMFObjectFile::parse() {
         }
         if (LastDataSeg < 0 && !LastDataIsComdat)
           return Bad("fixup with no data record before it");
+        if (LastDataIterated)
+          return Bad("fixups in LIDATA records are not supported");
         uint8_t Lo = R.u8();
         Relocation Rel;
         Rel.SegRelative = B & 0x40;
@@ -387,10 +446,15 @@ Error OMFObjectFile::parse() {
         Rel.Symbol = -1;
         uint8_t FixData = R.u8();
         if (FixData & 0x80) {
-          if (!FrameThreads[(FixData >> 4) & 3].Valid)
+          const Thread &T = FrameThreads[(FixData >> 4) & 3];
+          if (!T.Valid)
             return Bad("fixup uses an undefined frame thread");
-        } else if (((FixData >> 4) & 7) < 3) {
-          R.index(); // Frame datum.
+          Rel.FrameMethod = T.Method;
+          Rel.FrameIndex = T.Index;
+        } else {
+          Rel.FrameMethod = (FixData >> 4) & 7;
+          if (Rel.FrameMethod < 3)
+            Rel.FrameIndex = R.index(); // Frame datum.
         }
         uint8_t TargetMethod;
         unsigned TargetIndex;
@@ -404,23 +468,56 @@ Error OMFObjectFile::parse() {
           TargetMethod = FixData & 3;
           TargetIndex = R.index();
         }
+        // The 32-bit form's displacement has 4 bytes; a 16-bit one is
+        // signed.
         if (!(FixData & 0x04))
-          R.word(Is32); // Target displacement.
+          Rel.Displacement =
+              Is32 ? int32_t(R.u32()) : int32_t(int16_t(R.u16()));
+        Rel.TargetMethod = TargetMethod;
         if (TargetMethod == OMF::T_External) {
           if (TargetIndex == 0 || TargetIndex >= Externals.size())
             return Bad("fixup to an undefined external index");
           Rel.Symbol = Externals[TargetIndex];
+          Rel.TargetIndex = Rel.Symbol;
           Rel.TargetName = Symbols[Rel.Symbol].Name;
         } else if (TargetMethod == OMF::T_Segment) {
           if (!CheckSeg(TargetIndex))
             return Bad("fixup to an undefined segment");
+          Rel.TargetIndex = TargetIndex - 1;
           Rel.TargetName = Segments[TargetIndex - 1].Name;
         } else if (TargetMethod == OMF::T_Group) {
           if (TargetIndex == 0 || TargetIndex >= Groups.size())
             return Bad("fixup to an undefined group");
+          Rel.TargetIndex = TargetIndex;
           Rel.TargetName = Groups[TargetIndex];
+        } else {
+          return Bad("fixup with an unsupported target method");
         }
-        if (!LastDataIsComdat)
+        // Check and convert the frame datum, as for the target.
+        switch (Rel.FrameMethod) {
+        case OMF::F_Segment:
+          if (!CheckSeg(Rel.FrameIndex))
+            return Bad("fixup frame is an undefined segment");
+          Rel.FrameIndex -= 1;
+          break;
+        case OMF::F_Group:
+          if (Rel.FrameIndex == 0 || Rel.FrameIndex >= Groups.size())
+            return Bad("fixup frame is an undefined group");
+          break;
+        case OMF::F_External:
+          if (Rel.FrameIndex == 0 || Rel.FrameIndex >= Externals.size())
+            return Bad("fixup frame is an undefined external");
+          Rel.FrameIndex = Externals[Rel.FrameIndex];
+          break;
+        case OMF::F_Location:
+        case OMF::F_Target:
+          break;
+        default:
+          return Bad("fixup with an unsupported frame method");
+        }
+        if (LastDataIsComdat)
+          Comdats[LastComdat].Relocs.push_back(Rel);
+        else
           Segments[LastDataSeg].Relocs.push_back(Rel);
       }
       break;
@@ -434,12 +531,68 @@ Error OMFObjectFile::parse() {
       }
       break;
 
-    case OMF::MODEND:
-      SeenEnd = true;
+    case OMF::COMENT: {
+      R.u8(); // Attributes.
+      uint8_t Class = R.u8();
+      if (Class != OMF::CC_WeakExtern)
+        break;
+      // WKEXT: pairs of a weak external and its default resolution.
+      while (R.more()) {
+        unsigned Weak = R.index(), Default = R.index();
+        if (R.failed() || Weak == 0 || Weak >= Externals.size() ||
+            Default == 0 || Default >= Externals.size())
+          return Bad("bad WKEXT entry");
+        WeakExterns.push_back({Weak, Default});
+      }
       break;
+    }
+
+    case OMF::MODEND: {
+      SeenEnd = true;
+      uint8_t ModType = R.u8();
+      // A main module with a start address (bits 7 and 6).
+      if ((ModType & 0xc0) != 0xc0)
+        break;
+      uint8_t EndData = R.u8();
+      if (EndData & 0x88)
+        return Bad("MODEND with a thread start address");
+      StartAddress SA;
+      SA.FrameMethod = (EndData >> 4) & 7;
+      SA.FrameIndex = SA.FrameMethod < 3 ? R.index() : 0;
+      SA.TargetMethod = EndData & 3;
+      unsigned TargetIndex = R.index();
+      SA.Displacement = (EndData & 0x04) ? 0 : R.word(Is32);
+      if (SA.TargetMethod == OMF::T_Segment) {
+        if (!CheckSeg(TargetIndex))
+          return Bad("bad MODEND segment");
+        SA.TargetIndex = TargetIndex - 1;
+      } else if (SA.TargetMethod == OMF::T_External) {
+        if (TargetIndex == 0 || TargetIndex >= Externals.size())
+          return Bad("bad MODEND external");
+        SA.TargetIndex = Externals[TargetIndex];
+      } else {
+        return Bad("unsupported MODEND start address");
+      }
+      if (SA.FrameMethod == OMF::F_Segment) {
+        if (!CheckSeg(SA.FrameIndex))
+          return Bad("bad MODEND frame segment");
+        SA.FrameIndex -= 1;
+      } else if (SA.FrameMethod == OMF::F_Group) {
+        if (SA.FrameIndex == 0 || SA.FrameIndex >= Groups.size())
+          return Bad("bad MODEND frame group");
+      } else if (SA.FrameMethod == OMF::F_External) {
+        if (SA.FrameIndex == 0 || SA.FrameIndex >= Externals.size())
+          return Bad("bad MODEND frame external");
+        SA.FrameIndex = Externals[SA.FrameIndex];
+      } else if (SA.FrameMethod != OMF::F_Target) {
+        return Bad("unsupported MODEND frame");
+      }
+      Start = SA;
+      break;
+    }
 
     default:
-      // COMENT, LINNUM, BAKPAT and others carry nothing this reader needs.
+      // LINNUM, BAKPAT and others carry nothing this reader needs.
       break;
     }
 
@@ -454,6 +607,7 @@ Error OMFObjectFile::parse() {
   // name.
   for (auto [Name, Target] : Aliases) {
     Symbol A = {Name, SK_Absolute, false, -1, 0, 0};
+    A.AliasOf = Target;
     for (const Symbol &T : Symbols)
       if (T.Name == Target && !T.Local &&
           (T.Kind == SK_Defined || T.Kind == SK_Absolute)) {
@@ -461,10 +615,16 @@ Error OMFObjectFile::parse() {
         A.Segment = T.Segment;
         A.Value = T.Value;
         A.FromComdat = T.FromComdat;
+        A.Group = T.Group;
+        A.Frame = T.Frame;
+        A.Comdat = T.Comdat;
         break;
       }
     Symbols.push_back(A);
   }
+
+  for (auto [Weak, Default] : WeakExterns)
+    Symbols[Externals[Weak]].WeakDefault = Externals[Default];
 
   StringSet<> ComdatNames;
   for (const Symbol &Sym : Symbols)
