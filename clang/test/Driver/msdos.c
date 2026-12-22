@@ -29,7 +29,7 @@
 // LLD:      "{{.*}}omf-ld{{(\.exe)?}}" "--gc-sections" "-o" "a.exe" "-L/some/dir"
 // LLD-SAME: "-L{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}small"
 // LLD-SAME: "{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}small{{/|\\\\}}crt0.obj"
-// LLD-SAME: "{{.*}}.o" "{{.*}}lib{{/|\\\\}}small{{/|\\\\}}libfoo.a" "-lbar" "--Map=a.map"
+// LLD-SAME: "{{.*}}lib{{/|\\\\}}small{{/|\\\\}}libfoo.a" "-lbar" "--Map=a.map" "{{.*}}.o"
 // LLD-SAME: "{{.*}}lib{{/|\\\\}}small{{/|\\\\}}libc.lib"
 // LLD-NOT:  "format"
 // RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
