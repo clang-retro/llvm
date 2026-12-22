@@ -265,6 +265,9 @@ struct Configuration {
 
   // Used for /lldmap.
   std::string lldmapFile;
+  // clang-retro: /lldlayout, the file of the image's relocations and
+  // symbols.
+  std::string layoutFile;
 
   // Used for /map.
   std::string mapFile;

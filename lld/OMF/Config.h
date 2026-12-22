@@ -32,6 +32,14 @@ enum class OutputFormat {
   OS2,     ///< An OS/2 1.x NE program or DLL.
   LE,      ///< A 32-bit LE program for a DOS extender, from ELF objects.
   LX,      ///< A 32-bit OS/2 2.x LX program or DLL, from ELF objects.
+  VxD,     ///< A Windows virtual device driver (LE), from COFF objects.
+};
+
+/// How Windows loads a VxD.
+enum class VxDType : uint8_t {
+  Win31,   ///< From SYSTEM.INI, as Windows 3.x VxDs were marked.
+  Static,  ///< Windows 95 and later: from SYSTEM.INI, at startup.
+  Dynamic, ///< Windows 95 and later: at run time (VXDLDR), or at startup.
 };
 
 /// An exported entry point of an NE program or DLL.
@@ -82,6 +90,7 @@ struct Config {
   bool protmode = false;      ///< The program runs in protected mode only.
   bool initInstance = false;  ///< Initialize a DLL for each process.
   bool termInstance = false;  ///< LX: end a DLL for each process.
+  VxDType vxdType = VxDType::Win31;
   bool multipleData = false;  ///< A DLL gets a DGROUP for each process.
   AppType appType = AppType::Default;
   std::string description; ///< Empty: the name of the output file.

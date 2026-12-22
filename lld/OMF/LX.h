@@ -40,6 +40,15 @@ struct Import {
 /// \param imports The symbols that the program can import from DLLs.
 void linkLX(llvm::ArrayRef<std::string> elfArgs,
             llvm::ArrayRef<Import> imports);
+
+/// Link i386 COFF objects into a Windows VxD (ctx.arg.format is VxD).
+///
+/// lld's COFF linker resolves the symbols, loads the archive members and
+/// lays out the code and data. This function then writes its result as an
+/// LE file for the Windows VMM.
+///
+/// \param inputs The objects and archives, in order.
+void linkVxD(llvm::ArrayRef<std::string> inputs);
 } // namespace lld::omf
 
 #endif

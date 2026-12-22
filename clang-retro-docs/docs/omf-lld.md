@@ -8,6 +8,8 @@
 - An LE file for DOS extenders (DOS/32A), from i386 ELF objects.
 - An LX file for 32-bit OS/2, from i386 ELF objects and 16-bit OMF
   objects.
+- A VxD (an LE virtual device driver) for Windows 3.x, 95, 98 and ME,
+  from i386 COFF objects.
 
 clang uses it when you give `-fuse-ld=lld`. JWlink stays the default
 linker.
@@ -271,6 +273,76 @@ calls a 16-bit DLL function with a far call. The linker:
   `--windows-version` are errors.
 - `--term-instance` (`terminstance`) is only for LX DLLs.
 
+## VxD files
+
+`--format=vxd` makes a VxD from i386 COFF objects and archives, for
+example the objects that `clang --config=win95-vxd.cfg -c` makes. The
+`vxd-link.py` script of the Windows SDK runs the linker with the correct
+options. The directive `format windows vxd [dynamic|static]` is the same.
+
+```sh
+omf-ld --format=vxd --vxd-type=dynamic --module-name=HELLO \
+  --export=HELLO_DDB.1=_HELLO_DDB -o HELLO.VXD hello.o libvxd.a
+```
+
+`--vxd-type` tells how Windows loads the VxD:
+
+| Value | Module flags | Use |
+|-------|--------------|-----|
+| `win31` (default) | 8020h | Windows 3.x, from `SYSTEM.INI` |
+| `static` | 28000h | Windows 95 and later, from `SYSTEM.INI` |
+| `dynamic` | 38000h | Windows 95 and later, at run time (VXDLDR) or at startup |
+
+### How the linker makes the file
+
+The link has two steps:
+
+1. The linker runs the lld COFF linker in the same process. The COFF
+   linker resolves the symbols, loads the archive members and writes a
+   PE image. The linker puts each input section in one of six output
+   sections by its name and kind. The COFF linker also writes the
+   relocations and the symbols to a file (`/lldlayout`).
+2. The linker reads the PE image and that file. Each output section
+   that is not empty becomes an object of the VxD.
+
+| Object | Input sections | Flags |
+|--------|----------------|-------|
+| Locked code | `.text`, `_LTEXT` and all other code | read, exec, preload |
+| Init code | `_ITEXT` | read, exec, discardable |
+| Pageable code | `_PTEXT` | read, exec |
+| Locked data | `.data`, `.rdata`, `.bss`, `_LDATA` and all other data | read, write, shared, preload |
+| Init data | `_IDATA` | read, write, shared, discardable |
+| Pageable data | `_PDATA` | read, write, shared |
+
+The loader finds the kind of each object from these flags. The names
+are not case sensitive, and the linker ignores a `$` and the text after
+it.
+
+### Fixups
+
+The loader puts each object at an address of its own. Thus:
+
+- Each absolute address is a 32-bit offset fixup.
+- A relative address (a call or a jump) to a different object is a
+  self-relative fixup.
+
+### Exports and the header
+
+A VxD exports one symbol, its Device Descriptor Block (DDB), as
+ordinal 1. Give it with `--export=NAME_DDB.1=_NAME_DDB`. The linker
+writes the device ID and the DDK version of the DDB in the header, at
+0C0h and 0C2h.
+
+### Other options
+
+- `--Map` writes a map file in the layout of the Watcom linkers. Its
+  objects are `_LTEXT`, `_ITEXT`, `_PTEXT`, `_LDATA`, `_IDATA` and
+  `_PDATA`. It has the static symbols too. `mapsym.py` of the Windows SDK
+  makes a `.SYM` file from it.
+- `--module-name`, `--description`, `--stub` and `--gc-sections` work as
+  for other output.
+- `--dll`, `--import` and the other NE and LX options are errors.
+
 ## Directive files
 
 The SDKs keep imports and exports in Watcom directive files, for example
@@ -283,7 +355,7 @@ The SDKs keep imports and exports in Watcom directive files, for example
 | `export NAME[.ORDINAL][=SYM] [resident] [private]` | `--export=...` |
 | `segment type code\|data ATTR...` | `--segment-flags=code:...` |
 | `segment class NAME ATTR...`, `segment NAME ATTR...` | `--segment-flags=...` |
-| `format windows\|os2\|dos [dll] [pm] [pmcompatible] [fullscreen] [initinstance]` | `--format=...`, `--dll` and the others |
+| `format windows\|os2\|dos [le\|lx\|vxd] [dll] [dynamic\|static] [pm] [pmcompatible] [fullscreen] [initinstance] [terminstance]` | `--format=...`, `--dll`, `--vxd-type=...` and the others |
 | `name FILE` | `-o FILE` |
 | `file FILE`, `library FILE`, `libpath DIR` | an input file, `-L DIR` |
 | `option description TEXT, heapsize=N, stack=N, version=M.m, protmode, modname=NAME, stub=FILE, resource=FILE, map=FILE, manyautodata, alignment=N, start=SYM` | the NE options |
@@ -309,7 +381,8 @@ are almost the same:
 
 ## Limits
 
-- VxD (LE) output is not supported.
+- A VxD can not contain OMF objects. It has no resources (add a
+  version resource after the link, as `vxd-link.py --version` does).
 - LE and LX files can not contain OMF objects other than 16-bit code
   for OS/2.
 - LE and LX files have no resources and no debug information.

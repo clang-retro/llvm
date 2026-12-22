@@ -25,6 +25,10 @@ on:
       - 'clang/lib/Driver/ToolChains/MSDOS32.*'
       - 'clang/lib/Driver/ToolChains/OS2.*'
       - 'lld/ELF/**'
+      - 'lld/COFF/Writer.cpp'
+      - 'lld/COFF/Driver.cpp'
+      - 'lld/COFF/Options.td'
+      - 'lld/test/COFF/lldlayout.s'
       - 'clang/test/Driver/msdos.c'
       - 'clang/test/Driver/cpm.c'
       - 'clang/test/Driver/win16.c'
@@ -82,7 +86,8 @@ jobs:
         run: ninja -C build llvm-mc llvm-readobj llvm-objdump llvm-nm llvm-ar lld clang FileCheck not count split-file llvm-config
       - name: Test
         run: |
-          build/bin/llvm-lit -sv lld/test/OMF llvm/test/Object/X86/omf.s \
+          build/bin/llvm-lit -sv lld/test/OMF lld/test/COFF/lldlayout.s \
+            llvm/test/Object/X86/omf.s \
             llvm/test/Object/X86/omf-malformed.test
           build/bin/llvm-lit -sv clang/test/Driver/msdos.c \
             clang/test/Driver/cpm.c clang/test/Driver/win16.c \

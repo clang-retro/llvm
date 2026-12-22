@@ -19,7 +19,8 @@
 //   segment type code|data ATTR...       --segment-flags=code|data:ATTR,...
 //   segment class NAME ATTR...           --segment-flags=class=NAME:ATTR,...
 //   segment NAME ATTR...                 --segment-flags=NAME:ATTR,...
-//   format windows|os2|dos [le|lx] [dll] [com] [pm|pmcompatible|fullscreen]
+//   format windows|os2|dos [le|lx|vxd] [dll] [com] [dynamic|static]
+//          [pm|pmcompatible|fullscreen]
 //          [initinstance] [terminstance] --format=, --dll, --app-type=, ...
 //   option description TEXT              --description=TEXT
 //   option heapsize=N, stack=N, version=V, protmode, modname=N, stub=F,
@@ -332,6 +333,14 @@ void DirectiveReader::readFormat() {
       emit("--format=le");
     else if (w.equals_insensitive("lx"))
       emit("--format=lx");
+    // format windows vxd [dynamic|static]: a VxD, for Windows 3.x without
+    // a word.
+    else if (w.equals_insensitive("vxd"))
+      emit("--format=vxd");
+    else if (matches(w, "dynamic", 3))
+      emit("--vxd-type=dynamic");
+    else if (matches(w, "static", 4))
+      emit("--vxd-type=static");
     else if (matches(w, "initglobal", 5) || matches(w, "termglobal", 5) ||
              matches(w, "memory", 3) || matches(w, "font", 2))
       ;

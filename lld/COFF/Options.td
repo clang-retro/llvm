@@ -375,6 +375,9 @@ def opt_remarks_hotness_threshold: P<"opt-remarks-hotness-threshold",
 // Flags for debugging
 def lldmap : F<"lldmap">;
 def lldmap_file : P_priv<"lldmap">;
+// clang-retro: write the relocations and the symbols of an x86 image to a
+// file, for omf-ld's VxD output.
+def lldlayout : P_priv<"lldlayout">;
 def map : F<"map">;
 def map_file : P_priv<"map">;
 def map_info : P<"mapinfo", "Include the specified information in a map file">;
