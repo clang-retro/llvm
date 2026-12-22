@@ -236,11 +236,21 @@ def MTRXC : RegisterClass<"SH", [i32], 32, (add XMTRX)> {
   let isAllocatable = 0;
 }
 
-// The SHmedia register classes. The general registers are 64 bits. The
-// classes are for the assembler and the disassembler only: SHmedia code
-// generation is not done yet.
+// The SHmedia register classes. A general register is 64 bits. It holds
+// an i64 value, or an i32 value sign-extended to 64 bits (the GCC sh64
+// rule). The members are in the order of their numbers, because the
+// disassembler finds a register by its number in the class. The allocation
+// order (AltOrders) puts the caller-saved registers first. The reserved
+// registers (see SuperHRegisterInfo::getReservedRegs) are not allocated.
+def SMGPR : RegisterClass<"SH", [i64, i32], 64, (sequence "R%u", 0, 63)> {
+  let AltOrders = [(add (sequence "R%u", 0, 9), (sequence "R%u", 19, 23),
+                        (sequence "R%u", 36, 43), (sequence "R%u", 60, 62),
+                        (sequence "R%u", 28, 35), (sequence "R%u", 44, 59),
+                        (sequence "R%u", 10, 14), R18, R15, R16, R17,
+                        (sequence "R%u", 24, 27), R63)];
+  let AltOrderSelect = [{ return 1; }];
+}
 let isAllocatable = 0 in {
-def SMGPR : RegisterClass<"SH", [i64], 64, (sequence "R%u", 0, 63)>;
 def SMFPR : RegisterClass<"SH", [f32], 32, (sequence "FR%u", 0, 63)>;
 def SMDPR : RegisterClass<"SH", [f64], 64,
                           (sequence "DR%u", 0, 62, 2)>;

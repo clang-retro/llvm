@@ -592,6 +592,10 @@ void SuperHConstantIslands::placePools() {
 /// Run the pass.
 bool SuperHConstantIslands::runOnMachineFunction(MachineFunction &Fn) {
   MF = &Fn;
+  // SHmedia code has no PC-relative constant loads (movi and shori make
+  // the constants) and no short branches.
+  if (MF->getSubtarget<SuperHSubtarget>().inSHmedia())
+    return false;
   TII = MF->getSubtarget<SuperHSubtarget>().getInstrInfo();
   MCP = MF->getConstantPool();
   UserCPI.clear();

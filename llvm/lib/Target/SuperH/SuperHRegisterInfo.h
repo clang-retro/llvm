@@ -79,6 +79,11 @@ struct SuperHRegisterInfo : public SuperHGenRegisterInfo {
 
   /// Return r14 if the function has a frame pointer, else r15.
   Register getFrameRegister(const MachineFunction &MF) const override;
+
+private:
+  /// Replace the frame index operand of an SHmedia instruction.
+  bool eliminateSMFrameIndex(MachineInstr &MI, unsigned FIOperandNum,
+                             Register FrameReg, int64_t Offset) const;
 };
 
 } // namespace llvm

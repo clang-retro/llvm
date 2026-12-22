@@ -17,7 +17,7 @@ using namespace clang::driver::tools;
 using namespace clang;
 using namespace llvm::opt;
 
-/// Returns the last GCC CPU option (-m1 to -m5-compact-nofpu), or null.
+/// Returns the last GCC CPU option (-m1 to -m5-32media-nofpu), or null.
 static const Arg *getCPUOption(const ArgList &Args) {
   return Args.getLastArg(
       options::OPT_m1, options::OPT_m2, options::OPT_mj2, options::OPT_m2e,
@@ -26,13 +26,21 @@ static const Arg *getCPUOption(const ArgList &Args) {
       options::OPT_m4, options::OPT_m4_nofpu, options::OPT_m4_single,
       options::OPT_m4_single_only, options::OPT_m4a, options::OPT_m4a_nofpu,
       options::OPT_m4a_single, options::OPT_m4a_single_only, options::OPT_m4al,
-      options::OPT_m5_compact, options::OPT_m5_compact_nofpu);
+      options::OPT_m5_compact, options::OPT_m5_compact_nofpu,
+      options::OPT_m5_32media, options::OPT_m5_32media_nofpu);
+}
+
+/// Returns true if the option selects SHmedia mode.
+static bool isSHmediaOption(const Arg &A) {
+  return A.getOption().matches(options::OPT_m5_32media) ||
+         A.getOption().matches(options::OPT_m5_32media_nofpu);
 }
 
 /// Returns true if the option selects the SH-5.
 static bool isSH5Option(const Arg &A) {
   return A.getOption().matches(options::OPT_m5_compact) ||
-         A.getOption().matches(options::OPT_m5_compact_nofpu);
+         A.getOption().matches(options::OPT_m5_compact_nofpu) ||
+         isSHmediaOption(A);
 }
 
 /// Selects the "sh5" triple for an SH-5 option, and removes it for an
@@ -114,8 +122,10 @@ std::string superh::getSuperHTargetCPU(const ArgList &Args,
     case options::OPT_m4al:
       return "sh4al-dsp";
     case options::OPT_m5_compact:
+    case options::OPT_m5_32media:
       return "sh5";
     case options::OPT_m5_compact_nofpu:
+    case options::OPT_m5_32media_nofpu:
       return "sh5-nofpu";
     default:
       return "sh4";
@@ -130,7 +140,8 @@ std::string superh::getSuperHTargetCPU(const ArgList &Args,
   return CPU;
 }
 
-/// Adds the features of the FPU mode, fsca and fsrra.
+/// Adds the features of the FPU mode, the SH-5 mode (SHmedia), fsca and
+/// fsrra.
 void superh::getSuperHTargetFeatures(const Driver &D,
                                      const llvm::Triple &Triple,
                                      const ArgList &Args,
@@ -146,6 +157,10 @@ void superh::getSuperHTargetFeatures(const Driver &D,
     case options::OPT_m4_single_only:
     case options::OPT_m4a_single_only:
       Features.push_back("+fpu-single-only");
+      break;
+    case options::OPT_m5_32media:
+    case options::OPT_m5_32media_nofpu:
+      Features.push_back("+shmedia");
       break;
     default:
       break;

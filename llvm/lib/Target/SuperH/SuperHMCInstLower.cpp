@@ -7,6 +7,8 @@
 //===----------------------------------------------------------------------===//
 
 #include "SuperHMCInstLower.h"
+#include "MCTargetDesc/SuperHBaseInfo.h"
+#include "MCTargetDesc/SuperHMCAsmInfo.h"
 #include "MCTargetDesc/SuperHMCTargetDesc.h"
 #include "llvm/CodeGen/AsmPrinter.h"
 #include "llvm/CodeGen/MachineBasicBlock.h"
@@ -58,6 +60,17 @@ bool SuperHMCInstLower::lowerOperand(const MachineOperand &MO,
   if (!MO.isJTI() && !MO.isMBB() && MO.getOffset() != 0)
     Expr = MCBinaryExpr::createAdd(
         Expr, MCConstantExpr::create(MO.getOffset(), Ctx), Ctx);
+  // The 16-bit parts of an SHmedia address (movi and shori).
+  switch (MO.getTargetFlags()) {
+  case SHII::MO_SM_LOW16:
+    Expr = MCSpecifierExpr::create(Expr, SH::S_IMM_LOW16, Ctx);
+    break;
+  case SHII::MO_SM_MEDLOW16:
+    Expr = MCSpecifierExpr::create(Expr, SH::S_IMM_MEDLOW16, Ctx);
+    break;
+  default:
+    break;
+  }
   MCOp = MCOperand::createExpr(Expr);
   return true;
 }

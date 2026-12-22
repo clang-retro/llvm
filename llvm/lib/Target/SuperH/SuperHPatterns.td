@@ -126,6 +126,33 @@ def ADJCALLSTACKUP : SHPseudo<(outs), (ins i32imm:$amt1, i32imm:$amt2),
                               [(SHcallseq_end timm:$amt1, timm:$amt2)]>;
 }
 
+// The immediate leaves of the patterns below.
+// The bit numbers of bset and bclr: a value with one bit set in bits 0 to
+// 7, and a value with one bit clear in bits 0 to 7.
+def SHBitNum : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(llvm::countr_zero(uint32_t(N->getZExtValue())),
+                                   SDLoc(N), MVT::i32);
+}]>;
+def SHNotBitNum : SDNodeXForm<imm, [{
+  return CurDAG->getTargetConstant(llvm::countr_zero(~uint32_t(N->getZExtValue())),
+                                   SDLoc(N), MVT::i32);
+}]>;
+def shbit : ImmLeaf<i32, [{
+  return isPowerOf2_32(uint32_t(Imm)) && uint32_t(Imm) < 256;
+}], SHBitNum>;
+def shnotbit : ImmLeaf<i32, [{
+  return isPowerOf2_32(~uint32_t(Imm)) && ~uint32_t(Imm) < 256;
+}], SHNotBitNum>;
+// The constants that fldi0 and fldi1 make.
+def shfp0 : FPImmLeaf<f32, [{ return Imm.isPosZero(); }]>;
+def shfp1 : FPImmLeaf<f32, [{ return Imm.isExactlyValue(1.0); }]>;
+def shfpneg0 : FPImmLeaf<f32, [{ return Imm.isNegZero(); }]>;
+def shfpneg1 : FPImmLeaf<f32, [{ return Imm.isExactlyValue(-1.0); }]>;
+
+// The instructions and patterns below are for the SH-1 to SH-4 (and the
+// SH-5 in SHcompact mode). SuperHPatternsSHmedia.td has the SHmedia ones.
+let Predicates = [NotSHmedia] in {
+
 // A constant pool entry in the code: the constant island pass puts them
 // after the instructions that use them.
 let isNotDuplicable = 1, hasSideEffects = 0 in
@@ -149,7 +176,7 @@ let isCommutable = 1 in {
 def MULUW_P : SHPseudo<(outs GPR:$Rn), (ins GPR:$Rm, GPR:$Rk), []>;
 def MULSW_P : SHPseudo<(outs GPR:$Rn), (ins GPR:$Rm, GPR:$Rk), []>;
 }
-let Predicates = [HasSH2], isCommutable = 1 in {
+let Predicates = [HasSH2, NotSHmedia], isCommutable = 1 in {
 def MULL_P : SHPseudo<(outs GPR:$Rn), (ins GPR:$Rm, GPR:$Rk),
                       [(set GPR:$Rn, (mul GPR:$Rm, GPR:$Rk))]>;
 def MULHS_P : SHPseudo<(outs GPR:$Rn), (ins GPR:$Rm, GPR:$Rk),
@@ -264,7 +291,7 @@ def : Pat<(rotr GPR:$a, (i32 16)), (SWAPW GPR:$a)>;
 
 // The dynamic shifts of the SH-3 and the SH-2A. A negative count shifts
 // right.
-let Predicates = [HasDynShift] in {
+let Predicates = [HasDynShift, NotSHmedia] in {
 def : Pat<(shl GPR:$a, GPR:$n), (SHLD GPR:$a, GPR:$n)>;
 def : Pat<(srl GPR:$a, GPR:$n), (SHLD GPR:$a, (NEG GPR:$n))>;
 def : Pat<(sra GPR:$a, GPR:$n), (SHAD GPR:$a, (NEG GPR:$n))>;
@@ -367,7 +394,7 @@ def : Pat<(atomic_fence (timm), (timm)), (MEMBARRIER)>;
 // The J2 compare-and-swap. cas.l returns the old value of the memory word.
 // The address must be in r0. The other atomic operations of the J2 are
 // loops of cas.l, which the atomic expand pass makes.
-let Predicates = [HasJ2] in
+let Predicates = [HasJ2, NotSHmedia] in
 def : Pat<(SHcasl GPR:$b, GPR:$cmp, GPR:$new),
           (CASL GPR:$cmp, GPR:$new, GPR:$b)>;
 
@@ -375,24 +402,8 @@ def : Pat<(SHcasl GPR:$b, GPR:$cmp, GPR:$new),
 // SH-2A
 //===----------------------------------------------------------------------===//
 
-// The bit numbers of bset and bclr: a value with one bit set in bits 0 to
-// 7, and a value with one bit clear in bits 0 to 7.
-def SHBitNum : SDNodeXForm<imm, [{
-  return CurDAG->getTargetConstant(llvm::countr_zero(uint32_t(N->getZExtValue())),
-                                   SDLoc(N), MVT::i32);
-}]>;
-def SHNotBitNum : SDNodeXForm<imm, [{
-  return CurDAG->getTargetConstant(llvm::countr_zero(~uint32_t(N->getZExtValue())),
-                                   SDLoc(N), MVT::i32);
-}]>;
-def shbit : ImmLeaf<i32, [{
-  return isPowerOf2_32(uint32_t(Imm)) && uint32_t(Imm) < 256;
-}], SHBitNum>;
-def shnotbit : ImmLeaf<i32, [{
-  return isPowerOf2_32(~uint32_t(Imm)) && ~uint32_t(Imm) < 256;
-}], SHNotBitNum>;
 
-let Predicates = [HasSH2A] in {
+let Predicates = [HasSH2A, NotSHmedia] in {
 // The 12-bit displacements. The 16-bit forms come first when the
 // displacement fits them (AddedComplexity = -1 puts these patterns after
 // them). A plain register uses the @rn forms.
@@ -440,7 +451,7 @@ def : Pat<(and GPR:$a, shnotbit:$i), (BCLR (SHNotBitNum $i), GPR:$a)>;
 }
 
 // fmov.s with a 12-bit displacement.
-let Predicates = [HasSH2AFPU], AddedComplexity = -1 in {
+let Predicates = [HasSH2AFPU, NotSHmedia], AddedComplexity = -1 in {
 def : Pat<(f32 (load (addrDisp12L GPR:$b, disp12x4:$d))),
           (FMOVS_LDD12 GPR:$b, disp12x4:$d)>;
 def : Pat<(store FPR32:$v, (addrDisp12L GPR:$b, disp12x4:$d)),
@@ -451,13 +462,7 @@ def : Pat<(store FPR32:$v, (addrDisp12L GPR:$b, disp12x4:$d)),
 // Floating point
 //===----------------------------------------------------------------------===//
 
-// The constants that fldi0 and fldi1 make.
-def shfp0 : FPImmLeaf<f32, [{ return Imm.isPosZero(); }]>;
-def shfp1 : FPImmLeaf<f32, [{ return Imm.isExactlyValue(1.0); }]>;
-def shfpneg0 : FPImmLeaf<f32, [{ return Imm.isNegZero(); }]>;
-def shfpneg1 : FPImmLeaf<f32, [{ return Imm.isExactlyValue(-1.0); }]>;
-
-let Predicates = [HasFPU] in {
+let Predicates = [HasFPU, NotSHmedia] in {
 def : Pat<(f32 (load (addrIdx GPR:$i, GPR:$b))), (FMOVS_LDX (COPY_TO_REGCLASS GPR:$i, R0C), GPR:$b)>;
 def : Pat<(f32 (load (addrReg GPR:$b))), (FMOVS_LD GPR:$b)>;
 def : Pat<(store FPR32:$v, (addrIdx GPR:$i, GPR:$b)),
@@ -489,10 +494,10 @@ def : Pat<(f32 (bitconvert GPR:$a)), (FSTS (LDS_FPUL GPR:$a))>;
 def : Pat<(i32 (bitconvert FPR32:$a)), (STS_FPUL (FLDS FPR32:$a))>;
 }
 
-let Predicates = [HasFSQRT] in
+let Predicates = [HasFSQRT, NotSHmedia] in
 def : Pat<(fsqrt FPR32:$a), (FSQRT FPR32:$a)>;
 
-let Predicates = [HasFPUDouble] in {
+let Predicates = [HasFPUDouble, NotSHmedia] in {
 def : Pat<(f64 (load (addrReg GPR:$b))), (FLOAD_D GPR:$b)>;
 def : Pat<(store DR64:$v, (addrReg GPR:$b)), (FSTORE_D DR64:$v, GPR:$b)>;
 let AddedComplexity = 10 in
@@ -515,3 +520,5 @@ def : Pat<(i32 (fp_to_sint DR64:$a)), (STS_FPUL (FTRC_D DR64:$a))>;
 def : Pat<(f64 (fpextend FPR32:$a)), (FCNVSD (FLDS FPR32:$a))>;
 def : Pat<(f32 (fpround DR64:$a)), (FSTS (FCNVDS DR64:$a))>;
 }
+
+} // Predicates = [NotSHmedia]

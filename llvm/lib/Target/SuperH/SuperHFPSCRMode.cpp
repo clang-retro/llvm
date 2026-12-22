@@ -116,7 +116,8 @@ void SuperHFPSCRMode::insertToggle(MachineBasicBlock &MBB,
 /// Set the modes of the function.
 bool SuperHFPSCRMode::runOnMachineFunction(MachineFunction &MF) {
   STI = &MF.getSubtarget<SuperHSubtarget>();
-  if (!STI->needsPRSwitch())
+  // SHmedia has separate single and double instructions.
+  if (!STI->needsPRSwitch() || STI->inSHmedia())
     return false;
   TII = STI->getInstrInfo();
   ABIMode = STI->getABIPrecisionDouble() ? 1 : 0;

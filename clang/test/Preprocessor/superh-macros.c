@@ -36,6 +36,11 @@
 // RUN: %clang --target=sheb-unknown-elf -m5-compact-nofpu -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH5,SH5NOFPU,NOFPU
 // RUN: %clang --target=sheb-unknown-elf -m5-compact -dM -E -x c /dev/null | not grep -E "__SH4|__SH3__"
 
+// The SH-5 in SHmedia mode: __SHMEDIA__ is 1, as with GCC.
+// RUN: %clang --target=sheb-unknown-elf -m5-32media -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,BE,SH5MEDIA,SH5MEDIAFPU,DOUBLE
+// RUN: %clang --target=sh-unknown-elf -m5-32media-nofpu -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH5MEDIA,SH5NOFPU,NOFPU
+// RUN: %clang --target=sheb-unknown-elf -m5-32media-nofpu -dM -E -x c /dev/null | not grep __FMOVD_ENABLED__
+
 // ALL-DAG: #define __sh__ 1
 // ALL-DAG: #define __USER_LABEL_PREFIX__ _
 // ALL-DAG: #define __SIZEOF_POINTER__ 4
@@ -52,6 +57,9 @@
 // SH5-DAG: #define __SH5__ 32
 // SH5-DAG: #define __SHMEDIA__ 0
 // SH5NOFPU-DAG: #define __SH4_NOFPU__ 1
+// SH5MEDIA-DAG: #define __SH5__ 32
+// SH5MEDIA-DAG: #define __SHMEDIA__ 1
+// SH5MEDIAFPU-DAG: #define __FMOVD_ENABLED__ 1
 // SH1-DAG: #define __SH1__ 1
 // SH1-DAG: #define __sh1__ 1
 // SH2-DAG: #define __SH2__ 1

@@ -39,7 +39,7 @@ class SuperHSubtarget : public SuperHGenSubtargetInfo {
   Triple TargetTriple;
   // InstrInfo owns the RegisterInfo, and the constructor of TLInfo reads
   // it. Thus InstrInfo comes before TLInfo.
-  SuperHFrameLowering FrameLowering;
+  std::unique_ptr<SuperHFrameLowering> FrameLowering;
   SuperHInstrInfo InstrInfo;
   SuperHTargetLowering TLInfo;
   SuperHSelectionDAGInfo TSInfo;
@@ -64,7 +64,7 @@ public:
 
   const SuperHInstrInfo *getInstrInfo() const override { return &InstrInfo; }
   const SuperHFrameLowering *getFrameLowering() const override {
-    return &FrameLowering;
+    return FrameLowering.get();
   }
   const SuperHRegisterInfo *getRegisterInfo() const override {
     return &InstrInfo.getRegisterInfo();

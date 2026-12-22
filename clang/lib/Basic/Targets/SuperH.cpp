@@ -55,7 +55,7 @@ static constexpr SHCPUInfo CPUInfo[] = {
     {{"sh-dsp"}, 2, false, false, true, FK::None},
     {{"sh3-dsp"}, 3, false, false, true, FK::None},
     {{"sh4al-dsp"}, 4, true, false, true, FK::None},
-    // The SH-5 in SHcompact mode. Its FPU is the SH-4 FPU.
+    // The SH-5 (SHcompact or SHmedia). Its SHcompact FPU is the SH-4 FPU.
     {{"sh5"}, 5, false, false, false, FK::Double},
     {{"sh5-nofpu"}, 5, false, false, false, FK::None},
 };
@@ -136,6 +136,8 @@ bool SuperHTargetInfo::handleTargetFeatures(std::vector<std::string> &Features,
       SingleOnly = true;
     else if (F == "+fpu-single" && FPU == FK::Double)
       SingleDefault = true;
+    else if (F == "+shmedia" && ISA == 5)
+      IsSHmedia = true;
   }
   if (SingleOnly) {
     DoubleWidth = 32;
@@ -154,6 +156,7 @@ bool SuperHTargetInfo::hasFeature(StringRef Feature) const {
       .Case("sh3", ISA >= 3)
       .Case("sh4", ISA >= 4)
       .Case("sh5", ISA >= 5)
+      .Case("shmedia", IsSHmedia)
       .Case("sh4a", IsSH4A)
       .Case("sh2a", IsSH2A)
       .Case("dsp", HasDSP)
@@ -224,12 +227,15 @@ void SuperHTargetInfo::getTargetDefines(const LangOptions &Opts,
 
   switch (ISA) {
   case 5:
-    // The SH-5 in SHcompact mode. GCC gives -m5-compact-nofpu the SH-4
-    // macro of an SH-4 without an FPU.
+    // The SH-5 with 32-bit pointers, in SHcompact or SHmedia mode. GCC
+    // gives the modes without an FPU the SH-4 macro of an SH-4 without an
+    // FPU, and SHmedia with an FPU __FMOVD_ENABLED__.
     Builder.defineMacro("__SH5__", "32");
-    Builder.defineMacro("__SHMEDIA__", "0");
+    Builder.defineMacro("__SHMEDIA__", IsSHmedia ? "1" : "0");
     if (!HasFPU)
       Builder.defineMacro("__SH4_NOFPU__");
+    else if (IsSHmedia)
+      Builder.defineMacro("__FMOVD_ENABLED__");
     break;
   case 1:
     Builder.defineMacro("__sh1__");

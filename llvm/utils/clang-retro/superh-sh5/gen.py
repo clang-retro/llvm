@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
-"""Make an ABI test for the SH-5 SHcompact calling convention.
+"""Make an ABI test for the SH-5 calling convention.
 
 The script writes abi.h, caller.c and callee.c to the folder that the first
-argument names. callee.c has functions with many argument lists: integers,
+argument names. The second argument is the seed. The third argument is the
+set of types: "all" (the default, for SHcompact) or "int" (for SHmedia
+code generation, which does not do floating point, structures of more than
+8 bytes and variable arguments yet). callee.c has functions with many argument lists: integers,
 small integers, 64-bit integers, pointers, floats, doubles and structures
 of 1 to 40 bytes, up to 16 arguments, and some functions with variable
 arguments. Each function returns a value that it makes from a checksum of
@@ -105,14 +108,32 @@ def header():
     return out
 
 
-def make_functions(rng, count):
+# The types of the "int" set: no floating point and no structure of more
+# than 8 bytes.
+INT_STRUCTS = ['s1', 's3', 's4', 's6', 's8']
+
+
+def is_int_type(t):
+    """Return True if the type t is in the "int" set."""
+    if t in ('float', 'double'):
+        return False
+    return not t.startswith('struct ') or t[7:] in INT_STRUCTS
+
+
+def make_functions(rng, count, int_only):
     """Return a list of (return type, named argument types, variable
-    argument types or None) triples."""
+    argument types or None) triples. With int_only, use the "int" set and
+    no variable arguments."""
     names = list(TYPES)
     weights = [4, 1, 1, 1, 2, 3, 3, 1] + [1] * len(STRUCTS)
+    ret_types = RET_TYPES
+    if int_only:
+        weights = [w for t, w in zip(names, weights) if is_int_type(t)]
+        names = [t for t in names if is_int_type(t)]
+        ret_types = [t for t in RET_TYPES if is_int_type(t)]
     funcs = []
     for _ in range(count):
-        if rng.random() < 0.2:
+        if not int_only and rng.random() < 0.2:
             # The last named argument of va_start must not be a promoted
             # type.
             named = rng.choices(names, weights, k=rng.randint(0, 3))
@@ -121,14 +142,15 @@ def make_functions(rng, count):
         else:
             named = rng.choices(names, weights, k=rng.randint(0, 16))
             var = None
-        funcs.append((rng.choice(RET_TYPES), named, var))
+        funcs.append((rng.choice(ret_types), named, var))
     return funcs
 
 
 def main():
     out = sys.argv[1]
     rng = random.Random(int(sys.argv[2]) if len(sys.argv) > 2 else 1)
-    funcs = make_functions(rng, 120)
+    int_only = len(sys.argv) > 3 and sys.argv[3] == 'int'
+    funcs = make_functions(rng, 120, int_only)
     proto = header()
     callee = ['#include "abi.h"\n']
     caller = ['#include "abi.h"\n', 'void puthex(unsigned);\n',

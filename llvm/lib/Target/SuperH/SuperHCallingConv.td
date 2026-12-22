@@ -53,6 +53,13 @@ def RetCC_SuperH_SH5 : CallingConv<[
   CCIfType<[i32], CCAssignToReg<[R2, R3]>>
 ]>;
 
+// SHmedia return values (GCC sh64, -m5-32media): r2 for integers up to 64
+// bits. An i32 value is sign-extended to 64 bits.
+def RetCC_SuperH_SHmedia : CallingConv<[
+  CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
+  CCIfType<[i32, i64], CCAssignToReg<[R2]>>
+]>;
+
 // The callee-saved registers: r8-r14 and fr12-fr15. PR is not callee-saved
 // in the ABI, but each function that makes a call must save its own return
 // address, so it is in the list.
@@ -69,6 +76,18 @@ def CSR_SuperH_SH5_FPU : CalleeSavedRegs<(add CSR_SuperH_SH5, FR15, FR14,
 // 64-bit result keeps: the trampoline keeps the return address in r10.
 def CSR_SuperH_SH5_RT : CalleeSavedRegs<(sub CSR_SuperH_SH5, R10)>;
 def CSR_SuperH_SH5_FPU_RT : CalleeSavedRegs<(sub CSR_SuperH_SH5_FPU, R10)>;
+
+// The SHmedia callee-saved registers: r10-r14, r28-r35 and r44-r59. r18
+// holds the return address: each function that makes a call saves it.
+// GCC keeps only the low 32 bits of r10-r14 at a call, so a call keeps only
+// r28-r35 and r44-r59 (CSR_SuperH_SHmedia_Call). The prologue saves all
+// 64 bits of each register.
+def CSR_SuperH_SHmedia_Call
+    : CalleeSavedRegs<(add (sequence "R%u", 28, 35),
+                           (sequence "R%u", 44, 59))>;
+def CSR_SuperH_SHmedia
+    : CalleeSavedRegs<(add R18, R14, R13, R12, R11, R10,
+                           CSR_SuperH_SHmedia_Call)>;
 
 // The interrupt handlers save all the registers that they change.
 def CSR_SuperH_Interrupt : CalleeSavedRegs<(add CSR_SuperH, R7, R6, R5, R4,

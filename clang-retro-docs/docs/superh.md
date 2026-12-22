@@ -53,6 +53,8 @@ clang accepts the GCC options:
 | `-mj2` | J-core J2. No FPU. |
 | `-m5-compact` | SH-5 in SHcompact mode, with the SH-5 ABI. The FPU is in single-precision mode at calls. This option selects the `sh5` triple. |
 | `-m5-compact-nofpu` | The same with no FPU. |
+| `-m5-32media` | SH-5 in SHmedia mode, with the 32-bit SH-5 ABI. This option selects the `sh5` triple. |
+| `-m5-32media-nofpu` | The same with no FPU. |
 | `-mb`, `-ml` | Big endian, little endian. |
 
 On a triple with no OS (for example `sh4-unknown-elf`), C names get a `_`
@@ -91,9 +93,13 @@ SuperH ABI.
   (`-m5-compact`), with the SH-5 ABI of GCC 6. All argument types,
   including 64-bit integers, structures and variable arguments, link and
   run with GCC objects. The SHcompact call trampolines are in compiler-rt
-  (our own code). The code generator does not make SHmedia code yet.
-  Refer to
+  (our own code). Refer to
   [SuperH code generation](superh-codegen.md#sh-5-shcompact).
+- The code generator makes SHmedia code for the SH-5 (`-m5-32media`):
+  integers, 64-bit integers, pointers and small structures. The code links
+  and runs with GCC objects. Floating point, large structures and
+  variable arguments are later work. Refer to
+  [SuperH code generation](superh-codegen.md#sh-5-shmedia).
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and
   `va_arg`. Programs built with clang and GCC objects run correctly in

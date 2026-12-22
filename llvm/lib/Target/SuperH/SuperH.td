@@ -136,6 +136,10 @@ def HasSH4ALDSP : Predicate<"Subtarget->hasDSP() && Subtarget->hasSH4A()">,
                                      "dsp,sh4a">;
 def InSHmedia : Predicate<"Subtarget->inSHmedia()">,
                 AssemblerPredicate<(all_of FeatureSHmedia), "shmedia">;
+// Code generation for the SH-1 to SH-4 instructions (and SHcompact). The
+// predicate is not an assembler predicate: the assembler selects the
+// instructions of a mode with the parser variant.
+def NotSHmedia : Predicate<"!Subtarget->inSHmedia()">;
 def UseFSCA : Predicate<"Subtarget->hasFSCA()">;
 def UseFSRRA : Predicate<"Subtarget->hasFSRRA()">;
 

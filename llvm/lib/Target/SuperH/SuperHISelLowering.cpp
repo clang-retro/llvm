@@ -49,6 +49,11 @@ using namespace llvm;
 SuperHTargetLowering::SuperHTargetLowering(const TargetMachine &TM,
                                            const SuperHSubtarget &STI)
     : TargetLowering(TM, STI), Subtarget(STI) {
+  // SHmedia mode has its own registers and operations.
+  if (STI.inSHmedia()) {
+    initSHmedia();
+    return;
+  }
   addRegisterClass(MVT::i32, &SH::GPRRegClass);
   if (STI.hasFPRegs())
     addRegisterClass(MVT::f32, &SH::FPR32RegClass);
@@ -993,15 +998,16 @@ void SuperHTargetLowering::analyzeSH5Arguments(
     }
 
     // An integer, a pointer or (without an FPU, or unnamed) a float: one
-    // slot.
+    // slot. In SHmedia mode, a 64-bit integer is one part (i64).
+    MVT LocVT = VT == MVT::i64 ? MVT::i64 : MVT::i32;
     CCValAssign::LocInfo Info = CCValAssign::Full;
     if (VT == MVT::f32)
       Info = CCValAssign::BCvt;
-    else if (VT != MVT::i32)
+    else if (VT != LocVT)
       Info = F.isSExt()   ? CCValAssign::SExt
              : F.isZExt() ? CCValAssign::ZExt
                           : CCValAssign::AExt;
-    TakeSlot(I, VT, MVT::i32, Info);
+    TakeSlot(I, VT, LocVT, Info);
     I = End;
   }
 
@@ -1136,6 +1142,8 @@ void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
 
 /// Return the return value convention of the subtarget.
 CCAssignFn *SuperHTargetLowering::getRetCC() const {
+  if (Subtarget.inSHmedia())
+    return RetCC_SuperH_SHmedia;
   if (Subtarget.hasSH5())
     return RetCC_SuperH_SH5;
   return Subtarget.isTargetWinCE() ? RetCC_SuperH_WinCE : RetCC_SuperH;
@@ -1152,8 +1160,9 @@ bool SuperHTargetLowering::CanLowerReturn(
 }
 
 /// Copy a value from a location to its type.
-static SDValue convertFromLoc(SDValue V, const CCValAssign &VA, const SDLoc &DL,
-                              SelectionDAG &DAG) {
+SDValue SuperHTargetLowering::convertFromLoc(SDValue V, const CCValAssign &VA,
+                                             const SDLoc &DL,
+                                             SelectionDAG &DAG) {
   switch (VA.getLocInfo()) {
   case CCValAssign::Full:
     return V;
@@ -1175,8 +1184,8 @@ static SDValue convertFromLoc(SDValue V, const CCValAssign &VA, const SDLoc &DL,
 }
 
 /// Copy a value from its type to a location.
-static SDValue convertToLoc(SDValue V, const CCValAssign &VA, const SDLoc &DL,
-                            SelectionDAG &DAG) {
+SDValue SuperHTargetLowering::convertToLoc(SDValue V, const CCValAssign &VA,
+                                           const SDLoc &DL, SelectionDAG &DAG) {
   switch (VA.getLocInfo()) {
   case CCValAssign::Full:
     return V;
@@ -1210,6 +1219,8 @@ SDValue SuperHTargetLowering::LowerFormalArguments(
     SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  if (Subtarget.inSHmedia())
+    return lowerSHmediaFormalArguments(Chain, IsVarArg, Ins, DL, DAG, InVals);
   if (Subtarget.hasSH5())
     return lowerSH5FormalArguments(Chain, IsVarArg, Ins, DL, DAG, InVals);
 
@@ -1611,6 +1622,8 @@ SDValue SuperHTargetLowering::lowerVACOPY(SDValue Op, SelectionDAG &DAG) const {
 SDValue
 SuperHTargetLowering::LowerCall(CallLoweringInfo &CLI,
                                 SmallVectorImpl<SDValue> &InVals) const {
+  if (Subtarget.inSHmedia())
+    return lowerSHmediaCall(CLI, InVals);
   SelectionDAG &DAG = CLI.DAG;
   SDLoc &DL = CLI.DL;
   SmallVectorImpl<ISD::OutputArg> &Outs = CLI.Outs;
@@ -1809,6 +1822,8 @@ SuperHTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     DAG.getContext()->diagnose(DiagnosticInfoUnsupported(
         MF.getFunction(), "SuperH interrupt handlers are not supported yet",
         DL.getDebugLoc()));
+  if (Subtarget.inSHmedia())
+    return lowerSHmediaReturn(Chain, Outs, OutVals, DL, DAG);
 
   SmallVector<CCValAssign, 4> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
@@ -1964,6 +1979,14 @@ bool SuperHTargetLowering::isLegalAddressingMode(const DataLayout &DL,
   if (AM.BaseGV)
     return false;
   unsigned Size = Ty->isSized() ? DL.getTypeStoreSize(Ty) : 4;
+  // SHmedia: a register plus a 10-bit displacement times the size. The
+  // indexed forms (ldx) are not used, as in GCC without
+  // -mindexed-addressing.
+  if (Subtarget.inSHmedia()) {
+    if (AM.Scale != 0 || (Size != 1 && Size != 2 && Size != 4 && Size != 8))
+      return false;
+    return AM.BaseOffs % Size == 0 && isInt<10>(AM.BaseOffs / Size);
+  }
   if (AM.Scale == 0) {
     if (AM.BaseOffs == 0)
       return true;
@@ -1999,6 +2022,20 @@ bool SuperHTargetLowering::isFMAFasterThanFMulAndFAdd(const MachineFunction &MF,
 }
 
 /// A truncate of an i32 to a smaller integer is free.
+bool SuperHTargetLowering::isLegalAddImmediate(int64_t Imm) const {
+  return Subtarget.inSHmedia() ? isInt<10>(Imm) : isInt<8>(Imm);
+}
+
+bool SuperHTargetLowering::isLegalICmpImmediate(int64_t Imm) const {
+  return Subtarget.inSHmedia() ? isInt<6>(Imm) : isInt<8>(Imm);
+}
+
+bool SuperHTargetLowering::isSExtCheaperThanZExt(EVT SrcVT, EVT DstVT) const {
+  if (Subtarget.inSHmedia() && SrcVT == MVT::i32)
+    return true;
+  return SrcVT == MVT::i8 || SrcVT == MVT::i16;
+}
+
 bool SuperHTargetLowering::isTruncateFree(Type *Ty1, Type *Ty2) const {
   if (!Ty1->isIntegerTy() || !Ty2->isIntegerTy())
     return false;

@@ -7677,6 +7677,11 @@ let Flags = [TargetSpecific] in {
   def m5_compact_nofpu : Flag<["-"], "m5-compact-nofpu">,
     Group<m_superh_Features_Group>,
     HelpText<"Generate SHcompact code for the SH-5 without the FPU (SuperH only)">;
+  def m5_32media : Flag<["-"], "m5-32media">, Group<m_superh_Features_Group>,
+    HelpText<"Generate SHmedia code for the SH-5 with 32-bit pointers (SuperH only)">;
+  def m5_32media_nofpu : Flag<["-"], "m5-32media-nofpu">,
+    Group<m_superh_Features_Group>,
+    HelpText<"Generate SHmedia code for the SH-5 with 32-bit pointers, without the FPU (SuperH only)">;
   def ml : Flag<["-"], "ml">, Alias<mlittle_endian>,
     HelpText<"Generate little-endian code (SuperH only)">;
   def mb : Flag<["-"], "mb">, Alias<mbig_endian>,
