@@ -59,6 +59,15 @@ SuperHRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
   return STI.hasFPRegs() ? CSR_SuperH_FPU_RegMask : CSR_SuperH_RegMask;
 }
 
+/// Return the registers that an SH-5 call through the SHcompact call
+/// trampoline with a 64-bit result keeps. The trampoline changes r10.
+const uint32_t *SuperHRegisterInfo::getSH5RetTrampPreservedMask(
+    const MachineFunction &MF) const {
+  return MF.getSubtarget<SuperHSubtarget>().hasFPRegs()
+             ? CSR_SuperH_SH5_FPU_RT_RegMask
+             : CSR_SuperH_SH5_RT_RegMask;
+}
+
 /// Return the reserved registers: the stack pointer, the frame pointer when
 /// the function has one, and the control registers.
 BitVector SuperHRegisterInfo::getReservedRegs(const MachineFunction &MF) const {

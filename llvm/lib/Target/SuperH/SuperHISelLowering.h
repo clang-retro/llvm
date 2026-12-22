@@ -194,12 +194,61 @@ private:
                              ArrayRef<ISD::ArgFlagsTy> Flags,
                              unsigned &NumIntRegs) const;
 
+  /// An SH-5 argument that SHcompact code moves through memory: a 64-bit
+  /// integer, a double in general registers or a structure. The call
+  /// trampoline loads its 8-byte words into the 64-bit argument registers,
+  /// and the incoming-argument trampoline stores them in the save area.
+  struct SH5Image {
+    unsigned ValNo;    ///< The first part of the value.
+    unsigned NumParts; ///< The parts of the value.
+    unsigned Size;     ///< The size of the value in bytes.
+    unsigned NumRegs;  ///< The argument registers that it uses.
+    unsigned AreaOff;  ///< The offset of these registers in the save area.
+  };
+
+  /// The SH-5 trampoline data of a call or of a function.
+  struct SH5Plan {
+    uint32_t CallCookie = 0;     ///< The fields of the call trampoline.
+    uint32_t IncomingCookie = 0; ///< The cookie of the incoming trampoline.
+    unsigned AreaSize = 0;       ///< The size of the save area.
+    unsigned NumUnnamedRegs = 0; ///< The argument registers after the named.
+    unsigned UnnamedAreaOff = 0; ///< The save area offset of these registers.
+    SmallVector<SH5Image, 4> Images;
+
+    /// Return the image whose first part is ValNo.
+    const SH5Image &getImage(unsigned ValNo) const;
+  };
+
   /// Assign the arguments with the SH-5 32-bit ABI rules (8-byte slots,
-  /// r2-r9 and fr0-fr11).
+  /// r2-r9 and fr0-fr11). Named is empty, or tells for each part if the
+  /// argument is named. Plan gets the trampoline data.
   void analyzeSH5Arguments(CCState &State, ArrayRef<MVT> VTs,
                            ArrayRef<ISD::ArgFlagsTy> Flags,
-                           ArrayRef<unsigned> OrigIdx, unsigned &NumIntRegs,
-                           unsigned &NumFPRegs) const;
+                           ArrayRef<unsigned> OrigIdx, ArrayRef<bool> Named,
+                           SH5Plan &Plan) const;
+
+  /// Write the memory image of an SH-5 argument at Addr for a call: at
+  /// most the first Limit bytes of a structure.
+  SDValue storeSH5Image(SDValue Chain, const SDLoc &DL, SelectionDAG &DAG,
+                        const SH5Image &Im, ArrayRef<SDValue> Vals,
+                        ArrayRef<ISD::OutputArg> Outs, SDValue Addr,
+                        unsigned Limit) const;
+
+  /// Read the value of an SH-5 argument from its memory image at Addr.
+  void loadSH5Image(SDValue Chain, const SDLoc &DL, SelectionDAG &DAG,
+                    const SH5Image &Im, ArrayRef<ISD::InputArg> Ins,
+                    SDValue Addr, SmallVectorImpl<SDValue> &InVals) const;
+
+  /// Return the offset of a value of Size bytes in its first 8-byte word:
+  /// a small value is at the end of the word on a big-endian CPU.
+  unsigned getSH5Pad(unsigned Size) const;
+
+  /// Copy the arguments of an SH-5 function out of the registers, the save
+  /// area and the stack.
+  SDValue lowerSH5FormalArguments(SDValue Chain, bool IsVarArg,
+                                  const SmallVectorImpl<ISD::InputArg> &Ins,
+                                  const SDLoc &DL, SelectionDAG &DAG,
+                                  SmallVectorImpl<SDValue> &InVals) const;
 
   /// Assign the arguments to registers and stack slots with the GCC rules.
   void analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
@@ -207,8 +256,9 @@ private:
                         ArrayRef<unsigned> OrigIdx, unsigned &NumIntRegs,
                         unsigned &NumFPRegs) const;
 
-  /// Report an SH-5 result that needs the return trampoline.
-  void checkSH5Result(MachineFunction &MF, ArrayRef<CCValAssign> RVLocs) const;
+  /// Return true if an SH-5 result is in r2 and r3 (64 bits): it needs the
+  /// return trampoline.
+  bool isSH5PairResult(ArrayRef<CCValAssign> RVLocs) const;
 
   /// Copy the results of a call out of the return registers.
   SDValue lowerCallResult(SDValue Chain, SDValue InGlue,

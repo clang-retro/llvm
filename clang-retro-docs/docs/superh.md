@@ -88,12 +88,11 @@ SuperH ABI.
   flags and code ranges (`.cranges`) as GNU, so the GNU linker can link
   them.
 - The code generator makes SHcompact code for the SH-5
-  (`-m5-compact`), with the SH-5 ABI of GCC 6. Calls with integers,
-  pointers, `float` and `double` link and run with GCC objects. Calls with
-  64-bit integers, structures or variable arguments, and `double` without
-  an FPU, need the SHcompact call trampolines of GCC. They are not
-  supported yet: clang gives an error. The code generator does not make
-  SHmedia code yet. Refer to
+  (`-m5-compact`), with the SH-5 ABI of GCC 6. All argument types,
+  including 64-bit integers, structures and variable arguments, link and
+  run with GCC objects. The SHcompact call trampolines are in compiler-rt
+  (our own code). The code generator does not make SHmedia code yet.
+  Refer to
   [SuperH code generation](superh-codegen.md#sh-5-shcompact).
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and

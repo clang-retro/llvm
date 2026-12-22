@@ -42,9 +42,9 @@ def RetCC_SuperH_WinCE : CallingConv<[
 ]>;
 
 // SH-5 return values (GCC sh64, 32-bit ABI): r2 for integers, fr0 or dr0
-// for floating point. GCC returns 64-bit integers in r2 (a 64-bit
-// register) through a return trampoline. That is not supported yet: R3
-// is here only so that the lowering code can report the error.
+// for floating point. A 64-bit integer is in the 64-bit r2. SHcompact code
+// sees it as r2 and r3 (the high word in r2 on a big-endian CPU), and the
+// SHcompact trampolines move it between the two forms.
 def RetCC_SuperH_SH5 : CallingConv<[
   CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
   CCIfType<[f32], CCIfSubtarget<"hasFPRegs()", CCAssignToReg<[FR0]>>>,
@@ -65,6 +65,10 @@ def CSR_SuperH_FPU : CalleeSavedRegs<(add CSR_SuperH, FR15, FR14, FR13,
 def CSR_SuperH_SH5 : CalleeSavedRegs<(add PR, R14, R13, R12, R11, R10)>;
 def CSR_SuperH_SH5_FPU : CalleeSavedRegs<(add CSR_SuperH_SH5, FR15, FR14,
                                               FR13, FR12)>;
+// The registers that a call through the SHcompact call trampoline with a
+// 64-bit result keeps: the trampoline keeps the return address in r10.
+def CSR_SuperH_SH5_RT : CalleeSavedRegs<(sub CSR_SuperH_SH5, R10)>;
+def CSR_SuperH_SH5_FPU_RT : CalleeSavedRegs<(sub CSR_SuperH_SH5_FPU, R10)>;
 
 // The interrupt handlers save all the registers that they change.
 def CSR_SuperH_Interrupt : CalleeSavedRegs<(add CSR_SuperH, R7, R6, R5, R4,

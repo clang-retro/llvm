@@ -7,7 +7,8 @@
 # -O2. The script links the objects in each mix (clang caller with GCC
 # callee, GCC caller with clang callee, clang with clang), runs each program
 # and compares the output with the reference. It does this in the two byte
-# orders.
+# orders. All the programs use the SHcompact trampolines of compiler-rt
+# (superh/sh5_trampolines.S), which clang builds.
 #
 # Environment:
 #   CLANG  the clang to test (default: clang in PATH)
@@ -19,6 +20,7 @@ CLANG=${CLANG:-clang}
 TOOLS=${TOOLS:-$HOME/sh5-tools}
 SEEDS=${SEEDS:-1 2 3 4 5}
 HERE=$(cd "$(dirname "$0")" && pwd)
+TRAMPOLINES=$HERE/../../../../compiler-rt/lib/builtins/superh/sh5_trampolines.S
 OUT=${OUT:-$(mktemp -d)}
 GCC=$TOOLS/bin/sh64-elf-gcc
 RUN="$TOOLS/bin/sh64-elf-run --memory-size 0x1000000"
@@ -31,7 +33,8 @@ fail=0
 link_run() {
   local d=$1
   shift
-  $GCC $GF -nostdlib -Wl,-e,_start "$d/crt0.o" "$d/lib.o" "$@" -o "$d/t.elf" &&
+  $GCC $GF -nostdlib -Wl,-e,_start "$d/crt0.o" "$d/lib.o" "$@" \
+    "$d/trampolines.o" -o "$d/t.elf" &&
     timeout 60 $RUN "$d/t.elf"
 }
 
@@ -43,6 +46,7 @@ for endian in b l; do
     mkdir -p "$d"
     python3 "$HERE/gen.py" "$d" "$seed"
     $GCC $GF -c "$HERE/crt0.s" -o "$d/crt0.o" &&
+      $CLANG --target=$T -m5-compact -c "$TRAMPOLINES" -o "$d/trampolines.o" &&
       $GCC $GF -O2 -c "$HERE/lib.c" -o "$d/lib.o" &&
       $GCC $GF -O2 -c "$d/caller.c" -o "$d/caller.gcc.o" || exit 1
     # GCC 6.5 can stop with an internal error on the SH-5 at -O1 and

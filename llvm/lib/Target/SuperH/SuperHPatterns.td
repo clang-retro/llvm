@@ -37,6 +37,10 @@ def SHcall : SDNode<"SHISD::CALL", SDT_SHCall,
 // A return: rts.
 def SHret : SDNode<"SHISD::RET", SDTNone,
                    [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
+// An SH-5 SHcompact return through the return trampoline: jmp @r0. r0
+// holds the address of the trampoline.
+def SHret_tramp : SDNode<"SHISD::RET_TRAMP", SDTNone,
+                         [SDNPHasChain, SDNPOptInGlue, SDNPVariadic]>;
 def SHcallseq_start : SDNode<"ISD::CALLSEQ_START", SDT_SHCallSeqStart,
                              [SDNPHasChain, SDNPOutGlue]>;
 def SHcallseq_end : SDNode<"ISD::CALLSEQ_END", SDT_SHCallSeqEnd,
@@ -197,6 +201,7 @@ def FPSCR_TOGGLE_PR : SHPseudo<(outs GPR:$tmp1, GPR:$tmp2), (ins), []>;
 
 def : Pat<(SHcall GPR:$fn), (JSR GPR:$fn)>;
 def : Pat<(SHret), (RTS)>;
+def : Pat<(SHret_tramp), (RETJMP)>;
 def : Pat<(br bb:$dst), (BRA bb:$dst)>;
 def : Pat<(brind GPR:$dst), (JMP GPR:$dst)>;
 def : Pat<(SHbrjt GPR:$dst, tjumptable:$jt), (JMP_JT GPR:$dst, tjumptable:$jt)>;

@@ -10,8 +10,9 @@
 # SuperH simulator (SH-2A and the sh-elf ABI), and compare their output with GCC.
 # The SH-DSP program of llvm/utils/clang-retro/superh-dsp is assembled by
 # llvm-mc and GNU as, and runs in the GNU SuperH simulator. The SH-5 ABI test
-# of llvm/utils/clang-retro/superh-sh5 links clang and GCC 6.5 objects and
-# runs them in the GNU SH-5 simulator.
+# of llvm/utils/clang-retro/superh-sh5 links clang and GCC 6.5 objects with
+# the SHcompact trampolines of compiler-rt and runs them in the GNU SH-5
+# simulator.
 #
 # A pull request runs this workflow only when it changes the SuperH back end,
 # the SuperH linker, their tests or the shared files that they depend on. A

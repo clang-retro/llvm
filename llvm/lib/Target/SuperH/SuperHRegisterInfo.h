@@ -33,6 +33,9 @@ struct SuperHRegisterInfo : public SuperHGenRegisterInfo {
   /// Return the registers that a call keeps.
   const uint32_t *getCallPreservedMask(const MachineFunction &MF,
                                        CallingConv::ID CC) const override;
+  /// Return the registers that an SH-5 call through the SHcompact call
+  /// trampoline with a 64-bit result keeps.
+  const uint32_t *getSH5RetTrampPreservedMask(const MachineFunction &MF) const;
 
   /// Return the registers that the register allocator must not use.
   BitVector getReservedRegs(const MachineFunction &MF) const override;

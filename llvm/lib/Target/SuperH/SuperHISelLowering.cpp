@@ -811,24 +811,56 @@ void SuperHTargetLowering::analyzeWinCEArguments(
   NumIntRegs = std::min(Slot, 4u);
 }
 
+/// Return the image whose first part is ValNo.
+const SuperHTargetLowering::SH5Image &
+SuperHTargetLowering::SH5Plan::getImage(unsigned ValNo) const {
+  for (const SH5Image &Im : Images)
+    if (Im.ValNo == ValNo)
+      return Im;
+  llvm_unreachable("no SH-5 image for this argument");
+}
+
+/// Return the first bit of the cookie field of argument register Idx (0 is
+/// r2). r2-r5 have 3-bit fields at bits 29, 26, 23 and 20; r6-r9 have
+/// 4-bit fields at bits 16, 12, 8 and 4.
+static unsigned getSH5FieldShift(unsigned Idx) {
+  return Idx < 4 ? 29 - 3 * Idx : 16 - 4 * (Idx - 4);
+}
+
+/// Return the offset of a value of Size bytes in its first 8-byte word. A
+/// value of less than 8 bytes is at the end of the word on a big-endian
+/// CPU, as GCC puts it.
+unsigned SuperHTargetLowering::getSH5Pad(unsigned Size) const {
+  return !Subtarget.isLittleEndian() && Size < 8 ? 8 - Size : 0;
+}
+
 /// Assign the argument parts with the SH-5 32-bit ABI rules (GCC sh64,
 /// SHcompact mode). Each argument takes one 8-byte slot: the first eight
-/// slots are r2-r9, and the other slots are on the stack. A float or a
+/// slots are r2-r9, and the other slots are on the stack. A named float or
 /// double also goes in the next free fr0-fr11 (a double in a pair; a float
 /// uses the odd half of the last pair if it is free) and its slot stays
 /// unused. When the FPU registers are full, a floating-point argument uses
 /// its slot. A value of 4 bytes or less is in the high-address half of a
 /// stack slot on a big-endian CPU. The structure result address is in r2.
 ///
-/// GCC passes 64-bit integers, structures, variable arguments and doubles
-/// in general registers through the SHcompact call trampolines of libgcc.
-/// These cases are not supported yet: they cause an error.
-void SuperHTargetLowering::analyzeSH5Arguments(CCState &State,
-                                               ArrayRef<MVT> VTs,
-                                               ArrayRef<ISD::ArgFlagsTy> Flags,
-                                               ArrayRef<unsigned> OrigIdx,
-                                               unsigned &NumIntRegs,
-                                               unsigned &NumFPRegs) const {
+/// A value of more than 4 bytes in general registers (a 64-bit integer, a
+/// double, a structure) needs the full 64-bit registers. SHcompact code
+/// cannot write them, so the value is an image in memory:
+///  - in registers: the call trampoline loads the words of the image into
+///    the registers (cookie fields 2, ..., 2, 3). The incoming-argument
+///    trampoline stores them in the save area and puts the address in the
+///    first register (the same fields).
+///  - partly in registers: the call trampoline loads the first words, and
+///    the other words are the first stack slots. The incoming-argument
+///    trampoline stores the registers at the top of the save area (the
+///    "last N registers" field), just below the stack words.
+///  - on the stack: the image is in the stack slots.
+/// The unnamed argument registers of a variable-argument function also go
+/// at the top of the save area, so that va_list is a pointer to 8-byte
+/// slots.
+void SuperHTargetLowering::analyzeSH5Arguments(
+    CCState &State, ArrayRef<MVT> VTs, ArrayRef<ISD::ArgFlagsTy> Flags,
+    ArrayRef<unsigned> OrigIdx, ArrayRef<bool> Named, SH5Plan &Plan) const {
   static const MCPhysReg SlotRegs[] = {SH::R2, SH::R3, SH::R4, SH::R5,
                                        SH::R6, SH::R7, SH::R8, SH::R9};
   static const MCPhysReg FPRegs[] = {SH::FR0, SH::FR1, SH::FR2,  SH::FR3,
@@ -840,17 +872,13 @@ void SuperHTargetLowering::analyzeSH5Arguments(CCState &State,
   const unsigned NumFP = std::size(FPRegs);
   const bool HasFPU = Subtarget.hasFPRegs();
   const bool BigEndian = !Subtarget.isLittleEndian();
-  MachineFunction &MF = State.getMachineFunction();
   unsigned Slot = 0, FPCount = 0;
   // The odd half of a pair that a float left free, or 0.
   MCPhysReg FreeSingle = 0;
+  // The registers that the incoming trampoline stores at the top of the
+  // save area.
+  unsigned PushRegs = 0;
 
-  // Report a case that needs the call trampolines.
-  auto Unsupported = [&](const char *What) {
-    MF.getFunction().getContext().diagnose(DiagnosticInfoUnsupported(
-        MF.getFunction(),
-        Twine("SH-5 SHcompact: ") + What + " is not supported yet"));
-  };
   // Take the next slot: a register, or 8 bytes of stack. A 4-byte value
   // in a stack slot is at offset 4 on a big-endian CPU.
   auto TakeStack = [&](unsigned ValNo, MVT VT, MVT LocVT,
@@ -876,9 +904,38 @@ void SuperHTargetLowering::analyzeSH5Arguments(CCState &State,
     if (Slot++ >= NumSlotRegs)
       State.AllocateStack(8, Align(8));
   };
-
-  if (State.isVarArg())
-    Unsupported("a call with variable arguments");
+  // Assign a value of Size bytes that goes as a memory image (see above).
+  // Its location is the first register, or the stack offset of its stack
+  // words. The location has the Indirect kind.
+  auto TakeImage = [&](unsigned ValNo, unsigned NumParts, unsigned Size) {
+    MVT VT = VTs[ValNo];
+    unsigned Words = alignTo(Size, 8) / 8;
+    SH5Image Im = {ValNo, NumParts, Size, 0, Plan.AreaSize};
+    if (Slot < NumSlotRegs) {
+      Im.NumRegs = std::min(Words, NumSlotRegs - Slot);
+      Plan.AreaSize += Im.NumRegs * 8;
+      for (unsigned K = 0; K != Im.NumRegs; ++K) {
+        uint32_t Field = K + 1 == Im.NumRegs ? 3 : 2;
+        Plan.CallCookie |= Field << getSH5FieldShift(Slot + K);
+        if (Im.NumRegs == Words)
+          Plan.IncomingCookie |= Field << getSH5FieldShift(Slot + K);
+      }
+    }
+    if (Im.NumRegs == Words) {
+      State.addLoc(CCValAssign::getReg(ValNo, VT, SlotRegs[Slot], MVT::i32,
+                                       CCValAssign::Indirect));
+    } else {
+      // The rest of the image is in the first stack slots.
+      if (Im.NumRegs)
+        PushRegs = Im.NumRegs;
+      int64_t Off =
+          State.AllocateStack(alignTo(Size, 8) - Im.NumRegs * 8, Align(8));
+      State.addLoc(
+          CCValAssign::getMem(ValNo, VT, Off, MVT::i32, CCValAssign::Indirect));
+    }
+    Slot += Words;
+    Plan.Images.push_back(Im);
+  };
 
   for (unsigned I = 0, E = VTs.size(); I != E;) {
     // Find the parts of this argument.
@@ -887,19 +944,20 @@ void SuperHTargetLowering::analyzeSH5Arguments(CCState &State,
       ++End;
     MVT VT = VTs[I];
     ISD::ArgFlagsTy F = Flags[I];
+    bool IsNamed = Named.empty() || Named[I];
 
-    if (F.isByVal() || End - I > 1) {
-      Unsupported(F.isByVal() ? "a structure argument"
-                              : "a 64-bit integer or double argument in "
-                                "general registers");
-      // Continue with stack slots, to finish the call.
-      for (unsigned P = I; P != End; ++P)
-        TakeStack(P, VTs[P], VTs[P], CCValAssign::Full);
+    if (F.isByVal()) {
+      TakeImage(I, 1, F.getByValSize());
+      I = End;
+      continue;
+    }
+    if (End - I > 1) {
+      TakeImage(I, End - I, (End - I) * VT.getStoreSize());
       I = End;
       continue;
     }
 
-    if (VT == MVT::f32 && HasFPU) {
+    if (VT == MVT::f32 && HasFPU && IsNamed) {
       if (FreeSingle) {
         State.addLoc(
             CCValAssign::getReg(I, VT, FreeSingle, VT, CCValAssign::Full));
@@ -920,21 +978,22 @@ void SuperHTargetLowering::analyzeSH5Arguments(CCState &State,
     }
     if (VT == MVT::f64) {
       assert(Subtarget.hasDoubleRegs() && "f64 is not a legal type");
-      if (FPCount < NumFP) {
+      if (IsNamed && FPCount < NumFP) {
         State.addLoc(CCValAssign::getReg(I, VT, DPRegs[FPCount / 2], VT,
                                          CCValAssign::Full));
         FPCount += 2;
         SkipSlot();
+      } else if (Slot < NumSlotRegs) {
+        TakeImage(I, 1, 8);
       } else {
-        if (Slot < NumSlotRegs)
-          Unsupported("a double argument in general registers");
         TakeStack(I, VT, VT, CCValAssign::Full);
       }
       I = End;
       continue;
     }
 
-    // An integer, a pointer or (without an FPU) a float: one slot.
+    // An integer, a pointer or (without an FPU, or unnamed) a float: one
+    // slot.
     CCValAssign::LocInfo Info = CCValAssign::Full;
     if (VT == MVT::f32)
       Info = CCValAssign::BCvt;
@@ -945,8 +1004,20 @@ void SuperHTargetLowering::analyzeSH5Arguments(CCState &State,
     TakeSlot(I, VT, MVT::i32, Info);
     I = End;
   }
-  NumIntRegs = std::min(Slot, NumSlotRegs);
-  NumFPRegs = std::min(FPCount, NumFP);
+
+  // The unnamed argument registers of a variable-argument function.
+  if (State.isVarArg() && Slot < NumSlotRegs) {
+    Plan.NumUnnamedRegs = NumSlotRegs - Slot;
+    Plan.UnnamedAreaOff = Plan.AreaSize;
+    Plan.AreaSize += Plan.NumUnnamedRegs * 8;
+    PushRegs = Plan.NumUnnamedRegs;
+  }
+  // The "last N registers" field has 3 bits: the eighth register is r2
+  // with field 1.
+  if (PushRegs == NumSlotRegs)
+    Plan.IncomingCookie |= (1u << getSH5FieldShift(0)) | (7u << 1);
+  else
+    Plan.IncomingCookie |= PushRegs << 1;
 }
 
 /// Assign the argument parts with the GCC rules. A group is the parts of one
@@ -962,10 +1033,7 @@ void SuperHTargetLowering::analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
     NumFPRegs = 0;
     return;
   }
-  if (Subtarget.hasSH5()) {
-    analyzeSH5Arguments(State, VTs, Flags, OrigIdx, NumIntRegs, NumFPRegs);
-    return;
-  }
+  assert(!Subtarget.hasSH5() && "the SH-5 uses analyzeSH5Arguments");
   const bool HasFPU = Subtarget.hasFPRegs();
   // GCC uses the SH-4 rules for the stack arguments on the SH-4 and on the
   // SH-2A (TARGET_SH4 || TARGET_SH2A). It swaps the singles only on a
@@ -1142,6 +1210,9 @@ SDValue SuperHTargetLowering::LowerFormalArguments(
     SDValue Chain, CallingConv::ID CallConv, bool IsVarArg,
     const SmallVectorImpl<ISD::InputArg> &Ins, const SDLoc &DL,
     SelectionDAG &DAG, SmallVectorImpl<SDValue> &InVals) const {
+  if (Subtarget.hasSH5())
+    return lowerSH5FormalArguments(Chain, IsVarArg, Ins, DL, DAG, InVals);
+
   MachineFunction &MF = DAG.getMachineFunction();
   MachineFrameInfo &MFI = MF.getFrameInfo();
   MachineRegisterInfo &RegInfo = MF.getRegInfo();
@@ -1189,6 +1260,151 @@ SDValue SuperHTargetLowering::LowerFormalArguments(
     FuncInfo->setNumNamedFPRegs(NumFPRegs);
     saveVarArgRegisters(Chain, DL, DAG, NumIntRegs, NumFPRegs,
                         CCInfo.getStackSize());
+  }
+  return Chain;
+}
+
+/// Write the memory image of an SH-5 argument at Addr: the bytes of a
+/// structure (at the end of the first word if it is small, on a big-endian
+/// CPU), or the parts of the value in the order of the memory.
+SDValue SuperHTargetLowering::storeSH5Image(
+    SDValue Chain, const SDLoc &DL, SelectionDAG &DAG, const SH5Image &Im,
+    ArrayRef<SDValue> Vals, ArrayRef<ISD::OutputArg> Outs, SDValue Addr,
+    unsigned Limit) const {
+  ISD::ArgFlagsTy F = Outs[Im.ValNo].Flags;
+  if (F.isByVal()) {
+    SDValue Dst = DAG.getMemBasePlusOffset(
+        Addr, TypeSize::getFixed(getSH5Pad(Im.Size)), DL);
+    // The copy is in the call sequence, so it must not be a call to
+    // memcpy: copy inline.
+    return DAG.getMemcpy(
+        Chain, DL, Dst, Vals[Im.ValNo],
+        DAG.getConstant(std::min(Im.Size, Limit), DL, MVT::i32),
+        commonAlignment(Align(8), getSH5Pad(Im.Size)), F.getNonZeroByValAlign(),
+        /*isVol=*/false,
+        /*AlwaysInline=*/true, /*CI=*/nullptr, std::nullopt,
+        MachinePointerInfo(), MachinePointerInfo());
+  }
+  SmallVector<SDValue, 4> Stores;
+  unsigned PartSize = Outs[Im.ValNo].VT.getStoreSize();
+  for (unsigned P = 0; P != Im.NumParts; ++P) {
+    SDValue PAddr =
+        DAG.getMemBasePlusOffset(Addr, TypeSize::getFixed(P * PartSize), DL);
+    Stores.push_back(DAG.getStore(Chain, DL, Vals[Im.ValNo + P], PAddr,
+                                  MachinePointerInfo()));
+  }
+  return DAG.getNode(ISD::TokenFactor, DL, MVT::Other, Stores);
+}
+
+/// Read the value of an SH-5 argument from its memory image at Addr: the
+/// address of a structure, or the loads of the parts.
+void SuperHTargetLowering::loadSH5Image(
+    SDValue Chain, const SDLoc &DL, SelectionDAG &DAG, const SH5Image &Im,
+    ArrayRef<ISD::InputArg> Ins, SDValue Addr,
+    SmallVectorImpl<SDValue> &InVals) const {
+  if (Ins[Im.ValNo].Flags.isByVal()) {
+    InVals.push_back(DAG.getMemBasePlusOffset(
+        Addr, TypeSize::getFixed(getSH5Pad(Im.Size)), DL));
+    return;
+  }
+  MVT VT = Ins[Im.ValNo].VT;
+  unsigned PartSize = VT.getStoreSize();
+  for (unsigned P = 0; P != Im.NumParts; ++P) {
+    SDValue PAddr =
+        DAG.getMemBasePlusOffset(Addr, TypeSize::getFixed(P * PartSize), DL);
+    InVals.push_back(
+        DAG.getLoad(VT, DL, Chain, PAddr, MachinePointerInfo(), Align(4)));
+  }
+}
+
+/// Copy the arguments of an SH-5 function. A value in registers comes out
+/// of its registers. A memory image (see analyzeSH5Arguments) is in the
+/// save area or on the stack: the prologue calls the incoming-argument
+/// trampoline with the cookie of the function, which stores the registers.
+SDValue SuperHTargetLowering::lowerSH5FormalArguments(
+    SDValue Chain, bool IsVarArg, const SmallVectorImpl<ISD::InputArg> &Ins,
+    const SDLoc &DL, SelectionDAG &DAG,
+    SmallVectorImpl<SDValue> &InVals) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MachineRegisterInfo &RegInfo = MF.getRegInfo();
+  auto *FuncInfo = MF.getInfo<SuperHFunctionInfo>();
+
+  SmallVector<MVT, 16> VTs;
+  SmallVector<ISD::ArgFlagsTy, 16> Flags;
+  SmallVector<unsigned, 16> OrigIdx;
+  for (const ISD::InputArg &In : Ins) {
+    VTs.push_back(In.VT);
+    Flags.push_back(In.Flags);
+    OrigIdx.push_back(In.OrigArgIndex);
+  }
+  SmallVector<CCValAssign, 16> ArgLocs;
+  CCState CCInfo(MF.getFunction().getCallingConv(), IsVarArg, MF, ArgLocs,
+                 *DAG.getContext());
+  SH5Plan Plan;
+  analyzeSH5Arguments(CCInfo, VTs, Flags, OrigIdx, {}, Plan);
+
+  // The save area is just below the incoming stack pointer. The prologue
+  // allocates it before it pushes the callee-saved registers.
+  int AreaFI = 0;
+  if (Plan.AreaSize) {
+    AreaFI = MFI.CreateFixedObject(Plan.AreaSize, -(int64_t)Plan.AreaSize,
+                                   /*IsImmutable=*/false);
+    FuncInfo->setVarArgsAreaSize(Plan.AreaSize);
+    FuncInfo->setSH5IncomingCookie(Plan.IncomingCookie);
+  }
+  auto AreaAddr = [&](unsigned Off) {
+    return DAG.getMemBasePlusOffset(DAG.getFrameIndex(AreaFI, MVT::i32),
+                                    TypeSize::getFixed(Off), DL);
+  };
+
+  for (const CCValAssign &VA : ArgLocs) {
+    if (VA.getLocInfo() == CCValAssign::Indirect) {
+      const SH5Image &Im = Plan.getImage(VA.getValNo());
+      SDValue Addr;
+      if (VA.isRegLoc()) {
+        // The trampoline put the address of the stored words in the first
+        // register.
+        Register VReg = RegInfo.createVirtualRegister(&SH::GPRRegClass);
+        RegInfo.addLiveIn(VA.getLocReg(), VReg);
+        Addr = DAG.getCopyFromReg(Chain, DL, VReg, MVT::i32);
+      } else if (Im.NumRegs) {
+        // The words in registers are at the top of the save area, just
+        // below the stack words.
+        Addr = AreaAddr(Im.AreaOff);
+      } else {
+        int FI = MFI.CreateFixedObject(alignTo(Im.Size, 8),
+                                       VA.getLocMemOffset(), false);
+        Addr = DAG.getFrameIndex(FI, MVT::i32);
+      }
+      loadSH5Image(Chain, DL, DAG, Im, Ins, Addr, InVals);
+      continue;
+    }
+    SDValue V;
+    if (VA.isRegLoc()) {
+      Register VReg =
+          RegInfo.createVirtualRegister(getRegClassFor(VA.getLocVT()));
+      RegInfo.addLiveIn(VA.getLocReg(), VReg);
+      V = DAG.getCopyFromReg(Chain, DL, VReg, VA.getLocVT());
+    } else {
+      unsigned Size = VA.getLocVT().getStoreSize();
+      int FI = MFI.CreateFixedObject(Size, VA.getLocMemOffset(), true);
+      SDValue FIN = DAG.getFrameIndex(FI, MVT::i32);
+      V = DAG.getLoad(VA.getLocVT(), DL, Chain, FIN,
+                      MachinePointerInfo::getFixedStack(MF, FI));
+    }
+    InVals.push_back(convertFromLoc(V, VA, DL, DAG));
+  }
+
+  // va_list is a pointer to the 8-byte slots of the unnamed arguments: the
+  // unnamed registers at the top of the save area, then the stack.
+  if (IsVarArg) {
+    int FI = Plan.NumUnnamedRegs
+                 ? MFI.CreateFixedObject(
+                       Plan.NumUnnamedRegs * 8,
+                       (int64_t)Plan.UnnamedAreaOff - Plan.AreaSize, false)
+                 : MFI.CreateFixedObject(4, CCInfo.getStackSize(), true);
+    FuncInfo->setVarArgsSaveIndex(FI);
   }
   return Chain;
 }
@@ -1403,38 +1619,95 @@ SuperHTargetLowering::LowerCall(CallLoweringInfo &CLI,
   SDValue Chain = CLI.Chain;
   SDValue Callee = CLI.Callee;
   MachineFunction &MF = DAG.getMachineFunction();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  const bool SH5 = Subtarget.hasSH5();
   CLI.IsTailCall = false;
 
   SmallVector<MVT, 16> VTs;
   SmallVector<ISD::ArgFlagsTy, 16> Flags;
   SmallVector<unsigned, 16> OrigIdx;
+  SmallVector<bool, 16> Named;
   for (const ISD::OutputArg &Out : Outs) {
     VTs.push_back(Out.VT);
     Flags.push_back(Out.Flags);
     OrigIdx.push_back(Out.OrigArgIndex);
+    Named.push_back(!Out.Flags.isVarArg());
   }
   SmallVector<CCValAssign, 16> ArgLocs;
   CCState CCInfo(CLI.CallConv, CLI.IsVarArg, MF, ArgLocs, *DAG.getContext());
-  unsigned NumIntRegs, NumFPRegs;
-  analyzeArguments(CCInfo, VTs, Flags, OrigIdx, NumIntRegs, NumFPRegs);
+  SH5Plan Plan;
+  if (SH5) {
+    analyzeSH5Arguments(CCInfo, VTs, Flags, OrigIdx, Named, Plan);
+  } else {
+    unsigned NumIntRegs, NumFPRegs;
+    analyzeArguments(CCInfo, VTs, Flags, OrigIdx, NumIntRegs, NumFPRegs);
+  }
   unsigned NumBytes = CCInfo.getStackSize();
+
+  // An SH-5 call with a 64-bit result in general registers goes through
+  // the call trampoline, which splits the result into r2 and r3.
+  bool PairResult = false;
+  if (SH5) {
+    SmallVector<CCValAssign, 4> RVLocs;
+    CCState RVInfo(CLI.CallConv, CLI.IsVarArg, MF, RVLocs, *DAG.getContext());
+    RVInfo.AnalyzeCallResult(Ins, getRetCC());
+    PairResult = isSH5PairResult(RVLocs);
+  }
+  uint32_t Cookie = Plan.CallCookie | (PairResult ? 1 : 0);
 
   Chain = DAG.getCALLSEQ_START(Chain, NumBytes, 0, DL);
 
   SmallVector<std::pair<Register, SDValue>, 8> RegsToPass;
   SmallVector<SDValue, 8> MemOps;
   SDValue SP;
+  auto StackAddr = [&](int64_t Off) {
+    if (!SP)
+      SP = DAG.getCopyFromReg(Chain, DL, SH::R15, MVT::i32);
+    return DAG.getMemBasePlusOffset(SP, TypeSize::getFixed(Off), DL);
+  };
   for (const CCValAssign &VA : ArgLocs) {
     SDValue Arg = OutVals[VA.getValNo()];
     ISD::ArgFlagsTy F = Outs[VA.getValNo()].Flags;
+    if (VA.getLocInfo() == CCValAssign::Indirect) {
+      // An SH-5 memory image. The words for the registers are in a frame
+      // object of the caller; the call trampoline loads them.
+      const SH5Image &Im = Plan.getImage(VA.getValNo());
+      if (!Im.NumRegs) {
+        MemOps.push_back(storeSH5Image(Chain, DL, DAG, Im, OutVals, Outs,
+                                       StackAddr(VA.getLocMemOffset()),
+                                       Im.Size));
+        continue;
+      }
+      unsigned RegBytes = Im.NumRegs * 8;
+      int FI = MFI.CreateStackObject(RegBytes, Align(8), false);
+      SDValue Tmp = DAG.getFrameIndex(FI, MVT::i32);
+      MemOps.push_back(
+          storeSH5Image(Chain, DL, DAG, Im, OutVals, Outs, Tmp, RegBytes));
+      // A partial image starts in the register NumRegs before the end.
+      static const MCPhysReg SlotRegs[] = {SH::R2, SH::R3, SH::R4, SH::R5,
+                                           SH::R6, SH::R7, SH::R8, SH::R9};
+      Register Reg =
+          VA.isRegLoc() ? VA.getLocReg() : Register(SlotRegs[8 - Im.NumRegs]);
+      RegsToPass.push_back({Reg, Tmp});
+      if (!VA.isRegLoc()) {
+        // Only a structure goes partly in registers. Copy its bytes after
+        // the registers to the first stack slots.
+        assert(F.isByVal() && "a partial image must be a structure");
+        MemOps.push_back(DAG.getMemcpy(
+            Chain, DL, StackAddr(VA.getLocMemOffset()),
+            DAG.getMemBasePlusOffset(Arg, TypeSize::getFixed(RegBytes), DL),
+            DAG.getConstant(Im.Size - RegBytes, DL, MVT::i32), Align(8),
+            commonAlignment(F.getNonZeroByValAlign(), RegBytes),
+            /*isVolatile=*/false, /*AlwaysInline=*/true, /*CI=*/nullptr,
+            std::nullopt, MachinePointerInfo(), MachinePointerInfo()));
+      }
+      continue;
+    }
     if (VA.isRegLoc()) {
       RegsToPass.push_back({VA.getLocReg(), convertToLoc(Arg, VA, DL, DAG)});
       continue;
     }
-    if (!SP)
-      SP = DAG.getCopyFromReg(Chain, DL, SH::R15, MVT::i32);
-    SDValue Addr = DAG.getMemBasePlusOffset(
-        SP, TypeSize::getFixed(VA.getLocMemOffset()), DL);
+    SDValue Addr = StackAddr(VA.getLocMemOffset());
     if (F.isByVal()) {
       SDValue Size = DAG.getConstant(F.getByValSize(), DL, MVT::i32);
       // The copy is in the call sequence, so it must not be a call to
@@ -1460,6 +1733,17 @@ SuperHTargetLowering::LowerCall(CallLoweringInfo &CLI,
     Callee = lowerExternalSymbol(
         DAG.getExternalSymbol(S->getSymbol(), MVT::i32), DAG);
 
+  // An SH-5 call with a cookie calls the call trampoline with the callee
+  // in r0 and the cookie in r1.
+  if (Cookie) {
+    RegsToPass.push_back({SH::R0, Callee});
+    RegsToPass.push_back(
+        {SH::R1, DAG.getConstant(SignExtend64<32>(Cookie), DL, MVT::i32)});
+    Callee = lowerExternalSymbol(
+        DAG.getExternalSymbol("__GCC_shcompact_call_trampoline", MVT::i32),
+        DAG);
+  }
+
   SDValue InGlue;
   for (auto &[Reg, V] : RegsToPass) {
     Chain = DAG.getCopyToReg(Chain, DL, Reg, V, InGlue);
@@ -1469,9 +1753,12 @@ SuperHTargetLowering::LowerCall(CallLoweringInfo &CLI,
   SmallVector<SDValue, 12> Ops = {Chain, Callee};
   for (auto &[Reg, V] : RegsToPass)
     Ops.push_back(DAG.getRegister(Reg, V.getValueType()));
-  const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
-  Ops.push_back(
-      DAG.getRegisterMask(TRI->getCallPreservedMask(MF, CLI.CallConv)));
+  const auto *TRI = Subtarget.getRegisterInfo();
+  // The call trampoline keeps the return address in r10 for a 64-bit
+  // result.
+  Ops.push_back(DAG.getRegisterMask(
+      PairResult ? TRI->getSH5RetTrampPreservedMask(MF)
+                 : TRI->getCallPreservedMask(MF, CLI.CallConv)));
   if (InGlue)
     Ops.push_back(InGlue);
 
@@ -1484,14 +1771,11 @@ SuperHTargetLowering::LowerCall(CallLoweringInfo &CLI,
                          DAG, InVals);
 }
 
-/// Report an SH-5 result that needs the return trampoline: a result in
-/// more than one register (a 64-bit integer, or a double without an FPU).
-void SuperHTargetLowering::checkSH5Result(MachineFunction &MF,
-                                          ArrayRef<CCValAssign> RVLocs) const {
-  if (Subtarget.hasSH5() && RVLocs.size() > 1)
-    MF.getFunction().getContext().diagnose(DiagnosticInfoUnsupported(
-        MF.getFunction(), "SH-5 SHcompact: a 64-bit result in general "
-                          "registers is not supported yet"));
+/// Return true if an SH-5 result is in r2 and r3: a 64-bit integer, or a
+/// double without an FPU. The 64-bit r2 holds it, so it goes through the
+/// trampolines.
+bool SuperHTargetLowering::isSH5PairResult(ArrayRef<CCValAssign> RVLocs) const {
+  return Subtarget.hasSH5() && RVLocs.size() > 1;
 }
 
 /// Copy the results of a call out of the return registers.
@@ -1503,7 +1787,6 @@ SDValue SuperHTargetLowering::lowerCallResult(
   CCState CCInfo(CallConv, IsVarArg, DAG.getMachineFunction(), RVLocs,
                  *DAG.getContext());
   CCInfo.AnalyzeCallResult(Ins, getRetCC());
-  checkSH5Result(DAG.getMachineFunction(), RVLocs);
   for (const CCValAssign &VA : RVLocs) {
     SDValue V =
         DAG.getCopyFromReg(Chain, DL, VA.getLocReg(), VA.getLocVT(), InGlue);
@@ -1530,7 +1813,6 @@ SuperHTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
   SmallVector<CCValAssign, 4> RVLocs;
   CCState CCInfo(CallConv, IsVarArg, MF, RVLocs, *DAG.getContext());
   CCInfo.AnalyzeReturn(Outs, getRetCC());
-  checkSH5Result(MF, RVLocs);
 
   SDValue Glue;
   SmallVector<SDValue, 4> Ops = {Chain};
@@ -1541,10 +1823,23 @@ SuperHTargetLowering::LowerReturn(SDValue Chain, CallingConv::ID CallConv,
     Glue = Chain.getValue(1);
     Ops.push_back(DAG.getRegister(VA.getLocReg(), VA.getLocVT()));
   }
+  // An SH-5 function returns a 64-bit result through the return
+  // trampoline, which joins r2 and r3 into the 64-bit r2. The epilogue
+  // keeps r0.
+  unsigned Opc = SHISD::RET;
+  if (isSH5PairResult(RVLocs)) {
+    SDValue Tramp = lowerExternalSymbol(
+        DAG.getExternalSymbol("__GCC_shcompact_return_trampoline", MVT::i32),
+        DAG);
+    Chain = DAG.getCopyToReg(Chain, DL, SH::R0, Tramp, Glue);
+    Glue = Chain.getValue(1);
+    Ops.push_back(DAG.getRegister(SH::R0, MVT::i32));
+    Opc = SHISD::RET_TRAMP;
+  }
   Ops[0] = Chain;
   if (Glue)
     Ops.push_back(Glue);
-  return DAG.getNode(SHISD::RET, DL, MVT::Other, Ops);
+  return DAG.getNode(Opc, DL, MVT::Other, Ops);
 }
 
 //===----------------------------------------------------------------------===//

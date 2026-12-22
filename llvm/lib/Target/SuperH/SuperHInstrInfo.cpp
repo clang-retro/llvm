@@ -13,6 +13,7 @@
 
 #include "SuperHInstrInfo.h"
 #include "MCTargetDesc/SuperHBaseInfo.h"
+#include "SuperHConstantPoolValue.h"
 #include "SuperHSubtarget.h"
 #include "llvm/CodeGen/MachineConstantPool.h"
 #include "llvm/CodeGen/MachineFrameInfo.h"
@@ -437,6 +438,22 @@ void SuperHInstrInfo::loadImmediate(MachineBasicBlock &MBB,
   }
   BuildMI(MBB, MI, DL, get(SH::MOVi32), Reg)
       .addImm(SignExtend64<32>(Imm))
+      .setMIFlag(Flag);
+}
+
+/// Put the address of the external symbol Sym in Reg with mov.l from the
+/// constant pool.
+void SuperHInstrInfo::loadSymbolAddress(MachineBasicBlock &MBB,
+                                        MachineBasicBlock::iterator MI,
+                                        const DebugLoc &DL, Register Reg,
+                                        StringRef Sym,
+                                        MachineInstr::MIFlag Flag) const {
+  MachineFunction &MF = *MBB.getParent();
+  auto *CPV =
+      SuperHConstantPoolValue::createSymbol(MF.getFunction().getContext(), Sym);
+  unsigned CPI = MF.getConstantPool()->getConstantPoolIndex(CPV, Align(4));
+  BuildMI(MBB, MI, DL, get(SH::MOVL_PC), Reg)
+      .addConstantPoolIndex(CPI)
       .setMIFlag(Flag);
 }
 

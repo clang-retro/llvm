@@ -16,6 +16,13 @@
 // registers like a scalar. A structure without one (BLKmode) is returned in
 // memory and is passed in words.
 //
+// The SH-5 (SHcompact mode) uses the GCC sh64 32-bit ABI
+// (SH5SuperHABIInfo). The arguments fill 8-byte slots. An aggregate of 8
+// bytes or less goes as an integer with the bytes of the aggregate (the
+// first byte is the most significant on a big-endian CPU). A larger
+// aggregate goes by value in memory, and the back end puts its 8-byte
+// words in the slots. va_list is a pointer to the next slot.
+//
 // Windows CE uses the Microsoft SuperH ABI (WinCESuperHABIInfo). The
 // arguments fill 4-byte slots, aggregates go in words, all aggregates are
 // returned in memory, variable floating-point arguments go in the integer
@@ -70,7 +77,7 @@ protected:
   /// scalar \p Ty: extended to 32 bits if it is smaller.
   ABIArgInfo classifyScalar(QualType Ty) const;
 
-private:
+protected:
   /// Returns the GCC mode class of an aggregate type.
   SHMode getMode(QualType Ty) const;
 
@@ -451,6 +458,107 @@ RValue WinCESuperHABIInfo::EmitVAArg(CodeGenFunction &CGF, Address VAListAddr,
 }
 
 namespace {
+/// The SH-5 32-bit ABI of GCC sh64 in SHcompact mode. The back end assigns
+/// the 8-byte slots (see SuperHTargetLowering::analyzeSH5Arguments).
+class SH5SuperHABIInfo : public SuperHABIInfo {
+public:
+  /// Reads the FPU from the target.
+  explicit SH5SuperHABIInfo(CodeGenTypes &CGT) : SuperHABIInfo(CGT) {}
+
+  /// Classifies the result and the arguments.
+  void computeInfo(CGFunctionInfo &FI) const override;
+
+  /// Loads the next variable argument from the 8-byte slots.
+  RValue EmitVAArg(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
+                   AggValueSlot Slot) const override;
+
+private:
+  /// Classifies an aggregate of 8 bytes or less: its floating-point member,
+  /// or an integer of its size.
+  ABIArgInfo classifySmallAggregate(QualType Ty) const;
+
+  /// Classifies a result. An aggregate of more than 8 bytes is returned in
+  /// memory (the address is in r2).
+  ABIArgInfo classifySH5ReturnType(QualType Ty) const;
+
+  /// Classifies an argument. An aggregate of more than 8 bytes goes by
+  /// value.
+  ABIArgInfo classifySH5ArgumentType(QualType Ty) const;
+};
+} // namespace
+
+/// Classifies an aggregate of 8 bytes or less. A structure with one
+/// floating-point member goes like the member. Other aggregates go as an
+/// integer of their size, which holds the bytes in memory order: the back
+/// end puts a value of less than 8 bytes at the low end of the 64-bit
+/// register, as GCC does.
+ABIArgInfo SH5SuperHABIInfo::classifySmallAggregate(QualType Ty) const {
+  uint64_t Bits = getContext().getTypeSize(Ty);
+  if (const Type *F = getFloatMember(Ty))
+    if (getContext().getTypeSize(F) == 32 ? HasFPU : HasDouble)
+      return ABIArgInfo::getDirect(CGT.ConvertType(QualType(F, 0)));
+  return ABIArgInfo::getDirect(llvm::IntegerType::get(getVMContext(), Bits));
+}
+
+/// Classifies an SH-5 result. GCC returns an aggregate of more than 8 bytes
+/// in memory. A smaller aggregate is in r2 (64 bits), fr0 or dr0.
+ABIArgInfo SH5SuperHABIInfo::classifySH5ReturnType(QualType Ty) const {
+  if (Ty->isVoidType())
+    return ABIArgInfo::getIgnore();
+  if (isAggregateTypeForABI(Ty) || Ty->isAnyComplexType()) {
+    uint64_t Bytes = getContext().getTypeSize(Ty) / 8;
+    if (Bytes == 0)
+      return ABIArgInfo::getIgnore();
+    if (Bytes > 8)
+      return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace());
+    return classifySmallAggregate(Ty);
+  }
+  return classifyScalar(Ty);
+}
+
+/// Classifies an SH-5 argument. An aggregate of more than 8 bytes goes by
+/// value, aligned to 8 bytes: the back end copies its 8-byte words to the
+/// slots.
+ABIArgInfo SH5SuperHABIInfo::classifySH5ArgumentType(QualType Ty) const {
+  if (CGCXXABI::RecordArgABI RAA = getRecordArgABI(Ty, getCXXABI()))
+    return getNaturalAlignIndirect(Ty, getDataLayout().getAllocaAddrSpace(),
+                                   RAA == CGCXXABI::RAA_DirectInMemory);
+  if (isAggregateTypeForABI(Ty) || Ty->isAnyComplexType()) {
+    uint64_t Bytes = getContext().getTypeSize(Ty) / 8;
+    if (Bytes == 0)
+      return ABIArgInfo::getIgnore();
+    if (Bytes > 8)
+      return ABIArgInfo::getIndirect(CharUnits::fromQuantity(8),
+                                     getDataLayout().getAllocaAddrSpace(),
+                                     /*ByVal=*/true, /*Realign=*/true);
+    return classifySmallAggregate(Ty);
+  }
+  return classifyScalar(Ty);
+}
+
+/// Classifies the result and each argument.
+void SH5SuperHABIInfo::computeInfo(CGFunctionInfo &FI) const {
+  if (!getCXXABI().classifyReturnType(FI))
+    FI.getReturnInfo() = classifySH5ReturnType(FI.getReturnType());
+  for (CGFunctionInfoArgInfo &I : FI.arguments())
+    I.info = classifySH5ArgumentType(I.type);
+}
+
+/// Loads the next variable argument. Each argument takes 8-byte slots. A
+/// value of less than 8 bytes is at the end of its slot on a big-endian
+/// CPU. A larger aggregate is in its slots (not by reference).
+RValue SH5SuperHABIInfo::EmitVAArg(CodeGenFunction &CGF, Address VAListAddr,
+                                   QualType Ty, AggValueSlot Slot) const {
+  bool Indirect = isAggregateTypeForABI(Ty) &&
+                  getRecordArgABI(Ty, getCXXABI()) != CGCXXABI::RAA_Default;
+  return emitVoidPtrVAArg(CGF, VAListAddr, Ty, Indirect,
+                          getContext().getTypeInfoInChars(Ty),
+                          CharUnits::fromQuantity(8),
+                          /*AllowHigherAlign=*/false, Slot,
+                          /*ForceRightAdjust=*/true);
+}
+
+namespace {
 /// The SuperH code generation information.
 class SuperHTargetCodeGenInfo : public TargetCodeGenInfo {
 public:
@@ -461,13 +569,16 @@ public:
 } // namespace
 
 /// Makes the SuperH code generation information: the Microsoft ABI for
-/// Windows CE, else the GCC ABI.
+/// Windows CE, the GCC sh64 ABI for the SH-5, else the GCC ABI.
 std::unique_ptr<TargetCodeGenInfo>
 CodeGen::createSuperHTargetCodeGenInfo(CodeGenModule &CGM) {
   CodeGenTypes &CGT = CGM.getTypes();
   if (CGM.getTriple().isOSWinCE())
     return std::make_unique<SuperHTargetCodeGenInfo>(
         std::make_unique<WinCESuperHABIInfo>(CGT));
+  if (CGT.getTarget().hasFeature("sh5"))
+    return std::make_unique<SuperHTargetCodeGenInfo>(
+        std::make_unique<SH5SuperHABIInfo>(CGT));
   return std::make_unique<SuperHTargetCodeGenInfo>(
       std::make_unique<SuperHABIInfo>(CGT));
 }

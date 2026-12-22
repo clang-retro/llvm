@@ -107,6 +107,13 @@ public:
                      const DebugLoc &DL, Register Reg, int64_t Imm,
                      MachineInstr::MIFlag Flag = MachineInstr::NoFlags) const;
 
+  /// Put the address of the external symbol Sym in Reg: a load from the
+  /// constant pool.
+  void
+  loadSymbolAddress(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+                    const DebugLoc &DL, Register Reg, StringRef Sym,
+                    MachineInstr::MIFlag Flag = MachineInstr::NoFlags) const;
+
   /// Set Dst to Base + Offset. Dst and Base must be different registers.
   void addFrameOffset(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
                       const DebugLoc &DL, Register Dst, Register Base,

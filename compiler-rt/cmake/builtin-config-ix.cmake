@@ -105,7 +105,7 @@ set(Z80 z80 i8080 sm83)
 set(WASM64 wasm64)
 set(VE ve)
 set(M68K m68k)
-set(SUPERH sh3 sh4)
+set(SUPERH sh3 sh4 sh5)
 
 if(APPLE)
   set(ARM64 arm64 arm64e)

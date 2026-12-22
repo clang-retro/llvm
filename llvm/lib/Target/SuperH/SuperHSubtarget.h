@@ -85,9 +85,12 @@ public:
   bool isTargetWinCE() const { return TargetTriple.isOSWinCE(); }
 
   /// Return true if va_list is a pointer to the next argument word. This is
-  /// true without an FPU, and on Windows CE, where all the variable
-  /// arguments are in r4-r7 and the stack.
-  bool usesPointerVAList() const { return !HasFPU || isTargetWinCE(); }
+  /// true without an FPU, on Windows CE, where all the variable arguments
+  /// are in r4-r7 and the stack, and on the SH-5, where they are 8-byte
+  /// slots.
+  bool usesPointerVAList() const {
+    return !HasFPU || isTargetWinCE() || hasSH5();
+  }
 
   /// Return true if f32 values are in the floating-point registers.
   bool hasFPRegs() const { return HasFPU; }
