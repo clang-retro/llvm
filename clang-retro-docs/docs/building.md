@@ -7,35 +7,71 @@ package](https://clang-retro.github.io/toolchain/toolchain/) has a build of
 this repository with every sysroot. Its nightly release is rebuilt from
 `main` here.
 
-## Building the fork
+## Building the fork for development
 
-Build it as upstream LLVM, with clang and lld, and the X86, PowerPC and
-the experimental M68k targets:
+Use `llvm/utils/clang-retro/dev-build.sh` to work on the compiler. It
+builds clang, lld, llc, opt, llvm-mc, the object tools and the lit test
+tools, with all the targets of the toolchain package:
 
 ```sh
-cmake -G Ninja -S llvm -B build \
-  -DCMAKE_BUILD_TYPE=Release \
-  -DLLVM_ENABLE_PROJECTS="clang;lld" \
-  -DLLVM_TARGETS_TO_BUILD="X86;PowerPC" \
-  -DLLVM_EXPERIMENTAL_TARGETS_TO_BUILD=M68k
-ninja -C build clang lld llvm-ar llvm-ranlib llvm-nm llvm-rc \
-  llvm-elf2hunk llvm-elf2tos llvm-elf2os9
+sudo apt-get install ninja-build ccache clang lld zstd
+pip install --user 'cmake>=3.31'
+llvm/utils/clang-retro/dev-build.sh            # the tools in build-dev/bin
+build-dev/bin/llvm-lit -sv llvm/test/CodeGen/SuperH
+llvm/utils/clang-retro/dev-build.sh llc        # only llc
 ```
 
-dos-sdk's
-[`packaging/build-llvm.sh`](https://github.com/clang-retro/dos-sdk/blob/main/packaging/build-llvm.sh)
+Before the first build, the script downloads the compiler cache of the
+latest `main` commit. Thus a new checkout compiles only the files that
+are different from `main`. Each push to `main` updates this cache (the
+`llvm-devcache` release).
+
+On a computer with 4 cores:
+
+| Build | Time |
+| --- | --- |
+| A new checkout of `main`, with the cache of `main` | 1 minute |
+| A new checkout, with no cache, with precompiled headers | 32 minutes |
+| A new checkout, with no cache, with no precompiled headers | about 59 minutes |
+| A change to one file, then the tools again | 2 to 12 seconds |
+
+The last row was measured with precompiled headers.
+
+The cache works only on a Linux host with the same clang as CI (Ubuntu
+24.04, clang 18). On other hosts, the first build compiles every file,
+and later builds use the local cache.
+
+The script has these settings:
+
+- Release with assertions, and no debug information.
+- Static libraries. With lld, a small change relinks the tools faster than
+  with shared libraries (`BUILD_SHARED_LIBS`).
+- No precompiled headers. A precompiled header holds the paths of its
+  checkout, so ccache cannot use the objects that it made in a different
+  checkout. With precompiled headers, the cache of `main` gives only two
+  thirds of the objects, and a new checkout takes 16 minutes.
+- No static analyzer in clang.
+- `-O3`. With `-O2` or `-O1`, the compiler files compile in the same time.
+
+The comments at the start of the script give its options (environment
+variables), for example `SHARED=1` or `PCH=1`. To get the new cache of
+`main` after `main` changed a lot, run the script with `SEED=2`.
+
+## Building the fork for a package
+
+clang-retro/toolchain's
+[`packaging/build-llvm.sh`](https://github.com/clang-retro/toolchain/blob/main/packaging/build-llvm.sh)
 is the script the packages are built with, for Linux and (cross-built
 with MinGW) Windows hosts. Then build the sysroots as each SDK describes,
-or all of them with dos-sdk's
-[`packaging/build-sysroot.sh`](https://clang-retro.github.io/dos-sdk/dev/ci/).
+or all of them with toolchain's `packaging/build-sysroot.sh`.
 
 ## CI
 
 `.github/workflows/clang-retro-toolchain.yml` builds the toolchain package
 with each pull request's commit and runs its smoke test on every target,
-using dos-sdk's toolchain workflow. A push to `main` builds both hosts and
+using the toolchain workflow of clang-retro/toolchain. A push to `main` builds both hosts and
 publishes the LLVM tools in the `llvm-prebuilt` release, where the
-toolchain workflows of dos-sdk, picolibc and JWlink find them instead of
+toolchain workflows of clang-retro/toolchain, picolibc and JWlink find them instead of
 building LLVM again.
 
 `.github/workflows/clang-retro-libcxx-nightly.yml` runs the libc++ test
@@ -44,6 +80,10 @@ latest `main`, with the test programs in emulators: 16-bit DOS (large
 model), the CD-i (68000), 32-bit DOS and the classic Mac OS on PowerPC.
 It is not part of the checks of a pull request. See
 [libc++ tests in emulators](libcxx-tests.md).
+
+`.github/workflows/clang-retro-devcache.yml` builds the tree of
+`dev-build.sh` for each push to `main`, and publishes its compiler cache
+in the `llvm-devcache` release.
 
 ## Tests
 
