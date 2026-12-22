@@ -12,11 +12,11 @@
 #include <stddef.h>
 #include "abort_message.h"
 
-// The 8086 and the Classic Mac OS targets format these messages themselves.
+// The 8086, CD-i and Classic Mac OS targets format these messages themselves.
 // vfprintf would link the whole floating-point printf (about 13 KB of 8086
 // code, 11 KB of 68000 code) into every program that can abort. The messages
 // use only %s and %d or %i with an int; anything else is printed as written.
-#if defined(__I86__) || defined(macintosh)
+#if defined(__I86__) || defined(__CDI__) || defined(macintosh)
 #  define _LIBCXXABI_SMALL_ABORT_MESSAGE
 #endif
 

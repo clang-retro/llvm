@@ -21,13 +21,11 @@ class Z80TargetMachine;
 FunctionPass *createZ80ISelDag(Z80TargetMachine &TM, CodeGenOptLevel OptLevel);
 FunctionPass *createZ80ExpandPseudoPass();
 FunctionPass *createZ80SplitNarrowPass();
-ModulePass *createZ80PrintfVariantsPass();
 
 void initializeZ80AsmPrinterPass(PassRegistry &);
 void initializeZ80DAGToDAGISelLegacyPass(PassRegistry &);
 void initializeZ80ExpandPseudoPass(PassRegistry &);
 void initializeZ80SplitNarrowPass(PassRegistry &);
-void initializeZ80PrintfVariantsPass(PassRegistry &);
 } // namespace llvm
 
 #endif

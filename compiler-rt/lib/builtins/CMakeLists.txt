@@ -926,28 +926,40 @@ set(avr_SOURCES
 )
 
 # 16-bit real-mode x86 (i8086), for DOS. Its registers are 16 bits wide, so
-# 32-bit shifts are calls too.
+# 32-bit shifts are calls too. The 32-bit shifts and divisions are in
+# assembly: the division uses DIV, which the generic C code cannot.
 set(i8086_SOURCES
-  ashlsi3.c
-  ashrsi3.c
+  i8086/ashlsi3.S
+  i8086/ashrsi3.S
   i8086/atomic.c
-  lshrsi3.c
+  i8086/divsi3.S
+  i8086/lshrsi3.S
+  i8086/modsi3.S
+  i8086/udivmod.S
+  i8086/udivsi3.S
+  i8086/umodsi3.S
   ${GENERIC_SOURCES}
 )
 
 # The Z80 and the 8080, for CP/M-80, and the SM83: 8-bit processors with
 # 16-bit register pairs. 16-bit multiplication, division and variable
-# shifts are calls, in assembly with 8080 instructions only; 32-bit shifts
-# and multiplication are calls too.
+# shifts are calls, in assembly with 8080 instructions only; 32-bit shifts,
+# multiplication and division are calls too, in C on 16-bit words (z80/).
 set(z80_SOURCES
-  ashlsi3.c
-  ashrsi3.c
-  lshrsi3.c
+  z80/ashlsi3.c
+  z80/ashrsi3.c
   z80/call.S
   z80/divmodhi.S
+  z80/divsi3.c
+  z80/lshrsi3.c
+  z80/modsi3.c
   z80/mulhi3.S
   z80/mulsi3.c
   z80/shifthi.S
+  z80/udivmodsi4.S
+  z80/udivmodsi4.c
+  z80/udivsi3.c
+  z80/umodsi3.c
   ${GENERIC_SOURCES}
 )
 set(i8080_SOURCES ${z80_SOURCES})
@@ -1149,7 +1161,11 @@ if(NOT WIN32)
 endif()
 
 set(m68k_SOURCES
+  m68k/divsi3.S
+  m68k/modsi3.S
   m68k/mulsi3.S
+  m68k/udivsi3.S
+  m68k/umodsi3.S
   ${GENERIC_SOURCES}
 )
 

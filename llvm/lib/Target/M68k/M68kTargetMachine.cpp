@@ -170,6 +170,12 @@ TargetPassConfig *M68kTargetMachine::createPassConfig(PassManagerBase &PM) {
 void M68kPassConfig::addIRPasses() {
   addPass(createAtomicExpandLegacyPass());
   TargetPassConfig::addIRPasses();
+  // The clang-retro picolibc of these systems has the integer printf and
+  // scanf: link them where a call allows.
+  const Triple &TT = TM->getTargetTriple();
+  if (TT.isOSAmigaOS() || TT.isOSTOS() || TT.isOSOS9() ||
+      TT.isOSMacOSClassic() || TT.isOSNeXTSTEP())
+    addPass(createPrintfVariantsPass());
 }
 
 bool M68kPassConfig::addInstSelector() {

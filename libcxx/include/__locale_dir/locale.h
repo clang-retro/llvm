@@ -37,10 +37,11 @@
 #    pragma GCC system_header
 #  endif
 
-// On i8086 the classic locale makes its standard facets on first use, not
-// all at once, so that a program links only the facets it uses: all of
-// them are much more code than fits in a 64 KiB code segment.
-#  if defined(__I86__)
+// On i8086 and the CD-i the classic locale makes its standard facets on
+// first use, not all at once, so that a program links only the facets it
+// uses: all of them are much more code than fits in a 64 KiB code segment
+// of the 8086, and about 110 KB of the 1 MB of a CD-i player.
+#  if defined(__I86__) || defined(__CDI__)
 #    define _LIBCPP_LAZY_CLASSIC_FACETS 1
 #  else
 #    define _LIBCPP_LAZY_CLASSIC_FACETS 0
