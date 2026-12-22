@@ -242,6 +242,8 @@ StringRef Triple::getArchName(ArchType Kind, SubArchType SubArch) {
       return "sh4eb";
     if (SubArch == SuperHSubArch_4a)
       return "sh4aeb";
+    if (SubArch == SuperHSubArch_5)
+      return "sh5eb";
     break;
   case Triple::shel:
     if (SubArch == SuperHSubArch_1)
@@ -260,6 +262,8 @@ StringRef Triple::getArchName(ArchType Kind, SubArchType SubArch) {
       return "sh4el";
     if (SubArch == SuperHSubArch_4a)
       return "sh4ael";
+    if (SubArch == SuperHSubArch_5)
+      return "sh5el";
     break;
   case Triple::spirv:
     switch (SubArch) {
@@ -1003,6 +1007,8 @@ Triple::SubArchType Triple::parseSubArch(StringRef SubArchName) {
       return Triple::SuperHSubArch_4;
     case SuperH::ISAKind::SH4A:
       return Triple::SuperHSubArch_4a;
+    case SuperH::ISAKind::SH5:
+      return Triple::SuperHSubArch_5;
     default:
       return Triple::NoSubArch;
     }

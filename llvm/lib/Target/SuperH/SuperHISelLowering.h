@@ -194,11 +194,21 @@ private:
                              ArrayRef<ISD::ArgFlagsTy> Flags,
                              unsigned &NumIntRegs) const;
 
+  /// Assign the arguments with the SH-5 32-bit ABI rules (8-byte slots,
+  /// r2-r9 and fr0-fr11).
+  void analyzeSH5Arguments(CCState &State, ArrayRef<MVT> VTs,
+                           ArrayRef<ISD::ArgFlagsTy> Flags,
+                           ArrayRef<unsigned> OrigIdx, unsigned &NumIntRegs,
+                           unsigned &NumFPRegs) const;
+
   /// Assign the arguments to registers and stack slots with the GCC rules.
   void analyzeArguments(CCState &State, ArrayRef<MVT> VTs,
                         ArrayRef<ISD::ArgFlagsTy> Flags,
                         ArrayRef<unsigned> OrigIdx, unsigned &NumIntRegs,
                         unsigned &NumFPRegs) const;
+
+  /// Report an SH-5 result that needs the return trampoline.
+  void checkSH5Result(MachineFunction &MF, ArrayRef<CCValAssign> RVLocs) const;
 
   /// Copy the results of a call out of the return registers.
   SDValue lowerCallResult(SDValue Chain, SDValue InGlue,

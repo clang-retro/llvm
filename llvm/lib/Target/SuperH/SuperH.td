@@ -176,7 +176,10 @@ def : SHProc<"sh4-nofpu", [FeatureSH4]>;
 def : SHProc<"sh4a", [FeatureSH4A, FeatureFPUDouble, FeatureFSCA,
                       FeatureFSRRA]>;
 def : SHProc<"sh4a-nofpu", [FeatureSH4A]>;
-def : SHProc<"sh5", [FeatureSH5, FeatureFPUDouble]>;
+// The SH-5 ABI keeps FPSCR.PR at 0 at function boundaries (single
+// precision), as GCC -m4-single does.
+def : SHProc<"sh5", [FeatureSH5, FeatureFPUSingle]>;
+def : SHProc<"sh5-nofpu", [FeatureSH5]>;
 // The SH7091 is the CPU of the Sega Dreamcast. It has fsca and fsrra.
 def : SHProc<"sh7091", [FeatureSH4, FeatureFPUDouble, FeatureFSCA,
                         FeatureFSRRA]>;

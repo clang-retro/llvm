@@ -20,11 +20,22 @@
 namespace llvm {
 namespace SuperH {
 
-enum class ISAKind { INVALID = 0, SH1, SH2, SH2E, SH2A, SH3, SH3E, SH4, SH4A };
+enum class ISAKind {
+  INVALID = 0,
+  SH1,
+  SH2,
+  SH2E,
+  SH2A,
+  SH3,
+  SH3E,
+  SH4,
+  SH4A,
+  SH5
+};
 
 enum class EndianKind { INVALID = 0, LITTLE, BIG };
 
-// SH1-4A
+// SH1-SH5
 ISAKind parseArchISA(StringRef ArchName);
 
 // Little/Big endian

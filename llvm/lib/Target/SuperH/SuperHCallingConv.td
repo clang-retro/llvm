@@ -41,12 +41,30 @@ def RetCC_SuperH_WinCE : CallingConv<[
   CCIfType<[i32], CCAssignToReg<[R0]>>
 ]>;
 
+// SH-5 return values (GCC sh64, 32-bit ABI): r2 for integers, fr0 or dr0
+// for floating point. GCC returns 64-bit integers in r2 (a 64-bit
+// register) through a return trampoline. That is not supported yet: R3
+// is here only so that the lowering code can report the error.
+def RetCC_SuperH_SH5 : CallingConv<[
+  CCIfType<[i1, i8, i16], CCPromoteToType<i32>>,
+  CCIfType<[f32], CCIfSubtarget<"hasFPRegs()", CCAssignToReg<[FR0]>>>,
+  CCIfType<[f64], CCIfSubtarget<"hasDoubleRegs()", CCAssignToReg<[DR0]>>>,
+  CCIfType<[f32], CCBitConvertToType<i32>>,
+  CCIfType<[i32], CCAssignToReg<[R2, R3]>>
+]>;
+
 // The callee-saved registers: r8-r14 and fr12-fr15. PR is not callee-saved
 // in the ABI, but each function that makes a call must save its own return
 // address, so it is in the list.
 def CSR_SuperH : CalleeSavedRegs<(add PR, R14, R13, R12, R11, R10, R9, R8)>;
 def CSR_SuperH_FPU : CalleeSavedRegs<(add CSR_SuperH, FR15, FR14, FR13,
                                           FR12)>;
+
+// The SH-5 callee-saved registers in SHcompact mode: r10-r14 and
+// fr12-fr15. r8 and r9 are argument registers.
+def CSR_SuperH_SH5 : CalleeSavedRegs<(add PR, R14, R13, R12, R11, R10)>;
+def CSR_SuperH_SH5_FPU : CalleeSavedRegs<(add CSR_SuperH_SH5, FR15, FR14,
+                                              FR13, FR12)>;
 
 // The interrupt handlers save all the registers that they change.
 def CSR_SuperH_Interrupt : CalleeSavedRegs<(add CSR_SuperH, R7, R6, R5, R4,

@@ -192,6 +192,7 @@ public:
     SuperHSubArch_3e,
     SuperHSubArch_4,
     SuperHSubArch_4a,
+    SuperHSubArch_5,
 
     // SPIR-V sub-arch corresponds to its version.
     SPIRVSubArch_v10,

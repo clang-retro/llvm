@@ -42,6 +42,9 @@ SuperHRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   if (isInterruptHandler(*MF))
     return STI.hasFPRegs() ? CSR_SuperH_Interrupt_FPU_SaveList
                            : CSR_SuperH_Interrupt_SaveList;
+  if (STI.hasSH5())
+    return STI.hasFPRegs() ? CSR_SuperH_SH5_FPU_SaveList
+                           : CSR_SuperH_SH5_SaveList;
   return STI.hasFPRegs() ? CSR_SuperH_FPU_SaveList : CSR_SuperH_SaveList;
 }
 
@@ -50,6 +53,9 @@ const uint32_t *
 SuperHRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                          CallingConv::ID CC) const {
   const auto &STI = MF.getSubtarget<SuperHSubtarget>();
+  if (STI.hasSH5())
+    return STI.hasFPRegs() ? CSR_SuperH_SH5_FPU_RegMask
+                           : CSR_SuperH_SH5_RegMask;
   return STI.hasFPRegs() ? CSR_SuperH_FPU_RegMask : CSR_SuperH_RegMask;
 }
 
@@ -137,6 +143,44 @@ static DispForm getDispForm(unsigned Opc) {
   default:
     return {};
   }
+}
+
+/// Return true if MACH is free from I to UseMI: no instruction in the range
+/// reads or writes it, and its value at I is not read later.
+static bool isMACHFree(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+                       MachineBasicBlock::iterator UseMI,
+                       const TargetRegisterInfo *TRI) {
+  bool InRange = true;
+  for (MachineBasicBlock::iterator It = I, E = MBB.end(); It != E; ++It) {
+    if (It == UseMI)
+      InRange = false;
+    if (It->readsRegister(SH::MACH, TRI))
+      return false;
+    if (It->modifiesRegister(SH::MACH, TRI)) {
+      // A write in the range destroys the saved value. A write after the
+      // range ends the old value of MACH.
+      if (InRange)
+        return false;
+      return true;
+    }
+  }
+  return llvm::none_of(MBB.successors(), [](const MachineBasicBlock *S) {
+    return S->isLiveIn(SH::MACH);
+  });
+}
+
+/// Save Reg in MACH (lds) before I and restore it (sts) before UseMI.
+bool SuperHRegisterInfo::saveScavengerRegister(
+    MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
+    MachineBasicBlock::iterator &UseMI, const TargetRegisterClass *RC,
+    Register Reg) const {
+  if (!SH::GPRRegClass.contains(Reg) || !isMACHFree(MBB, I, UseMI, this))
+    return false;
+  const TargetInstrInfo &TII = *MBB.getParent()->getSubtarget().getInstrInfo();
+  DebugLoc DL = I != MBB.end() ? I->getDebugLoc() : DebugLoc();
+  BuildMI(MBB, I, DL, TII.get(SH::MACH_LD)).addReg(Reg);
+  BuildMI(MBB, UseMI, DL, TII.get(SH::MACH_ST), Reg);
+  return true;
 }
 
 /// Replace the frame index operand with the frame register and an offset.

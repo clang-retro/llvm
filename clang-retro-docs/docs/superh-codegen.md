@@ -142,6 +142,35 @@ On the SH-2A, the code generator uses these instructions:
 | `movrt` | The inverse of `T` as an integer. |
 | `jsr/n`, `rts/n` | A call or a return that has no instruction for its delay slot. They replace `jsr` or `rts` and a `nop`. |
 
+## SH-5 (SHcompact)
+
+With `-m5-compact`, the code generator makes SH-4 code for the SHcompact
+mode of the SH-5, with the 32-bit SH-5 ABI of GCC 6 (`sh64-elf
+-m5-compact`). This ABI is not the SH-4 ABI:
+
+| Item | SH-5 ABI |
+| --- | --- |
+| Types | `long long`, `double` and `long double` are aligned to 8 bytes. The stack is aligned to 8 bytes. |
+| Argument slots | Each argument takes one 8-byte slot. The first eight slots are `r2` to `r9`. The other slots are on the stack. A value of 4 bytes or less is at offset 4 of a stack slot on a big-endian CPU, and at offset 0 on a little-endian CPU. |
+| Floating-point arguments | A `float` or a `double` goes in `fr0` to `fr11` (`dr0` to `dr10`), and its slot is not used. Each argument takes a pair. The next `float` takes the free half of the last pair. When the FPU registers are full, the argument uses its slot. |
+| Results | `r2`, `fr0` or `dr0`. |
+| Structure result | The address is in `r2`, the first slot. |
+| Callee-saved registers | `r10` to `r14`, `fr12` to `fr15`. `r8` and `r9` are argument registers. |
+| FPU mode | `FPSCR.PR` is 0 (single precision) at function boundaries, as with `-m4-single`. |
+| Addresses | No `@(r0,rn)` addressing. The SH-5 adds the two 64-bit registers, so the sum of two 32-bit values can be outside the address space. GCC does the same. |
+
+GCC passes some values in the 64-bit registers through call trampolines
+in `libgcc` (`__GCC_shcompact_call_trampoline`,
+`__GCC_shcompact_incoming_args` and `__GCC_shcompact_return_trampoline`).
+These cases are 64-bit integers, structures, variable arguments, a
+`double` in a general register (with no FPU, or after six `double`
+arguments) and 64-bit results. clang does not make these calls yet. It
+gives the error "SH-5 SHcompact: ... is not supported yet".
+
+To check the ABI, `llvm/utils/clang-retro/superh-sh5` builds random
+argument lists with GCC 6.5 and with clang, links them in each mix and
+runs them in the GNU SH-5 simulator. Refer to [Tests](#tests).
+
 ## Passes
 
 | Pass | Function |
@@ -165,6 +194,15 @@ the 2-byte entries come first, because `mov.w` has the shorter range.
 `bt` and `bf` reach 256 bytes. `bra` and `bsr` reach 4 KB. The pass makes a
 conditional branch that is out of range into an inverted branch over a
 `bra`. It makes a `bra` that is out of range into a `jmp` through `r0`.
+
+### Register scavenger
+
+Frame index elimination needs a free register for a stack slot that is
+far from the stack pointer. When no register is free, the register
+scavenger keeps a register in `MACH` (`lds` and `sts`), if `MACH` is not in
+use. Its emergency stack slot is above the outgoing argument area, and
+`mov.l @(disp,r15)` reaches only 60 bytes. The emergency slot is the
+second choice.
 
 ### Delay slots
 
@@ -200,6 +238,7 @@ the value in the field to `r_addend` for these relocations.
 | clang | `clang/test/CodeGen/superh-*.c`, `clang/test/Driver/superh-*.c`, `clang/test/Preprocessor/superh-*.c` |
 | Programs in `qemu-sh4` and in the GNU simulator | `llvm/utils/clang-retro/superh-qemu` |
 | Comparison with GNU binutils | `llvm/utils/clang-retro/superh-isa` |
+| SH-5 ABI against GCC 6.5 in the GNU SH-5 simulator | `llvm/utils/clang-retro/superh-sh5` |
 
 The `qemu-sh4` tests build each program with GCC and with clang (`-O0` and
 `-O2`) and compare the output. The `split` test links the clang and GCC
@@ -222,6 +261,18 @@ CLANG=build/bin/clang GCC=sh-elf-gcc GCCFLAGS=-m2a LDFLAGS= \
   QEMU=sh-elf-run SYSROOT=/usr/sh-elf TRIPLE=sheb-unknown-elf \
   CFLAGS="-fno-pic -m2a -isystem /usr/sh-elf/include" \
   llvm/utils/clang-retro/superh-qemu/run.sh
+```
+
+For the SH-5, `build-tools.sh` builds GNU binutils 2.30, GCC 6.5 and the
+SH-5 simulator of GDB 8.1.1. These are the last releases with the SH-5.
+The script corrects a defect of the simulator: it converted the
+single-precision FPU registers between `float` and `double`. Then
+`run.sh` runs the ABI test:
+
+```sh
+llvm/utils/clang-retro/superh-sh5/build-tools.sh $HOME/sh5-tools
+CLANG=build/bin/clang TOOLS=$HOME/sh5-tools \
+  llvm/utils/clang-retro/superh-sh5/run.sh
 ```
 
 The `clang-retro SuperH tests` workflow runs all these tests.

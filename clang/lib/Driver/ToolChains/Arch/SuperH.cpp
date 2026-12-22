@@ -17,7 +17,7 @@ using namespace clang::driver::tools;
 using namespace clang;
 using namespace llvm::opt;
 
-/// Returns the last GCC CPU option (-m1 to -m4al), or null.
+/// Returns the last GCC CPU option (-m1 to -m5-compact-nofpu), or null.
 static const Arg *getCPUOption(const ArgList &Args) {
   return Args.getLastArg(
       options::OPT_m1, options::OPT_m2, options::OPT_mj2, options::OPT_m2e,
@@ -25,7 +25,29 @@ static const Arg *getCPUOption(const ArgList &Args) {
       options::OPT_m2a_single_only, options::OPT_m3, options::OPT_m3e,
       options::OPT_m4, options::OPT_m4_nofpu, options::OPT_m4_single,
       options::OPT_m4_single_only, options::OPT_m4a, options::OPT_m4a_nofpu,
-      options::OPT_m4a_single, options::OPT_m4a_single_only, options::OPT_m4al);
+      options::OPT_m4a_single, options::OPT_m4a_single_only, options::OPT_m4al,
+      options::OPT_m5_compact, options::OPT_m5_compact_nofpu);
+}
+
+/// Returns true if the option selects the SH-5.
+static bool isSH5Option(const Arg &A) {
+  return A.getOption().matches(options::OPT_m5_compact) ||
+         A.getOption().matches(options::OPT_m5_compact_nofpu);
+}
+
+/// Selects the "sh5" triple for an SH-5 option, and removes it for an
+/// option of an older CPU.
+void superh::adjustSuperHTriple(const ArgList &Args, llvm::Triple &Triple) {
+  if (!Triple.isSuperH())
+    return;
+  const Arg *A = getCPUOption(Args);
+  if (!A)
+    return;
+  const bool IsSH5 = Triple.getSubArch() == llvm::Triple::SuperHSubArch_5;
+  if (isSH5Option(*A) && !IsSH5)
+    Triple.setArch(Triple.getArch(), llvm::Triple::SuperHSubArch_5);
+  else if (!isSH5Option(*A) && IsSH5)
+    Triple.setArch(Triple.getArch(), llvm::Triple::NoSubArch);
 }
 
 /// Returns the CPU of the triple. The names without an ISA number ("sh",
@@ -51,6 +73,8 @@ static std::string getTripleCPU(const llvm::Triple &Triple) {
     return "sh4";
   case llvm::Triple::SuperHSubArch_4a:
     return "sh4a";
+  case llvm::Triple::SuperHSubArch_5:
+    return "sh5";
   default:
     return "generic";
   }
@@ -89,6 +113,10 @@ std::string superh::getSuperHTargetCPU(const ArgList &Args,
       return "sh4a-nofpu";
     case options::OPT_m4al:
       return "sh4al-dsp";
+    case options::OPT_m5_compact:
+      return "sh5";
+    case options::OPT_m5_compact_nofpu:
+      return "sh5-nofpu";
     default:
       return "sh4";
     }

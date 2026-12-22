@@ -239,7 +239,9 @@ instructions for `sh-dsp` and `sh3-dsp`, and 163,621 for `sh4al-dsp`, with
 GNU binutils 2.33 removed the SH-5. For the SH-5, the script uses GNU
 binutils 2.30 for the target `sh64-elf` (configured with
 `--enable-obsolete`). Set `GNU_PREFIX` to the prefix of its tools. CI
-builds this binutils from the GNU source and keeps it in its cache.
+builds this binutils from the GNU source with
+`llvm/utils/clang-retro/superh-sh5/build-tools.sh` and keeps it in its
+cache.
 
 - The `half` mode with the CPU `sh5` checks SHcompact. GNU `objdump` 2.30
   has two differences from newer releases. It prints the unsigned 8-bit

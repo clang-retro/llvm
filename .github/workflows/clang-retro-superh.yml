@@ -9,7 +9,9 @@
 # llvm/utils/clang-retro/superh-qemu in qemu-sh4 (SH-4, SH-4A) and in the GNU
 # SuperH simulator (SH-2A and the sh-elf ABI), and compare their output with GCC.
 # The SH-DSP program of llvm/utils/clang-retro/superh-dsp is assembled by
-# llvm-mc and GNU as, and runs in the GNU SuperH simulator.
+# llvm-mc and GNU as, and runs in the GNU SuperH simulator. The SH-5 ABI test
+# of llvm/utils/clang-retro/superh-sh5 links clang and GCC 6.5 objects and
+# runs them in the GNU SH-5 simulator.
 #
 # A pull request runs this workflow only when it changes the SuperH back end,
 # the SuperH linker, their tests or the shared files that they depend on. A
@@ -26,6 +28,7 @@ on:
       - 'llvm/utils/clang-retro/superh-qemu/**'
       - 'llvm/utils/clang-retro/superh-isa/**'
       - 'llvm/utils/clang-retro/superh-dsp/**'
+      - 'llvm/utils/clang-retro/superh-sh5/**'
       - 'llvm/include/llvm/MC/MCELFObjectWriter.h'
       - 'llvm/include/llvm/TargetParser/SuperHTargetParser.h'
       - 'llvm/lib/TargetParser/SuperHTargetParser.cpp'
@@ -94,7 +97,8 @@ jobs:
           sudo apt-get update -q
           sudo apt-get install -y -q ninja-build ccache clang lld \
             gcc-sh4-linux-gnu libc6-dev-sh4-cross qemu-user \
-            gcc-sh-elf libnewlib-sh-elf-dev binutils-sh-elf libreadline-dev
+            gcc-sh-elf libnewlib-sh-elf-dev binutils-sh-elf libreadline-dev \
+            libgmp-dev libmpfr-dev libmpc-dev
           pip install --user 'cmake>=3.31'
       - uses: actions/cache@v6
         with:
@@ -122,26 +126,18 @@ jobs:
             --disable-libdecnumber --disable-sim-hardware
           make -j"$(nproc)" all-sim
           make install-sim
-      # GNU binutils 2.30 is the last release with the SH-5 (sh64-elf). Binutils
-      # 2.33 removed it. The SH-5 check uses only its as and objdump.
+      # GNU binutils 2.30, GCC 6.5 and the GDB 8.1.1 simulator are the last
+      # releases with the SH-5. The SH-5 assembler check uses the binutils, and
+      # the SH-5 ABI test uses all three. The key changes when the build
+      # script changes.
       - uses: actions/cache@v6
-        id: sh64-cache
+        id: sh5-cache
         with:
-          path: ~/sh64-binutils
-          key: sh64-binutils-2.30
-      - name: Build GNU binutils 2.30 for the SH-5
-        if: steps.sh64-cache.outputs.cache-hit != 'true'
-        run: |
-          curl -sSLO https://ftp.gnu.org/gnu/binutils/binutils-2.30.tar.xz
-          echo "6e46b8aeae2f727a36f0bd9505e405768a72218f1796f0d09757d45209871ae6  binutils-2.30.tar.xz" | sha256sum -c -
-          tar xf binutils-2.30.tar.xz
-          mkdir sh64-build && cd sh64-build
-          ../binutils-2.30/configure --target=sh64-elf --enable-obsolete \
-            --prefix="$HOME/sh64-binutils" --disable-nls --disable-werror \
-            --disable-gdb --disable-sim --disable-gprof --disable-ld \
-            CFLAGS="-O1 -g0 -fcommon -std=gnu99"
-          make -j"$(nproc)" all-binutils all-gas MAKEINFO=true
-          make install-binutils install-gas MAKEINFO=true
+          path: ~/sh5-tools
+          key: sh5-tools-${{ hashFiles('llvm/utils/clang-retro/superh-sh5/build-tools.sh') }}
+      - name: Build the SH-5 tools (GCC 6.5 and the GNU SH-5 simulator)
+        if: steps.sh5-cache.outputs.cache-hit != 'true'
+        run: llvm/utils/clang-retro/superh-sh5/build-tools.sh "$HOME/sh5-tools"
       - name: Configure
         run: |
           cmake -G Ninja -S llvm -B build \
@@ -191,7 +187,7 @@ jobs:
           # The SH-5: SHcompact (16-bit words) and SHmedia (32-bit words).
           for e in big little; do
             for m in half media; do
-              GNU_PREFIX=$HOME/sh64-binutils/bin/sh64-elf- \
+              GNU_PREFIX=$HOME/sh5-tools/bin/sh64-elf- \
                 python3 $C --bin build/bin sh5 sh5 $e $m
             done
           done
@@ -221,5 +217,9 @@ jobs:
         run: |
           LLVM_MC=$PWD/build/bin/llvm-mc SIM=$HOME/sh-sim/bin/sh-elf-run \
             llvm/utils/clang-retro/superh-dsp/run.sh
+      - name: Run the SH-5 ABI test in the GNU SH-5 simulator
+        run: |
+          CLANG=$PWD/build/bin/clang TOOLS=$HOME/sh5-tools \
+            llvm/utils/clang-retro/superh-sh5/run.sh
       - run: ccache -s
         if: always()

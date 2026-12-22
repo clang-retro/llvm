@@ -111,7 +111,7 @@ public:
   bool isSingleOnly() const { return SingleOnly; }
 
 protected:
-  /// Returns the ISA level: 1, 2, 3 or 4.
+  /// Returns the ISA level: 1, 2, 3, 4 or 5 (SH-5 in SHcompact mode).
   unsigned getISA() const { return ISA; }
 
   /// Returns the FPU of the CPU.
@@ -119,7 +119,7 @@ protected:
 
 private:
   std::string CPU;
-  unsigned ISA = 1; ///< 1, 2, 3 or 4.
+  unsigned ISA = 1; ///< 1, 2, 3, 4 or 5.
   bool IsSH4A = false;
   bool IsSH2A = false;
   /// The CPU has the SH-DSP unit.
