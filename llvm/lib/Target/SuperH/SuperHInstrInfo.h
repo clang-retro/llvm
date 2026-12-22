@@ -61,7 +61,9 @@ public:
                               int &FrameIndex) const override;
 
   /// Read the branches at the end of a block. Cond is the opcode of the
-  /// conditional branch (BT or BF).
+  /// conditional branch (BT or BF). For an SHmedia branch (SM_BCC or
+  /// SM_BCCI), Cond is the opcode, the condition and the two compare
+  /// operands.
   bool analyzeBranch(MachineBasicBlock &MBB, MachineBasicBlock *&TBB,
                      MachineBasicBlock *&FBB,
                      SmallVectorImpl<MachineOperand> &Cond,
@@ -75,7 +77,7 @@ public:
                         const DebugLoc &DL,
                         int *BytesAdded = nullptr) const override;
 
-  /// Swap BT and BF.
+  /// Swap BT and BF, or give the opposite SHmedia condition.
   bool
   reverseBranchCondition(SmallVectorImpl<MachineOperand> &Cond) const override;
 
@@ -127,7 +129,25 @@ public:
   void popRegister(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
                    const DebugLoc &DL, MCRegister Reg) const;
 
+  /// Put the constant Imm in Reg with SHmedia movi and shori (one to four
+  /// instructions).
+  void loadSMImmediate(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+                       const DebugLoc &DL, Register Reg, int64_t Imm,
+                       MachineInstr::MIFlag Flag = MachineInstr::NoFlags) const;
+
+  /// Set Dst to Base + Offset with SHmedia instructions (addi.l, or a
+  /// constant and add.l). Dst and Base must be different registers.
+  void addSMFrameOffset(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+                        const DebugLoc &DL, Register Dst, Register Base,
+                        int64_t Offset) const;
+
 private:
+  /// Copy, store or load an SHmedia general register. Return false if the
+  /// registers are not SHmedia general registers.
+  bool copySMRegister(MachineBasicBlock &MBB, MachineBasicBlock::iterator MI,
+                      const DebugLoc &DL, Register DestReg, Register SrcReg,
+                      bool KillSrc) const;
+
   /// Expand MOVi32 into the shortest sequence.
   void expandMOVi32(MachineInstr &MI) const;
   /// Expand FLOAD_D, FSTORE_D, FPUL_LOAD and FPUL_STORE.

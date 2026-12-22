@@ -39,6 +39,8 @@ static bool isInterruptHandler(const MachineFunction &MF) {
 const MCPhysReg *
 SuperHRegisterInfo::getCalleeSavedRegs(const MachineFunction *MF) const {
   const auto &STI = MF->getSubtarget<SuperHSubtarget>();
+  if (STI.inSHmedia())
+    return CSR_SuperH_SHmedia_SaveList;
   if (isInterruptHandler(*MF))
     return STI.hasFPRegs() ? CSR_SuperH_Interrupt_FPU_SaveList
                            : CSR_SuperH_Interrupt_SaveList;
@@ -53,6 +55,8 @@ const uint32_t *
 SuperHRegisterInfo::getCallPreservedMask(const MachineFunction &MF,
                                          CallingConv::ID CC) const {
   const auto &STI = MF.getSubtarget<SuperHSubtarget>();
+  if (STI.inSHmedia())
+    return CSR_SuperH_SHmedia_Call_RegMask;
   if (STI.hasSH5())
     return STI.hasFPRegs() ? CSR_SuperH_SH5_FPU_RegMask
                            : CSR_SuperH_SH5_RegMask;
@@ -82,6 +86,13 @@ BitVector SuperHRegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   Reserved.set(SH::R15);
   if (TFI->hasFP(MF))
     Reserved.set(SH::R14);
+  // SHmedia (GCC FIXED_REGISTERS): r16 and r17 are for the SHcompact
+  // trampolines, r24 is for the OS, r25 is for the assembler and the linker
+  // (pt to a far symbol), r26 and r27 are for GCC, r63 is always zero.
+  if (MF.getSubtarget<SuperHSubtarget>().inSHmedia())
+    for (MCRegister R :
+         {SH::R16, SH::R17, SH::R24, SH::R25, SH::R26, SH::R27, SH::R63})
+      Reserved.set(R);
   for (MCRegister R : {SH::SR, SH::GBR, SH::VBR, SH::SSR, SH::SPC, SH::SGR,
                        SH::DBR, SH::PC, SH::FPSCR})
     ReserveWithAliases(R);
@@ -154,6 +165,72 @@ static DispForm getDispForm(unsigned Opc) {
   }
 }
 
+/// Return the access size of an SHmedia load or store with a displacement,
+/// or 0.
+static unsigned getSMAccessSize(unsigned Opc) {
+  switch (Opc) {
+  case SH::SM_LD_B:
+  case SH::SM_LD_UB:
+  case SH::SM_ST_B:
+    return 1;
+  case SH::SM_LD_W:
+  case SH::SM_LD_UW:
+  case SH::SM_ST_W:
+    return 2;
+  case SH::SM_LD_L:
+  case SH::SM_ST_L:
+    return 4;
+  case SH::SM_LD_Q:
+  case SH::SM_ST_Q:
+    return 8;
+  default:
+    return 0;
+  }
+}
+
+/// Replace the frame index operand of an SHmedia instruction. A load or a
+/// store takes the frame register and the displacement if the displacement
+/// fits (10 bits after the scale). Else the address goes in a new virtual
+/// register, which the frame index scavenger replaces. SM_FRAMEADDR becomes
+/// addi.l, or a constant and add.l.
+///
+/// \param FIOperandNum  The frame index operand; the next operand is the
+///                      displacement.
+/// \param FrameReg, Offset  The frame register and the offset of the frame
+///                          object from it.
+bool SuperHRegisterInfo::eliminateSMFrameIndex(MachineInstr &MI,
+                                               unsigned FIOperandNum,
+                                               Register FrameReg,
+                                               int64_t Offset) const {
+  MachineBasicBlock &MBB = *MI.getParent();
+  MachineFunction &MF = *MBB.getParent();
+  const SuperHInstrInfo &TII =
+      *MF.getSubtarget<SuperHSubtarget>().getInstrInfo();
+  DebugLoc DL = MI.getDebugLoc();
+  MachineOperand &DispMO = MI.getOperand(FIOperandNum + 1);
+  Offset += DispMO.getImm();
+
+  if (MI.getOpcode() == SH::SM_FRAMEADDR) {
+    TII.addSMFrameOffset(MBB, MI, DL, MI.getOperand(0).getReg(), FrameReg,
+                         Offset);
+    MI.eraseFromParent();
+    return true;
+  }
+
+  unsigned Size = getSMAccessSize(MI.getOpcode());
+  assert(Size && "unexpected SHmedia frame index operand");
+  if (Offset % Size == 0 && isInt<10>(Offset / Size)) {
+    MI.getOperand(FIOperandNum).ChangeToRegister(FrameReg, false);
+    DispMO.setImm(Offset);
+    return false;
+  }
+  Register Tmp = MF.getRegInfo().createVirtualRegister(&SH::SMGPRRegClass);
+  TII.addSMFrameOffset(MBB, MI, DL, Tmp, FrameReg, Offset);
+  MI.getOperand(FIOperandNum).ChangeToRegister(Tmp, false, false, true);
+  DispMO.setImm(0);
+  return false;
+}
+
 /// Return true if MACH is free from I to UseMI: no instruction in the range
 /// reads or writes it, and its value at I is not read later.
 static bool isMACHFree(MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
@@ -183,7 +260,9 @@ bool SuperHRegisterInfo::saveScavengerRegister(
     MachineBasicBlock &MBB, MachineBasicBlock::iterator I,
     MachineBasicBlock::iterator &UseMI, const TargetRegisterClass *RC,
     Register Reg) const {
-  if (!SH::GPRRegClass.contains(Reg) || !isMACHFree(MBB, I, UseMI, this))
+  // SHmedia code has no lds and sts: the emergency spill slot is used.
+  if (MBB.getParent()->getSubtarget<SuperHSubtarget>().inSHmedia() ||
+      !SH::GPRRegClass.contains(Reg) || !isMACHFree(MBB, I, UseMI, this))
     return false;
   const TargetInstrInfo &TII = *MBB.getParent()->getSubtarget().getInstrInfo();
   DebugLoc DL = I != MBB.end() ? I->getDebugLoc() : DebugLoc();
@@ -220,6 +299,8 @@ bool SuperHRegisterInfo::eliminateFrameIndex(MachineBasicBlock::iterator II,
     MI.getDebugOffset().ChangeToImmediate(Offset);
     return false;
   }
+  if (STI.inSHmedia())
+    return eliminateSMFrameIndex(MI, FIOperandNum, FrameReg, Offset);
 
   // Make a register that holds the frame register plus Off, before II.
   auto MakeAddress = [&](int64_t Off) -> Register {

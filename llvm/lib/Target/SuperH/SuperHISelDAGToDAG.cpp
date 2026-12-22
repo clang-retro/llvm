@@ -12,6 +12,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/SuperHBaseInfo.h"
 #include "SuperH.h"
 #include "SuperHSubtarget.h"
 #include "SuperHTargetMachine.h"
@@ -76,6 +77,20 @@ public:
   bool selectAddrDisp12UB(SDValue N, SDValue &Base, SDValue &Disp) {
     return selectAddrDisp12(N, Base, Disp, 1, /*AllowReg=*/true);
   }
+  /// Match an SHmedia address: a register and a displacement of 10 bits
+  /// times the access size (1, 2, 4 or 8 bytes).
+  bool selectSMAddr1(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectSMAddr(N, Base, Disp, 1);
+  }
+  bool selectSMAddr2(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectSMAddr(N, Base, Disp, 2);
+  }
+  bool selectSMAddr4(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectSMAddr(N, Base, Disp, 4);
+  }
+  bool selectSMAddr8(SDValue N, SDValue &Base, SDValue &Disp) {
+    return selectSMAddr(N, Base, Disp, 8);
+  }
   /// Match @(r0,rn).
   bool selectAddrIdx(SDValue N, SDValue &Index, SDValue &Base);
   /// Match @rn. A frame index becomes a target frame index.
@@ -97,6 +112,16 @@ private:
   bool selectConstantShift(SDNode *N);
   /// Select ADDC, ADDE, SUBC and SUBE: addc and subc with T.
   void selectCarry(SDNode *N);
+
+  bool selectSMAddr(SDValue N, SDValue &Base, SDValue &Disp, unsigned Size);
+  /// Select the SHmedia nodes that the patterns do not select. Return false
+  /// for the other nodes.
+  bool selectSHmedia(SDNode *N);
+  /// Make the movi and shori sequence of the constant V.
+  SDNode *makeSMConstant(int64_t V, const SDLoc &DL, MVT VT);
+  /// Select the address of a symbol: movi and shori with the parts of the
+  /// address.
+  void selectSMSymbol(SDNode *N);
 };
 
 class SuperHDAGToDAGISelLegacy : public SelectionDAGISelLegacy {
@@ -338,6 +363,11 @@ void SuperHDAGToDAGISel::Select(SDNode *N) {
     N->setNodeId(-1);
     return;
   }
+  if (Subtarget->inSHmedia()) {
+    if (!selectSHmedia(N))
+      SelectCode(N);
+    return;
+  }
   SDLoc DL(N);
   switch (N->getOpcode()) {
   case ISD::Constant:
@@ -394,6 +424,127 @@ void SuperHDAGToDAGISel::Select(SDNode *N) {
     break;
   }
   SelectCode(N);
+}
+
+//===----------------------------------------------------------------------===//
+// SHmedia
+//===----------------------------------------------------------------------===//
+
+/// Match base + displacement. The displacement is a multiple of Size with
+/// 10 bits after the scale. Any other address is a register with a zero
+/// displacement. A frame index base becomes a target frame index.
+bool SuperHDAGToDAGISel::selectSMAddr(SDValue N, SDValue &Base, SDValue &Disp,
+                                      unsigned Size) {
+  SDLoc DL(N);
+  if (CurDAG->isBaseWithConstantOffset(N)) {
+    int64_t C = cast<ConstantSDNode>(N.getOperand(1))->getSExtValue();
+    if (C % Size == 0 && isInt<10>(C / Size)) {
+      Base = getBase(N.getOperand(0));
+      Disp = CurDAG->getSignedTargetConstant(C, DL, MVT::i64);
+      return true;
+    }
+  }
+  Base = getBase(N);
+  Disp = CurDAG->getTargetConstant(0, DL, MVT::i64);
+  return true;
+}
+
+/// Make the constant V: "movi" with the high 16 bits (signed), then one
+/// "shori" for each further 16 bits. An i32 constant is sign-extended, so
+/// it takes at most two instructions.
+SDNode *SuperHDAGToDAGISel::makeSMConstant(int64_t V, const SDLoc &DL, MVT VT) {
+  unsigned Parts = 1;
+  while (Parts < 4 && !isIntN(16 * Parts, V))
+    ++Parts;
+  SDNode *R = CurDAG->getMachineNode(
+      SH::SM_MOVI, DL, VT,
+      CurDAG->getSignedTargetConstant(SignExtend64<16>(V >> (16 * (Parts - 1))),
+                                      DL, MVT::i64));
+  for (int Part = Parts - 2; Part >= 0; --Part)
+    R = CurDAG->getMachineNode(
+        SH::SM_SHORI, DL, VT,
+        CurDAG->getTargetConstant((V >> (16 * Part)) & 0xffff, DL, MVT::i64),
+        SDValue(R, 0));
+  return R;
+}
+
+/// Select the address of a symbol: "movi (sym >> 16) & 65535,rn" and
+/// "shori sym & 65535,rn". movi sign-extends, so the 32-bit address is
+/// sign-extended in the register. The linker sets bit 0 of the address of
+/// an SHmedia function.
+void SuperHDAGToDAGISel::selectSMSymbol(SDNode *N) {
+  SDLoc DL(N);
+  // Make the target node of N with the target flag Flag.
+  auto Part = [&](unsigned Flag) -> SDValue {
+    if (auto *G = dyn_cast<GlobalAddressSDNode>(N))
+      return CurDAG->getTargetGlobalAddress(G->getGlobal(), DL, MVT::i32,
+                                            G->getOffset(), Flag);
+    if (auto *S = dyn_cast<ExternalSymbolSDNode>(N))
+      return CurDAG->getTargetExternalSymbol(S->getSymbol(), MVT::i32, Flag);
+    if (auto *B = dyn_cast<BlockAddressSDNode>(N))
+      return CurDAG->getTargetBlockAddress(B->getBlockAddress(), MVT::i32,
+                                           B->getOffset(), Flag);
+    auto *CP = cast<ConstantPoolSDNode>(N);
+    if (CP->isMachineConstantPoolEntry())
+      return CurDAG->getTargetConstantPool(CP->getMachineCPVal(), MVT::i32,
+                                           CP->getAlign(), CP->getOffset(),
+                                           Flag);
+    return CurDAG->getTargetConstantPool(CP->getConstVal(), MVT::i32,
+                                         CP->getAlign(), CP->getOffset(), Flag);
+  };
+  SDNode *Hi = CurDAG->getMachineNode(SH::SM_MOVI, DL, MVT::i32,
+                                      Part(SHII::MO_SM_MEDLOW16));
+  ReplaceNode(N,
+              CurDAG->getMachineNode(SH::SM_SHORI, DL, MVT::i32,
+                                     Part(SHII::MO_SM_LOW16), SDValue(Hi, 0)));
+}
+
+/// Select the constants, the symbol addresses and the frame indexes of
+/// SHmedia mode.
+bool SuperHDAGToDAGISel::selectSHmedia(SDNode *N) {
+  SDLoc DL(N);
+  switch (N->getOpcode()) {
+  case ISD::Constant: {
+    MVT VT = N->getSimpleValueType(0);
+    int64_t V = cast<ConstantSDNode>(N)->getSExtValue();
+    // Zero is r63.
+    if (V == 0) {
+      ReplaceNode(
+          N, CurDAG->getCopyFromReg(CurDAG->getEntryNode(), DL, SH::R63, VT)
+                 .getNode());
+      return true;
+    }
+    ReplaceNode(N, makeSMConstant(V, DL, VT));
+    return true;
+  }
+  case ISD::GlobalAddress:
+  case ISD::ExternalSymbol:
+  case ISD::BlockAddress:
+  case ISD::ConstantPool:
+    selectSMSymbol(N);
+    return true;
+  case ISD::FrameIndex: {
+    int FI = cast<FrameIndexSDNode>(N)->getIndex();
+    SDValue Ops[] = {CurDAG->getTargetFrameIndex(FI, MVT::i32),
+                     CurDAG->getTargetConstant(0, DL, MVT::i32)};
+    ReplaceNode(N, CurDAG->getMachineNode(SH::SM_FRAMEADDR, DL, MVT::i32, Ops));
+    return true;
+  }
+  case ISD::ADD:
+    // A frame index plus a constant is one SM_FRAMEADDR.
+    if (auto *FIN = dyn_cast<FrameIndexSDNode>(N->getOperand(0)))
+      if (auto *C = dyn_cast<ConstantSDNode>(N->getOperand(1))) {
+        SDValue Ops[] = {
+            CurDAG->getTargetFrameIndex(FIN->getIndex(), MVT::i32),
+            CurDAG->getSignedTargetConstant(C->getSExtValue(), DL, MVT::i32)};
+        ReplaceNode(
+            N, CurDAG->getMachineNode(SH::SM_FRAMEADDR, DL, MVT::i32, Ops));
+        return true;
+      }
+    return false;
+  default:
+    return false;
+  }
 }
 
 /// Make the instruction selector.

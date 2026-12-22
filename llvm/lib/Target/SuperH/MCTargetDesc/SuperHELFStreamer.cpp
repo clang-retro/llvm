@@ -18,6 +18,7 @@
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCSectionELF.h"
 #include "llvm/MC/MCSubtargetInfo.h"
+#include "llvm/MC/MCSymbolELF.h"
 
 using namespace llvm;
 
@@ -45,14 +46,26 @@ void SuperHELFStreamer::noteContents(RangeType Type) {
   SectionState &S = It->second;
   if (S.Type == Type)
     return;
+  // The range labels are not SHmedia code labels.
   MCSymbol *Here = getContext().createTempSymbol();
-  emitLabel(Here);
+  MCELFStreamer::emitLabel(Here);
   if (S.Start) {
     Ranges.push_back({S.Start, Here, S.Type});
     ++S.Closed;
   }
   S.Start = Here;
   S.Type = Type;
+}
+
+void SuperHELFStreamer::emitLabel(MCSymbol *Symbol, SMLoc Loc) {
+  MCELFStreamer::emitLabel(Symbol, Loc);
+  // GNU as marks a label in an executable section in SHmedia mode with
+  // STO_SH5_ISA32. A label in a data section stays unmarked.
+  auto *Sec = static_cast<const MCSectionELF *>(getCurrentSectionOnly());
+  if (IsSH5 && InSHmedia && Sec && (Sec->getFlags() & ELF::SHF_EXECINSTR)) {
+    auto *ESym = static_cast<MCSymbolELF *>(Symbol);
+    ESym->setOther(ESym->getOther() | ELF::STO_SH5_ISA32);
+  }
 }
 
 void SuperHELFStreamer::emitInstruction(const MCInst &Inst,

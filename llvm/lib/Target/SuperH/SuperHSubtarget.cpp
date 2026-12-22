@@ -37,6 +37,6 @@ SuperHSubtarget::SuperHSubtarget(const Triple &TT, StringRef CPU,
                                  StringRef TuneCPU, StringRef FS,
                                  const TargetMachine &TM)
     : SuperHGenSubtargetInfo(TT, SuperH_MC::selectCPU(TT, CPU), TuneCPU, FS),
-      TargetTriple(TT),
-      FrameLowering(initializeSubtargetDependencies(CPU, TuneCPU, FS)),
+      TargetTriple(TT), FrameLowering(SuperHFrameLowering::create(
+                            initializeSubtargetDependencies(CPU, TuneCPU, FS))),
       InstrInfo(*this), TLInfo(TM, *this) {}

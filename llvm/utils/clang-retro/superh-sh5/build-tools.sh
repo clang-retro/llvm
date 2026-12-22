@@ -7,6 +7,11 @@
 #   SH-5.
 # - The GNU SH-5 simulator from GDB 8.1.1 (run). GDB 10 removed it.
 #
+# GCC 6.5 has a defect: sh_legitimate_constant_p returns false for all the
+# SHmedia constants (GCC 6 inverted the test), so -m5-32media stops with a
+# stack overflow at each symbol address. The script changes the "return
+# false" of the SHmedia test to "return true", as in GCC 5.
+#
 # The simulator has a defect: it converts the single-precision FPU
 # registers between float and double for each fmov and each arithmetic
 # operation in single-precision mode, and it does not initialize the
@@ -46,6 +51,19 @@ mkdir -p binutils-build && cd binutils-build
 make -j"$JOBS" all-binutils all-gas all-ld MAKEINFO=true
 make install-binutils install-gas install-ld MAKEINFO=true
 cd ..
+
+# Correct the SHmedia constants of GCC 6.5 (see above).
+python3 - gcc-6.5.0/gcc/config/sh/sh.c <<'PY'
+import sys
+p = sys.argv[1]
+s = open(p).read()
+old = """	  || TARGET_SHMEDIA64))
+    return false;"""
+assert old in s
+s = s.replace(old, """	  || TARGET_SHMEDIA64))
+    return true;""")
+open(p, 'w').write(s)
+PY
 
 mkdir -p gcc-build && cd gcc-build
 PATH="$PREFIX/bin:$PATH" ../gcc-6.5.0/configure --target=sh64-elf \

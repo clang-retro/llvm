@@ -66,7 +66,8 @@
 ! OBJ-NEXT:    0xA R_SH_DIR32 .text 0x0
 ! OBJ-NEXT:  }
 
-! The SHmedia labels have STO_SH5_ISA32; the SHcompact label does not.
+! The SHmedia labels have STO_SH5_ISA32; the SHcompact label and the data
+! label do not (as with GNU as).
 ! RUN: llvm-readelf -s %t | FileCheck %s --check-prefix=SYM
 ! SYM-DAG: NOTYPE  LOCAL  DEFAULT 2 cfunc
 ! SYM-DAG: GLOBAL DEFAULT UND ext
@@ -74,6 +75,7 @@
 ! SYM-DAG: NOTYPE  LOCAL  DEFAULT [<other: 0x4>] 4 other
 ! SYM-DAG: NOTYPE  GLOBAL DEFAULT [<other: 0x4>] 2 f
 ! SYM-DAG: NOTYPE  GLOBAL DEFAULT [<other: 0x4>] 4 far
+! SYM-DAG: NOTYPE  LOCAL  DEFAULT {{[0-9]+}} table
 
 ! The data has 1 added for the local SHmedia labels (0xb5, 0xb9). The
 ! .cranges entries: SHcompact code from 0 to 8, SHmedia code from 8 to 0xbc.
@@ -173,5 +175,5 @@ other:	nop
 	.globl far
 far:	nop
 	.data
-	.long f, local, 1b, cfunc, other, far, ext
+table:	.long f, local, 1b, cfunc, other, far, ext
 	.long local-f

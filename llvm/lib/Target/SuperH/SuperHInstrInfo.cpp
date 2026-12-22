@@ -40,6 +40,8 @@ void SuperHInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
                                   const DebugLoc &DL, Register DestReg,
                                   Register SrcReg, bool KillSrc,
                                   bool RenamableDest, bool RenamableSrc) const {
+  if (STI.inSHmedia() && copySMRegister(MBB, MI, DL, DestReg, SrcReg, KillSrc))
+    return;
   auto In = [&](const TargetRegisterClass &RC, Register R) {
     return RC.contains(R);
   };
@@ -135,6 +137,19 @@ void SuperHInstrInfo::storeRegToStackSlot(
       MFI.getObjectAlign(FrameIndex));
   RegState KillFlag = getKillRegState(IsKill);
 
+  // SHmedia: st.q, 8 bytes for an i32 or an i64 value.
+  if (STI.inSHmedia()) {
+    assert(SH::SMGPRRegClass.hasSubClassEq(RC) &&
+           "cannot spill this SHmedia register class");
+    BuildMI(MBB, MI, DL, get(SH::SM_ST_Q))
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .addReg(SrcReg, KillFlag)
+        .addMemOperand(MMO)
+        .setMIFlag(Flags);
+    return;
+  }
+
   if (SH::GPRRegClass.hasSubClassEq(RC)) {
     BuildMI(MBB, MI, DL, get(SH::MOVL_STD))
         .addReg(SrcReg, KillFlag)
@@ -182,6 +197,18 @@ void SuperHInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
       MachineMemOperand::MOLoad, MFI.getObjectSize(FrameIndex),
       MFI.getObjectAlign(FrameIndex));
 
+  // SHmedia: ld.q.
+  if (STI.inSHmedia()) {
+    assert(SH::SMGPRRegClass.hasSubClassEq(RC) &&
+           "cannot reload this SHmedia register class");
+    BuildMI(MBB, MI, DL, get(SH::SM_LD_Q), DestReg)
+        .addFrameIndex(FrameIndex)
+        .addImm(0)
+        .addMemOperand(MMO)
+        .setMIFlag(Flags);
+    return;
+  }
+
   if (SH::GPRRegClass.hasSubClassEq(RC)) {
     BuildMI(MBB, MI, DL, get(SH::MOVL_LDD), DestReg)
         .addFrameIndex(FrameIndex)
@@ -217,6 +244,7 @@ Register SuperHInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
   case SH::MOVL_LDD:
   case SH::MOVL_LDD12:
   case SH::FMOVS_LDD12:
+  case SH::SM_LD_Q:
     if (MI.getOperand(1).isFI() && MI.getOperand(2).isImm() &&
         MI.getOperand(2).getImm() == 0) {
       FrameIndex = MI.getOperand(1).getIndex();
@@ -240,6 +268,14 @@ Register SuperHInstrInfo::isLoadFromStackSlot(const MachineInstr &MI,
 Register SuperHInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
                                              int &FrameIndex) const {
   switch (MI.getOpcode()) {
+  case SH::SM_ST_Q:
+    // st.q: the base, the displacement, then the stored register.
+    if (MI.getOperand(0).isFI() && MI.getOperand(1).isImm() &&
+        MI.getOperand(1).getImm() == 0) {
+      FrameIndex = MI.getOperand(0).getIndex();
+      return MI.getOperand(2).getReg();
+    }
+    return Register();
   case SH::MOVL_STD:
   case SH::MOVL_STD12:
   case SH::FMOVS_STD12:
@@ -262,9 +298,21 @@ Register SuperHInstrInfo::isStoreToStackSlot(const MachineInstr &MI,
   }
 }
 
-/// Return true if Opc is bt or bf.
+/// Return true if Opc is a conditional branch: bt, bf, or an SHmedia
+/// branch pseudo instruction.
 static bool isCondBranch(unsigned Opc) {
-  return Opc == SH::BT || Opc == SH::BF;
+  return Opc == SH::BT || Opc == SH::BF || Opc == SH::SM_BCC ||
+         Opc == SH::SM_BCCI;
+}
+
+/// Return true if Opc is an unconditional direct branch.
+static bool isUncondBranch(unsigned Opc) {
+  return Opc == SH::BRA || Opc == SH::SM_BR;
+}
+
+/// Return the target block of a direct branch: the last operand.
+static MachineBasicBlock *getBranchTarget(const MachineInstr &MI) {
+  return MI.getOperand(MI.getNumExplicitOperands() - 1).getMBB();
 }
 
 /// Read the branches at the end of MBB.
@@ -285,9 +333,9 @@ bool SuperHInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
     if (!I->isBranch() || I->isIndirectBranch())
       return true;
     unsigned Opc = I->getOpcode();
-    if (Opc == SH::BRA) {
+    if (isUncondBranch(Opc)) {
       if (!AllowModify) {
-        TBB = I->getOperand(0).getMBB();
+        TBB = getBranchTarget(*I);
         // Anything after the branch is dead; keep going to see a
         // conditional branch before it.
         Cond.clear();
@@ -299,21 +347,28 @@ bool SuperHInstrInfo::analyzeBranch(MachineBasicBlock &MBB,
         std::next(I)->eraseFromParent();
       Cond.clear();
       FBB = nullptr;
-      if (MBB.isLayoutSuccessor(I->getOperand(0).getMBB())) {
+      if (MBB.isLayoutSuccessor(getBranchTarget(*I))) {
         TBB = nullptr;
         I->eraseFromParent();
         I = MBB.end();
         continue;
       }
-      TBB = I->getOperand(0).getMBB();
+      TBB = getBranchTarget(*I);
       continue;
     }
     if (isCondBranch(Opc)) {
       if (!Cond.empty())
         return true; // Two conditional branches.
       FBB = TBB;
-      TBB = I->getOperand(0).getMBB();
+      TBB = getBranchTarget(*I);
       Cond.push_back(MachineOperand::CreateImm(Opc));
+      // An SHmedia branch: the condition and the compare operands.
+      for (unsigned K = 0, E = I->getNumExplicitOperands() - 1; K != E; ++K) {
+        MachineOperand MO = I->getOperand(K);
+        if (MO.isReg())
+          MO.setIsKill(false);
+        Cond.push_back(MO);
+      }
       continue;
     }
     return true;
@@ -331,7 +386,7 @@ unsigned SuperHInstrInfo::removeBranch(MachineBasicBlock &MBB,
     --I;
     if (I->isDebugInstr())
       continue;
-    if (I->getOpcode() != SH::BRA && !isCondBranch(I->getOpcode()))
+    if (!isUncondBranch(I->getOpcode()) && !isCondBranch(I->getOpcode()))
       break;
     Bytes += getInstSizeInBytes(*I);
     I->eraseFromParent();
@@ -350,16 +405,21 @@ unsigned SuperHInstrInfo::insertBranch(
   assert(TBB && "insertBranch must not be told to insert a fallthrough");
   int Bytes = 0;
   unsigned Count = 0;
+  const unsigned BrOpc = STI.inSHmedia() ? SH::SM_BR : SH::BRA;
   if (Cond.empty()) {
-    MachineInstr &MI = *BuildMI(&MBB, DL, get(SH::BRA)).addMBB(TBB);
+    MachineInstr &MI = *BuildMI(&MBB, DL, get(BrOpc)).addMBB(TBB);
     Bytes += getInstSizeInBytes(MI);
     ++Count;
   } else {
-    MachineInstr &MI = *BuildMI(&MBB, DL, get(Cond[0].getImm())).addMBB(TBB);
+    // The opcode, then the SHmedia condition and compare operands.
+    MachineInstrBuilder MIB = BuildMI(&MBB, DL, get(Cond[0].getImm()));
+    for (const MachineOperand &MO : Cond.drop_front())
+      MIB.add(MO);
+    MachineInstr &MI = *MIB.addMBB(TBB);
     Bytes += getInstSizeInBytes(MI);
     ++Count;
     if (FBB) {
-      MachineInstr &MI2 = *BuildMI(&MBB, DL, get(SH::BRA)).addMBB(FBB);
+      MachineInstr &MI2 = *BuildMI(&MBB, DL, get(BrOpc)).addMBB(FBB);
       Bytes += getInstSizeInBytes(MI2);
       ++Count;
     }
@@ -372,8 +432,36 @@ unsigned SuperHInstrInfo::insertBranch(
 /// Swap BT and BF.
 bool SuperHInstrInfo::reverseBranchCondition(
     SmallVectorImpl<MachineOperand> &Cond) const {
-  assert(Cond.size() == 1 && "invalid branch condition");
-  Cond[0].setImm(Cond[0].getImm() == SH::BT ? SH::BF : SH::BT);
+  if (Cond.size() == 1) {
+    Cond[0].setImm(Cond[0].getImm() == SH::BT ? SH::BF : SH::BT);
+    return false;
+  }
+  // SHmedia: {opcode, condition, a, b}. The opposite of a > b is b >= a.
+  assert(Cond.size() == 4 && "invalid SHmedia branch condition");
+  using namespace SHmedia;
+  switch (Cond[1].getImm()) {
+  case CondEQ:
+    Cond[1].setImm(CondNE);
+    return false;
+  case CondNE:
+    Cond[1].setImm(CondEQ);
+    return false;
+  case CondGT:
+    Cond[1].setImm(CondGE);
+    break;
+  case CondGE:
+    Cond[1].setImm(CondGT);
+    break;
+  case CondGTU:
+    Cond[1].setImm(CondGEU);
+    break;
+  case CondGEU:
+    Cond[1].setImm(CondGTU);
+    break;
+  default:
+    return true;
+  }
+  std::swap(Cond[2], Cond[3]);
   return false;
 }
 

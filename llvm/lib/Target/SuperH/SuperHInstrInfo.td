@@ -716,3 +716,4 @@ def : MnemonicAlias<"fmov.d", "fmov", "gnu">;
 def : MnemonicAlias<"tas", "tas.b", "gnu">;
 
 include "SuperHPatterns.td"
+include "SuperHPatternsSHmedia.td"

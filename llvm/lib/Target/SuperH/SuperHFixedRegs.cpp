@@ -148,6 +148,9 @@ bool SuperHFixedRegs::rewrite(MachineInstr &MI) {
 /// a COPY_TO_REGCLASS that only the rewritten operands used).
 bool SuperHFixedRegs::runOnMachineFunction(MachineFunction &MF) {
   const SuperHSubtarget &STI = MF.getSubtarget<SuperHSubtarget>();
+  // SHmedia instructions have no fixed operand registers.
+  if (STI.inSHmedia())
+    return false;
   TII = STI.getInstrInfo();
   TRI = STI.getRegisterInfo();
   MRI = &MF.getRegInfo();

@@ -80,9 +80,6 @@ class SuperHAsmParser : public MCTargetAsmParser {
   /// Return true if the parser reads SHmedia instructions.
   bool inSHmedia() const { return getSTI().hasFeature(SuperH::FeatureSHmedia); }
 
-  /// In SHmedia mode, mark the label with STO_SH5_ISA32, as GNU as does.
-  void onLabelParsed(MCSymbol *Symbol) override;
-
   /// Return \p E with "(x >> N) & 65535" changed to an SHmedia specifier
   /// expression, if x is not a constant. Mark the "." symbols in \p E as
   /// SHmedia labels.
@@ -583,11 +580,6 @@ void SuperHAsmParser::markSHmedia(MCSymbol *Sym) {
     return;
   auto *ESym = static_cast<MCSymbolELF *>(Sym);
   ESym->setOther(ESym->getOther() | ELF::STO_SH5_ISA32);
-}
-
-void SuperHAsmParser::onLabelParsed(MCSymbol *Symbol) {
-  if (inSHmedia())
-    markSHmedia(Symbol);
 }
 
 /// Call \p Fn for each symbol in \p E.

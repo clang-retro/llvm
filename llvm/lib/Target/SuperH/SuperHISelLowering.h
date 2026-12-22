@@ -117,13 +117,12 @@ public:
                              unsigned AS,
                              Instruction *I = nullptr) const override;
 
-  /// add #imm takes a signed 8-bit immediate.
-  bool isLegalAddImmediate(int64_t Imm) const override { return isInt<8>(Imm); }
+  /// add #imm takes a signed 8-bit immediate (SHmedia addi: 10 bits).
+  bool isLegalAddImmediate(int64_t Imm) const override;
 
-  /// cmp/eq #imm,r0 takes a signed 8-bit immediate.
-  bool isLegalICmpImmediate(int64_t Imm) const override {
-    return isInt<8>(Imm);
-  }
+  /// cmp/eq #imm,r0 takes a signed 8-bit immediate (SHmedia beqi and bnei:
+  /// 6 bits).
+  bool isLegalICmpImmediate(int64_t Imm) const override;
 
   /// fmac (fr0 * frm + frn) is one instruction. It is single precision
   /// only, and only a CPU with an FPU has it.
@@ -139,10 +138,9 @@ public:
   bool isTruncateFree(EVT VT1, EVT VT2) const override;
 
   /// The loads of 8 and 16 bits sign-extend, so a sign extension of a
-  /// loaded value is free.
-  bool isSExtCheaperThanZExt(EVT SrcVT, EVT DstVT) const override {
-    return SrcVT == MVT::i8 || SrcVT == MVT::i16;
-  }
+  /// loaded value is free. In SHmedia mode, an i32 value is sign-extended
+  /// in its register.
+  bool isSExtCheaperThanZExt(EVT SrcVT, EVT DstVT) const override;
 
   /// Return the constraint type of an inline assembly constraint.
   ConstraintType getConstraintType(StringRef Constraint) const override;
@@ -279,6 +277,46 @@ private:
                            unsigned StackArgSize) const;
 
   MachineBasicBlock *emitSelect(MachineInstr &MI, MachineBasicBlock *MBB) const;
+
+  /// Copy a value from a location to its type.
+  static SDValue convertFromLoc(SDValue V, const CCValAssign &VA,
+                                const SDLoc &DL, SelectionDAG &DAG);
+  /// Copy a value from its type to a location.
+  static SDValue convertToLoc(SDValue V, const CCValAssign &VA, const SDLoc &DL,
+                              SelectionDAG &DAG);
+
+  //===--------------------------------------------------------------------===//
+  // SHmedia mode (SuperHISelLoweringSHmedia.cpp)
+  //===--------------------------------------------------------------------===//
+
+  /// Set the legal types and the operation actions of SHmedia mode.
+  void initSHmedia();
+
+  /// Assign the arguments of an SHmedia call or function. Report an error
+  /// for the arguments that SHmedia code generation does not support yet.
+  void analyzeSHmediaArguments(CCState &State, ArrayRef<MVT> VTs,
+                               ArrayRef<ISD::ArgFlagsTy> Flags,
+                               ArrayRef<unsigned> OrigIdx,
+                               ArrayRef<Type *> OrigTys, const SDLoc &DL,
+                               SelectionDAG &DAG) const;
+
+  /// Copy the arguments of an SHmedia function out of the registers and
+  /// the stack.
+  SDValue lowerSHmediaFormalArguments(SDValue Chain, bool IsVarArg,
+                                      const SmallVectorImpl<ISD::InputArg> &Ins,
+                                      const SDLoc &DL, SelectionDAG &DAG,
+                                      SmallVectorImpl<SDValue> &InVals) const;
+
+  /// Make an SHmedia call: the arguments in r2-r9 and the stack, the callee
+  /// in a branch target register, the result in r2.
+  SDValue lowerSHmediaCall(CallLoweringInfo &CLI,
+                           SmallVectorImpl<SDValue> &InVals) const;
+
+  /// Return from an SHmedia function: the result in r2.
+  SDValue lowerSHmediaReturn(SDValue Chain,
+                             const SmallVectorImpl<ISD::OutputArg> &Outs,
+                             const SmallVectorImpl<SDValue> &OutVals,
+                             const SDLoc &DL, SelectionDAG &DAG) const;
 };
 
 } // namespace llvm

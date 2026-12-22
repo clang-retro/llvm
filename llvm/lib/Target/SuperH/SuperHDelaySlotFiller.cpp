@@ -283,6 +283,9 @@ bool SuperHDelaySlotFiller::fillSlot(MachineBasicBlock &MBB,
 /// slot instruction.
 bool SuperHDelaySlotFiller::runOnMachineFunction(MachineFunction &MF) {
   const SuperHSubtarget &STI = MF.getSubtarget<SuperHSubtarget>();
+  // SHmedia branches have no delay slot.
+  if (STI.inSHmedia())
+    return false;
   TII = STI.getInstrInfo();
   TRI = STI.getRegisterInfo();
 

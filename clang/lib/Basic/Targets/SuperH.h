@@ -112,7 +112,7 @@ public:
   bool isSingleOnly() const { return SingleOnly; }
 
 protected:
-  /// Returns the ISA level: 1, 2, 3, 4 or 5 (SH-5 in SHcompact mode).
+  /// Returns the ISA level: 1, 2, 3, 4 or 5 (SH-5, SHcompact or SHmedia).
   unsigned getISA() const { return ISA; }
 
   /// Returns the FPU of the CPU.
@@ -128,6 +128,7 @@ private:
   FPUKind FPU = FPUKind::None;
   bool SingleDefault = false; ///< -m4-single: FPSCR.PR is 0 at calls.
   bool SingleOnly = false;    ///< double is float.
+  bool IsSHmedia = false;     ///< SH-5 SHmedia mode (-m5-32media).
 };
 
 /// Windows CE on SuperH (SH-3 and SH-4), with the MinGW environment. The

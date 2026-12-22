@@ -41,6 +41,14 @@ SuperHFrameLowering::SuperHFrameLowering(const SuperHSubtarget &STI)
     : TargetFrameLowering(StackGrowsDown, Align(STI.hasSH5() ? 8 : 4), 0),
       STI(STI) {}
 
+/// Make the frame lowering of the subtarget.
+std::unique_ptr<SuperHFrameLowering>
+SuperHFrameLowering::create(const SuperHSubtarget &STI) {
+  if (STI.inSHmedia())
+    return std::make_unique<SuperHSHmediaFrameLowering>(STI);
+  return std::make_unique<SuperHFrameLowering>(STI);
+}
+
 /// Return true if the function must keep a frame pointer.
 bool SuperHFrameLowering::hasFPImpl(const MachineFunction &MF) const {
   const MachineFrameInfo &MFI = MF.getFrameInfo();

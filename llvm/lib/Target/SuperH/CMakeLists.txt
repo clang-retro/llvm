@@ -23,9 +23,12 @@ add_llvm_target(SuperHCodeGen
   SuperHFixedRegs.cpp
   SuperHFPSCRMode.cpp
   SuperHFrameLowering.cpp
+  SuperHFrameLoweringSHmedia.cpp
   SuperHISelDAGToDAG.cpp
   SuperHISelLowering.cpp
+  SuperHISelLoweringSHmedia.cpp
   SuperHInstrInfo.cpp
+  SuperHInstrInfoSHmedia.cpp
   SuperHMachineFunctionInfo.cpp
   SuperHMCInstLower.cpp
   SuperHRegisterInfo.cpp

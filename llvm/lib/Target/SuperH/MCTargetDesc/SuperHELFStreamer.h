@@ -56,6 +56,10 @@ public:
     InSHmedia = SHmedia;
   }
 
+  /// Emit a label. In SHmedia mode, mark a label in an executable section
+  /// with STO_SH5_ISA32, as GNU as does.
+  void emitLabel(MCSymbol *Symbol, SMLoc Loc = SMLoc()) override;
+
   /// Record the contents type of the instruction, then emit it.
   void emitInstruction(const MCInst &Inst, const MCSubtargetInfo &STI) override;
   /// Record a data range, then emit the data.

@@ -80,18 +80,34 @@ inline StringRef getSMCRegName(unsigned N) {
 /// The flags of symbol operands in machine instructions.
 enum TOF {
   MO_NO_FLAG,
-  MO_GOT,      ///< sym@GOT: the offset of the GOT entry from the GOT.
-  MO_GOTOFF,   ///< sym@GOTOFF: the offset of the symbol from the GOT.
-  MO_PLT,      ///< sym@PLT: the PLT entry.
-  MO_GOTPC,    ///< sym@GOTPC: the GOT minus a code address.
-  MO_TLSGD,    ///< sym@TLSGD: general dynamic TLS.
-  MO_TLSLDM,   ///< sym@TLSLDM: local dynamic TLS, the module.
-  MO_DTPOFF,   ///< sym@DTPOFF: local dynamic TLS, the offset.
-  MO_GOTTPOFF, ///< sym@GOTTPOFF: initial exec TLS.
-  MO_TPOFF,    ///< sym@TPOFF: local exec TLS.
+  MO_GOT,         ///< sym@GOT: the offset of the GOT entry from the GOT.
+  MO_GOTOFF,      ///< sym@GOTOFF: the offset of the symbol from the GOT.
+  MO_PLT,         ///< sym@PLT: the PLT entry.
+  MO_GOTPC,       ///< sym@GOTPC: the GOT minus a code address.
+  MO_TLSGD,       ///< sym@TLSGD: general dynamic TLS.
+  MO_TLSLDM,      ///< sym@TLSLDM: local dynamic TLS, the module.
+  MO_DTPOFF,      ///< sym@DTPOFF: local dynamic TLS, the offset.
+  MO_GOTTPOFF,    ///< sym@GOTTPOFF: initial exec TLS.
+  MO_TPOFF,       ///< sym@TPOFF: local exec TLS.
+  MO_SM_LOW16,    ///< SHmedia shori: "sym & 65535".
+  MO_SM_MEDLOW16, ///< SHmedia movi: "(sym >> 16) & 65535".
 };
 
 } // namespace SHII
+
+namespace SHmedia {
+/// The conditions of the SHmedia branch pseudo instructions (SM_BCC,
+/// SM_BCCI). A "less than" is the opposite condition with the operands
+/// swapped.
+enum CondCode {
+  CondEQ,  ///< beq, beqi
+  CondNE,  ///< bne, bnei
+  CondGT,  ///< bgt (signed)
+  CondGE,  ///< bge (signed)
+  CondGTU, ///< bgtu
+  CondGEU, ///< bgeu
+};
+} // namespace SHmedia
 } // namespace llvm
 
 #endif // LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHBASEINFO_H

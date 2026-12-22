@@ -240,6 +240,61 @@ the trampolines and runs them in the GNU SH-5 simulator. The lists have
 integers, `long long`, pointers, `float`, `double`, structures of 1 to 40
 bytes and variable arguments. Refer to [Tests](#tests).
 
+## SH-5 (SHmedia)
+
+`-m5-32media` makes SHmedia code: the 32-bit instructions of the SH-5,
+with 64 general registers of 64 bits. The ABI is the 32-bit SH-5 ABI of
+GCC 6 (`sh64-elf -m5-32media`).
+
+| Item | SHmedia ABI |
+| --- | --- |
+| Integer arguments | `r2` to `r9`, then 8-byte stack slots. On a big-endian CPU, a 4-byte value is at offset 4 of its slot. |
+| Result | `r2` |
+| Return address | `r18` |
+| Callee-saved registers | `r10` to `r14`, `r18`, `r28` to `r35`, `r44` to `r59` |
+| Frame pointer | `r14` |
+| Stack pointer | `r15`. The stack stays aligned to 8 bytes. |
+| Reserved registers | `r16`, `r17`, `r24` to `r27` (as GCC) and `r63` (always zero) |
+| `int` values | An `int` is sign-extended to 64 bits in its register. The `.l` instructions (`add.l`, `sub.l`, `shlli.l`, `muls.l`) keep this rule. |
+
+Code examples:
+
+| Operation | Code |
+| --- | --- |
+| Call | `pt _f,tr0` then `blink tr0,r18` |
+| Indirect call | `ptabs r0,tr0` then `blink tr0,r18` |
+| Return | `ptabs r18,tr0` then `blink tr0,r63` |
+| Address of a symbol | `movi ((_x >> 16) & 65535),r0` then `shori (_x & 65535),r0` |
+| Copy | `add r2,r63,r3` |
+| Branch | `pt .L1,tr0` then `bgt r2,r3,tr0` (also `beq`, `bne`, `bge`, `bgtu`, `bgeu`, `beqi`, `bnei`) |
+
+The SHmedia code uses only the branch target register `tr0`. The
+prologue saves each callee-saved register with `st.q` (64 bits). GCC saves
+only the low 32 bits of `r10` to `r14`. The two methods are compatible.
+
+The SHmedia code and the GCC objects link and run together. The functions
+of the SHmedia assembler, the `.cranges` section and the `STO_SH5_ISA32`
+symbol flag are the same as for assembly code. Refer to
+[SuperH assembler](superh-assembler.md).
+
+Limits (later work):
+
+- Floating-point values. A function with a `float` or `double` argument
+  or result gives an error.
+- Structures of more than 8 bytes as arguments, and functions with
+  variable arguments. These give an error. A call to a function with
+  variable arguments, for example `printf`, is permitted.
+- Switch tables. A `switch` becomes a tree of compares.
+- Division. The code calls the compiler-rt division routines, which do
+  not have an SHmedia version yet.
+- Calls between SHmedia and SHcompact functions.
+- Optimizations: `pt` out of loops, indexed loads (`ldx`), and more than
+  one branch target register.
+
+GCC 6.5 cannot make SHmedia code without a correction: GCC 6 inverted a
+test in `sh_legitimate_constant_p`, and the compiler stops at each symbol
+address. `build-tools.sh` corrects this defect. Refer to [Tests](#tests).
+
 ## Passes
 
 | Pass | Function |
@@ -335,12 +390,16 @@ CLANG=build/bin/clang GCC=sh-elf-gcc GCCFLAGS=-m2a LDFLAGS= \
 For the SH-5, `build-tools.sh` builds GNU binutils 2.30, GCC 6.5 and the
 SH-5 simulator of GDB 8.1.1. These are the last releases with the SH-5.
 The script corrects a defect of the simulator: it converted the
-single-precision FPU registers between `float` and `double`. Then
-`run.sh` runs the ABI test:
+single-precision FPU registers between `float` and `double`. It also
+corrects the SHmedia constants of GCC 6.5. Then `run.sh` runs the ABI
+test. `MODE=media` runs the SHmedia test (integers, pointers and small
+structures):
 
 ```sh
 llvm/utils/clang-retro/superh-sh5/build-tools.sh $HOME/sh5-tools
 CLANG=build/bin/clang TOOLS=$HOME/sh5-tools \
+  llvm/utils/clang-retro/superh-sh5/run.sh
+CLANG=build/bin/clang TOOLS=$HOME/sh5-tools MODE=media \
   llvm/utils/clang-retro/superh-sh5/run.sh
 ```
 
