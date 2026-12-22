@@ -71,6 +71,7 @@ IA64RegisterInfo::getCalleeSavedRegs(const MachineFunction * /*MF*/) const {
 BitVector IA64RegisterInfo::getReservedRegs(const MachineFunction &MF) const {
   BitVector Reserved(getNumRegs());
   Reserved.set(IA64::r0);  // always zero
+  Reserved.set(IA64::p0);  // always one
   Reserved.set(IA64::r1);  // global data pointer (gp)
   Reserved.set(IA64::r2);  // reserved for spilling/filling predicates
   Reserved.set(IA64::r5);  // frame pointer

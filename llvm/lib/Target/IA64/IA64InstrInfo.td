@@ -510,7 +510,7 @@ def FILL_ALL_PREDICATES_FROM_GR : AForm<0x03, 0x0b, (outs), (ins GR:$src),
 }
 
 let Constraints = "$src2 = $dst" in {
-  def CMOV : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src2, GR:$src, PR:$qp),
+  def CMOV : AForm<0x03, 0x0b, (outs GR:$dst), (ins GR:$src2, GR:$src, QPR:$qp),
     "($qp) mov $dst = $src">, isA;
 }
 

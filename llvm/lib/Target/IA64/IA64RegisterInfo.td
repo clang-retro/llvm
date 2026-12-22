@@ -477,9 +477,9 @@ def PRRot : RegisterClass<"IA64", [i1], 64, (sequence "p%u", 16, 63)> {
 }
 
 // The qualifying predicate of a predicated form (IA64PredForms): an
-// allocatable predicate, or the stage predicate of a loop with rotating
-// registers. getReservedRegs reserves p16-p63, so the register allocator
-// gives only p6-p15.
-def QPR : RegisterClass<"IA64", [i1], 64, (add PR, PRRot)> {
+// allocatable predicate, a rotating predicate of a loop with rotating
+// registers, or p0 (always true). getReservedRegs reserves p0 and p16-p63,
+// so the register allocator gives only p6-p15.
+def QPR : RegisterClass<"IA64", [i1], 64, (add PR, PRRot, p0)> {
   let Size = 64;
 }

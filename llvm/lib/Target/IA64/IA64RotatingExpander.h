@@ -47,6 +47,10 @@ private:
     MachineInstr *Def = nullptr;
     int Stage = 0;
     bool IsFP = false;
+    // A predicate value. If a later stage reads it, it is in a rotating
+    // predicate after the stage predicates (RotPR).
+    bool IsPred = false;
+    bool RotPR = false;
     bool LiveOut = false;
     // The PHI of the loop that gets this value from the last iteration, and
     // its value before the loop.
@@ -66,7 +70,7 @@ private:
     int Hi = 0;
 
     /// Return true if the value is in rotating registers.
-    bool isRotating() const { return IsFP || RotGR; }
+    bool isRotating() const { return IsFP || RotGR || RotPR; }
   };
 
   MachineBasicBlock &Loop;
@@ -111,6 +115,10 @@ private:
   /// Return the rotating register at offset \p Off from the one that the
   /// definition of \p V writes.
   MCRegister rotReg(const Value &V, int Off) const;
+  /// Return true if stage L or the code after the loop reads the loop value
+  /// \p Reg (or the PHI result of its value), so that a while loop checks it
+  /// for NaT.
+  bool isReadInLastStage(Register Reg) const;
   /// Add implicit definitions of all of the rotating general registers of
   /// \p MF to each instruction that renames them (br.ctop, br.wtop and
   /// clrrrb). The rotating area of the function is the largest area of its
