@@ -145,19 +145,45 @@ an odd `dr` or `fp` number, an `fv` number that is not a multiple of 4,
 and an `mtrx` number that is not a multiple of 16. GNU `as` does not accept
 these names. The disassembler shows these words as not valid.
 
-The ELF flag is `EF_SH5` (10). These items are not done yet:
+The ELF flag is `EF_SH5` (10).
 
-- GNU `as` marks the labels in SHmedia code with `STO_SH5_ISA32` in
-  `st_other`. The linker uses this mark to set bit 0 of SHmedia addresses.
-  `llvm-mc` does not set this mark.
-- A symbol as the immediate of `movi` (GNU `as` makes `movi` and `shori`
-  with `R_SH_IMM_MEDLOW16` and `R_SH_IMM_LOW16`).
-- `pta`, `ptb` and `pt` to a symbol in a different section
-  (`R_SH_PT_16`).
+### SHmedia symbols and relocations
+
+The assembler does these steps as GNU `as` 2.30 does, so that the objects
+link with GNU `ld`:
+
+- A label in SHmedia code gets `STO_SH5_ISA32` in `st_other`. The address
+  of SHmedia code has bit 0 set. For a global label, the linker adds 1. For
+  a local label, the assembler adds 1 to the value, for example in
+  `.long label` and in the addend of a relocation to the section.
+- `movi` with a constant from -32768 to 32767 is one instruction. With a
+  larger 32-bit constant, or with a symbol, it becomes `movi` and `shori`
+  (`R_SH_IMM_MEDLOW16` and `R_SH_IMM_LOW16`). A symbol defined with `.set`
+  to a small constant gives one `movi`. A difference of labels always gives
+  two instructions, also if the value is small.
+- `movi (x >> 16) & 65535,rN` and `shori x & 65535,rN` select a 16-bit part
+  of a value (`R_SH_IMM_LOW16`, `R_SH_IMM_MEDLOW16`, `R_SH_IMM_MEDHI16`,
+  `R_SH_IMM_HI16`). With `x - .`, the relocation is PC-relative
+  (`R_SH_IMM_*_PCREL`). `shori sym,rN` gives `R_SH_IMMU16`.
+- `pta`, `ptb` and `pt` to a local label in the same section are one
+  instruction. To a global symbol or to a symbol in a different section,
+  each one becomes three instructions:
+  `movi ((sym - 8 - .) >> 16) & 65535,r25`, `shori (sym - 4 - .) & 65535,r25`
+  and `ptrel r25,trN`. These instructions change `r25`.
+- A section with more than one type of contents (SHmedia code, SHcompact
+  code, data in SHmedia mode) gets entries in the section `.cranges` and the
+  section flag `SHF_SH5_ISA32_MIXED` (0x20000000). Each entry has the start
+  address (4 bytes), the size (4 bytes) and the type (2 bytes: 1 data, 2
+  SHcompact, 3 SHmedia). A section with only SHmedia code gets the flag
+  `SHF_SH5_ISA32` (0x40000000).
+
+These items are not done yet: `datalabel`, the 64-bit ABI (`--abi=64`), and
+`R_SH_PT_16` (GNU `as --no-expand`).
 
 The tests `llvm/test/MC/SuperH/shmedia-insns.s`,
 `llvm/test/MC/SuperH/shmedia-errors.s`,
-`llvm/test/MC/SuperH/shmedia-mode.s` and
+`llvm/test/MC/SuperH/shmedia-mode.s`,
+`llvm/test/MC/SuperH/shmedia-relocs.s` and
 `llvm/test/MC/Disassembler/SuperH/shmedia.txt` keep the bytes of each
 instruction, with the GNU bytes.
 
@@ -252,6 +278,8 @@ instruction form, with the GNU bytes.
 | `R_SH_GOT32`, `R_SH_GOTOFF`, `R_SH_PLT32`, `R_SH_GOTPC` | `@GOT`, `@GOTOFF`, `@PLT`, `_GLOBAL_OFFSET_TABLE_` |
 | `R_SH_TLS_GD_32`, `R_SH_TLS_LD_32`, `R_SH_TLS_LDO_32`, `R_SH_TLS_IE_32`, `R_SH_TLS_LE_32` | `@TLSGD`, `@TLSLDM`, `@DTPOFF`, `@GOTTPOFF`, `@TPOFF` |
 | `R_SH_DIR8WPN`, `R_SH_IND12W`, `R_SH_DIR8WPL`, `R_SH_DIR8WPZ` | A branch or a PC-relative load to a symbol in another section. |
+| `R_SH_IMM_LOW16`, `R_SH_IMM_MEDLOW16`, `R_SH_IMM_MEDHI16`, `R_SH_IMM_HI16` and the `_PCREL` forms | SHmedia `movi` and `shori` with a 16-bit part of a value. |
+| `R_SH_IMMS16`, `R_SH_IMMU16` | SHmedia `movi` and `shori` with a symbol and no part. |
 
 The assembler writes the addend of the 32-bit relocations in the relocated
 field and sets `r_addend` to 0, as GNU `as` does. GNU `ld` uses only the

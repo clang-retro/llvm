@@ -36,6 +36,10 @@ enum {
 
   // One bit.
   ELF_IsMemoryTagged_Shift = 14,
+
+  // Bit 2 of st_other. One bit. The SH-5 marks SHmedia code with it
+  // (STO_SH5_ISA32).
+  ELF_STO2_Shift = 15,
 };
 }
 
@@ -160,16 +164,20 @@ unsigned MCSymbolELF::getVisibility() const {
 }
 
 void MCSymbolELF::setOther(unsigned Other) {
-  assert((Other & 0xf) == 0);
+  // The low 2 bits are the visibility. Bit 3 is not kept.
+  assert((Other & 0xb) == 0);
+  unsigned Bit2 = (Other >> 2) & 1;
   Other >>= 4;
   assert(Other <= 0xf);
-  uint32_t OtherFlags = getFlags() & ~(0xf << ELF_STO_Shift);
-  setFlags(OtherFlags | (Other << ELF_STO_Shift));
+  uint32_t OtherFlags =
+      getFlags() & ~((0xf << ELF_STO_Shift) | (1 << ELF_STO2_Shift));
+  setFlags(OtherFlags | (Other << ELF_STO_Shift) | (Bit2 << ELF_STO2_Shift));
 }
 
 unsigned MCSymbolELF::getOther() const {
   unsigned Other = (Flags >> ELF_STO_Shift) & 0xf;
-  return Other << 4;
+  unsigned Bit2 = (Flags >> ELF_STO2_Shift) & 1;
+  return (Other << 4) | (Bit2 << 2);
 }
 
 void MCSymbolELF::setIsWeakref() const {

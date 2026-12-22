@@ -37,6 +37,13 @@ enum Fixups {
   /// pta, ptb, pt (SHmedia): a signed 16-bit field at bits 25-10 of the
   /// 32-bit word, target = PC + disp * 4. The relocation is R_SH_PT_16.
   fixup_sh_pt16,
+  /// movi (SHmedia): a signed 16-bit field at bits 25-10. The relocation is
+  /// R_SH_IMMS16, or R_SH_IMM_* for a part of a value ("(sym >> 16) &
+  /// 65535").
+  fixup_sh_imm16s,
+  /// shori (SHmedia): an unsigned 16-bit field at bits 25-10. The
+  /// relocation is R_SH_IMMU16 or R_SH_IMM_*.
+  fixup_sh_imm16u,
 
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind

@@ -8,6 +8,9 @@
 
 #include "SuperHMCAsmInfo.h"
 #include "llvm/ADT/Enum.h"
+#include "llvm/MC/MCExpr.h"
+#include "llvm/MC/MCValue.h"
+#include "llvm/Support/raw_ostream.h"
 
 using namespace llvm;
 
@@ -20,11 +23,37 @@ constexpr EnumStringDef<MCAsmInfo::AtSpecifierKind> AtSpecifierDefs[] = {
 };
 constexpr auto AtSpecifiers = BUILD_ENUM_STRINGS(AtSpecifierDefs);
 
+/// Print an SHmedia part of a value as GNU as writes it:
+/// "(x >> 16) & 65535".
+static void printSpecifierExpr(const MCAsmInfo &MAI, raw_ostream &OS,
+                               const MCSpecifierExpr &E) {
+  unsigned Shift = SH::getImm16Shift(E.getSpecifier());
+  OS << '(';
+  if (Shift)
+    OS << '(';
+  MAI.printExpr(OS, *E.getSubExpr());
+  if (Shift)
+    OS << " >> " << Shift << ')';
+  OS << " & 65535)";
+}
+
+/// Evaluate an SHmedia part of a value. Unlike the default, the value can
+/// be a difference ("(sym - .) & 65535"): the relocation is PC-relative.
+static bool evaluateSpecifierExpr(const MCSpecifierExpr &E, MCValue &Res,
+                                  const MCAssembler *Asm) {
+  if (!E.getSubExpr()->evaluateAsRelocatable(Res, Asm))
+    return false;
+  Res.setSpecifier(E.getSpecifier());
+  return true;
+}
+
 SuperHMCAsmInfo::SuperHMCAsmInfo(const Triple &TT,
                                  const MCTargetOptions &Options)
     : SuperHMCAsmInfoBase(TT, TT, Options) {
   UseAtForSpecifier = true;
   initializeAtSpecifiers(AtSpecifiers);
+  SpecifierExprPrintFn = printSpecifierExpr;
+  SpecifierExprEvaluateFn = evaluateSpecifierExpr;
 }
 
 SuperHCOFFMCAsmInfo::SuperHCOFFMCAsmInfo(const Triple &TT,

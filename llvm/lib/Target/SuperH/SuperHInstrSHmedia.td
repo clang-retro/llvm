@@ -42,8 +42,35 @@ def smsimm10 : SMImm<10, 1, 1>;
 def smsimm10x2 : SMImm<10, 2, 1>;
 def smsimm10x4 : SMImm<10, 4, 1>;
 def smsimm10x8 : SMImm<10, 8, 1>;
-def smsimm16 : SMImm<16, 1, 1>;
-def smuimm16 : SMImm<16, 1, 0>;
+
+// The immediate of movi: a constant from -32768 to 32767, or an
+// expression. GNU as makes movi and shori (SM_MOVI32) for a larger
+// constant. For a symbol, the assembler first makes one movi and changes it
+// to movi and shori if the value is not a constant that fits (see
+// SuperHAsmBackend::fixupNeedsRelaxationAdvanced).
+def SMMovi32AsmOperand : SHAsmOperand<"SMMovi32", "isSMMovi32">;
+def SMMovi16AsmOperand : SHAsmOperand<"SMMovi16", "isSMMovi16"> {
+  let SuperClasses = [SMMovi32AsmOperand];
+}
+def smmovi16 : Operand<i64> {
+  let ParserMatchClass = SMMovi16AsmOperand;
+  let EncoderMethod = "getSMImm16OpValue<true>";
+  let DecoderMethod = "decodeSMImm<16, 1, 1>";
+  let OperandType = "OPERAND_IMMEDIATE";
+}
+def smmovi32 : Operand<i64> {
+  let ParserMatchClass = SMMovi32AsmOperand;
+  let OperandType = "OPERAND_IMMEDIATE";
+}
+
+// The immediate of shori: a constant from 0 to 65535, or an expression.
+def SMShori16AsmOperand : SHAsmOperand<"SMShori16", "isSMShori16">;
+def smshori16 : Operand<i64> {
+  let ParserMatchClass = SMShori16AsmOperand;
+  let EncoderMethod = "getSMImm16OpValue<false>";
+  let DecoderMethod = "decodeSMImm<16, 1, 0>";
+  let OperandType = "OPERAND_IMMEDIATE";
+}
 
 // A PC-relative target of pta, ptb and pt: a label or ".+N". The field is
 // the offset from the instruction divided by 4.
@@ -1712,7 +1739,7 @@ def SM_MMULSUM_WQ : SMInst<(outs SMGPR:$rd), (ins SMGPR:$rm, SMGPR:$rn, SMGPR:$r
   let Inst{3-0} = 0b0000;
   let Constraints = "$rd = $rd_in";
 }
-def SM_MOVI : SMInst<(outs SMGPR:$rd), (ins smsimm16:$imm), "movi\t$imm,$rd"> {
+def SM_MOVI : SMInst<(outs SMGPR:$rd), (ins smmovi16:$imm), "movi\t$imm,$rd"> {
   bits<16> imm;
   let Inst{25-10} = imm;
   bits<6> rd;
@@ -2350,7 +2377,7 @@ def SM_SHLRI_L : SMInst<(outs SMGPR:$rd), (ins SMGPR:$rm, smuimm5:$imm), "shlri.
   let Inst{19-15} = 0b00100;
   let Inst{3-0} = 0b0000;
 }
-def SM_SHORI : SMInst<(outs SMGPR:$rd), (ins smuimm16:$imm, SMGPR:$rd_in), "shori\t$imm,$rd"> {
+def SM_SHORI : SMInst<(outs SMGPR:$rd), (ins smshori16:$imm, SMGPR:$rd_in), "shori\t$imm,$rd"> {
   bits<16> imm;
   let Inst{25-10} = imm;
   bits<6> rd;
@@ -2559,3 +2586,35 @@ def SM_XORI : SMInst<(outs SMGPR:$rd), (ins SMGPR:$rm, smsimm6:$imm), "xori\t$rm
   let Inst{3-0} = 0b0000;
 }
 } // hasSideEffects = 1
+
+//===----------------------------------------------------------------------===//
+// Expansions
+//===----------------------------------------------------------------------===//
+
+// More than one SHmedia word. The code emitter writes the words.
+class SMPseudo<dag outs, dag ins, string asmstr, int size>
+    : SHInstBase<outs, ins, asmstr, []> {
+  let Size = size;
+  let isPseudo = 1;
+  let SHmedia = 1;
+  let DecoderNamespace = "SHmedia";
+  let AsmVariantName = "shmedia";
+  let Predicates = [InSHmedia];
+  let hasSideEffects = 1;
+}
+
+// "movi imm,rd" with a 32-bit value: "movi imm >> 16,rd" and
+// "shori imm & 65535,rd", as in GNU as.
+def SM_MOVI32 : SMPseudo<(outs SMGPR:$rd), (ins smmovi32:$imm),
+                         "movi\t$imm,$rd", 8>;
+
+// pta, ptb or pt to a symbol in a different section, as in GNU as:
+// "movi ((sym - 8 - .) >> 16) & 65535,r25", "shori (sym - 4 - .) & 65535,r25"
+// and "ptrel r25,tr". The assembler makes these from pta, ptb and pt (see
+// SuperHAsmBackend::relaxInstruction).
+let isCodeGenOnly = 1 in {
+def SM_PTA_FAR_L : SMPseudo<(outs TRC:$tra), (ins smpcrel16:$disp),
+                            "pta/l\t$disp,$tra", 12>;
+def SM_PTA_FAR_U : SMPseudo<(outs TRC:$tra), (ins smpcrel16:$disp),
+                            "pta/u\t$disp,$tra", 12>;
+}

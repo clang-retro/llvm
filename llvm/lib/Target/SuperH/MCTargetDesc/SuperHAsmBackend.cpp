@@ -12,15 +12,18 @@
 //===----------------------------------------------------------------------===//
 
 #include "SuperHFixupKinds.h"
+#include "SuperHMCAsmInfo.h"
 #include "SuperHMCTargetDesc.h"
+#include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmBackend.h"
 #include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCFixup.h"
+#include "llvm/MC/MCInst.h"
 #include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCSubtargetInfo.h"
-#include "llvm/MC/MCSymbol.h"
+#include "llvm/MC/MCSymbolELF.h"
 #include "llvm/MC/MCValue.h"
 #include "llvm/Support/EndianStream.h"
 #include "llvm/Support/raw_ostream.h"
@@ -47,6 +50,22 @@ public:
   void applyFixup(const MCFragment &F, const MCFixup &Fixup,
                   const MCValue &Target, uint8_t *Data, uint64_t Value,
                   bool IsResolved) override;
+
+  /// Return true for movi with a symbol (it can become movi and shori) and
+  /// for pta, ptb and pt (they can become movi, shori and ptrel).
+  bool mayNeedRelaxation(unsigned Opcode, ArrayRef<MCOperand> Operands,
+                         const MCSubtargetInfo &STI) const override;
+
+  /// Return true if the movi value is not a constant from -32768 to 32767,
+  /// or if the target of pta, ptb or pt is not in the same section.
+  bool fixupNeedsRelaxationAdvanced(const MCFragment &F, const MCFixup &Fixup,
+                                    const MCValue &Target, uint64_t Value,
+                                    bool Resolved) const override;
+
+  /// Change movi to SM_MOVI32 and pta, ptb or pt to SM_PTA_FAR_L or
+  /// SM_PTA_FAR_U.
+  void relaxInstruction(MCInst &Inst,
+                        const MCSubtargetInfo &STI) const override;
 
   /// Write nop instructions (0x0009, or 0x6ff0fff0 in SHmedia code). An
   /// odd count gets one zero byte first.
@@ -93,23 +112,51 @@ MCFixupKindInfo SuperHAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   static const MCFixupKindInfo Infos[SH::NumTargetFixupKinds] = {
       {"fixup_sh_branch8", 0, 0, 0}, {"fixup_sh_branch12", 0, 0, 0},
       {"fixup_sh_pcrel8w", 0, 0, 0}, {"fixup_sh_pcrel8l", 0, 0, 0},
-      {"fixup_sh_pt16", 0, 0, 0},
+      {"fixup_sh_pt16", 0, 0, 0},    {"fixup_sh_imm16s", 0, 0, 0},
+      {"fixup_sh_imm16u", 0, 0, 0},
   };
   if (mc::isRelocation(Kind) || Kind < FirstTargetFixupKind)
     return MCAsmBackend::getFixupKindInfo(Kind);
   return Infos[Kind - FirstTargetFixupKind];
 }
 
+/// Return true if \p Sym is a local label in SHmedia code. GNU as adds 1 to
+/// the address of such a label (bit 0 marks SHmedia code). For a global
+/// label the linker adds 1, because the label has STO_SH5_ISA32.
+static bool isLocalSHmediaLabel(const MCContext &Ctx, const MCSymbol *Sym) {
+  if (!Ctx.isELF() || !Sym || !Sym->isDefined() || Sym->isAbsolute())
+    return false;
+  const auto *ESym = static_cast<const MCSymbolELF *>(Sym);
+  return (ESym->getOther() & ELF::STO_SH5_ISA32) &&
+         ESym->getBinding() == ELF::STB_LOCAL;
+}
+
+/// Return true for the fixups at bits 25-10 of movi and shori.
+static bool isImm16Fixup(unsigned Kind) {
+  return Kind == SH::fixup_sh_imm16s || Kind == SH::fixup_sh_imm16u;
+}
+
 std::optional<bool> SuperHAsmBackend::evaluateFixup(const MCFragment &F,
                                                     MCFixup &Fixup,
                                                     MCValue &Target,
                                                     uint64_t &Value) {
-  if (Fixup.getKind() < FirstTargetFixupKind)
-    return std::nullopt;
   const MCSymbol *Add = Target.getAddSym();
+  int64_t Bias = isLocalSHmediaLabel(getContext(), Add) -
+                 isLocalSHmediaLabel(getContext(), Target.getSubSym());
+  if (Bias)
+    Target = MCValue::get(Add, Target.getSubSym(), Target.getConstant() + Bias,
+                          Target.getSpecifier());
+  // The data fixups and movi and shori use the generic rules.
+  if (Fixup.getKind() < FirstTargetFixupKind || isImm16Fixup(Fixup.getKind()))
+    return std::nullopt;
   if (!Add || Target.getSubSym() || Target.getSpecifier() ||
       !Add->isDefined() || Add->isAbsolute() ||
       &Add->getSection() != F.getParent())
+    return false;
+  // GNU as resolves pta, ptb and pt only for a local symbol. For a global
+  // symbol it makes movi, shori and ptrel with a relocation.
+  if (Fixup.getKind() == SH::fixup_sh_pt16 && getContext().isELF() &&
+      static_cast<const MCSymbolELF *>(Add)->getBinding() != ELF::STB_LOCAL)
     return false;
   Value = Asm->getSymbolOffset(*Add) + Target.getConstant() -
           (Asm->getFragmentOffset(F) + Fixup.getOffset());
@@ -119,13 +166,14 @@ std::optional<bool> SuperHAsmBackend::evaluateFixup(const MCFragment &F,
 void SuperHAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                                   const MCValue &Target, uint8_t *Data,
                                   uint64_t Value, bool IsResolved) {
-  // A specifier always needs a relocation: the linker finds the value.
-  if (Target.getSpecifier())
-    IsResolved = false;
   unsigned Kind = Fixup.getKind();
-  // GNU as has no relocations for the PC-relative fields of instructions
-  // in practice: the target must be in the same section.
-  if (!IsResolved && Kind >= FirstTargetFixupKind) {
+  // A GOT or TLS specifier always needs a relocation: the linker finds the
+  // value. An SHmedia part of a constant needs no relocation.
+  if (Target.getSpecifier() && !SH::isImm16Specifier(Target.getSpecifier()))
+    IsResolved = false;
+  // GNU as has no relocations for the PC-relative fields of SH-1 to SH-4
+  // instructions in practice: the target must be in the same section.
+  if (!IsResolved && Kind >= FirstTargetFixupKind && !isImm16Fixup(Kind)) {
     getContext().reportError(Fixup.getLoc(),
                              "the PC-relative target must be a label in the "
                              "same section");
@@ -145,6 +193,26 @@ void SuperHAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
       unsigned Idx = Endian == llvm::endianness::little ? I : Size - 1 - I;
       Data[Idx] |= uint8_t(Value >> (I * 8));
     }
+    return;
+  }
+
+  // movi and shori: the 16-bit part of the value that the specifier
+  // selects, or the value if it fits.
+  if (isImm16Fixup(Kind)) {
+    uint16_t Spec = Target.getSpecifier();
+    uint64_t Field;
+    if (SH::isImm16Specifier(Spec)) {
+      Field = (Value >> SH::getImm16Shift(Spec)) & 0xffff;
+    } else if (Kind == SH::fixup_sh_imm16s ? isInt<16>(int64_t(Value))
+                                           : isUInt<16>(Value)) {
+      Field = Value & 0xffff;
+    } else {
+      getContext().reportError(Fixup.getLoc(),
+                               "the value does not fit in 16 bits");
+      return;
+    }
+    uint32_t Word = support::endian::read32(Data, Endian);
+    support::endian::write32(Data, Word | uint32_t(Field << 10), Endian);
     return;
   }
 
@@ -170,6 +238,87 @@ void SuperHAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
     Data[1] |= uint8_t(Field);
     Data[0] |= uint8_t(Field >> 8);
   }
+}
+
+/// Return true for pta, ptb and pt with a PC-relative target.
+static bool isSMPTA(unsigned Opcode) {
+  switch (Opcode) {
+  case SH::SM_PTA:
+  case SH::SM_PTA_L:
+  case SH::SM_PTA_U:
+  case SH::SM_PTB:
+  case SH::SM_PTB_L:
+  case SH::SM_PTB_U:
+  case SH::SM_PT:
+  case SH::SM_PT_L:
+  case SH::SM_PT_U:
+    return true;
+  default:
+    return false;
+  }
+}
+
+bool SuperHAsmBackend::mayNeedRelaxation(unsigned Opcode,
+                                         ArrayRef<MCOperand> Operands,
+                                         const MCSubtargetInfo &STI) const {
+  // movi with a symbol and no specifier ("movi sym,r1"). "movi (sym >> 16)
+  // & 65535,r1" stays one instruction.
+  if (Opcode == SH::SM_MOVI) {
+    const MCOperand &MO = Operands[1];
+    return MO.isExpr() && !isa<MCSpecifierExpr>(MO.getExpr());
+  }
+  return isSMPTA(Opcode) && Operands[1].isExpr();
+}
+
+/// Return true if \p E uses a label or an undefined symbol, also through a
+/// symbol defined with ".set".
+static bool usesLabel(const MCExpr *E) {
+  switch (E->getKind()) {
+  case MCExpr::SymbolRef: {
+    const MCSymbol &Sym = cast<MCSymbolRefExpr>(E)->getSymbol();
+    if (Sym.isVariable())
+      return usesLabel(Sym.getVariableValue());
+    return !Sym.isAbsolute();
+  }
+  case MCExpr::Unary:
+    return usesLabel(cast<MCUnaryExpr>(E)->getSubExpr());
+  case MCExpr::Binary:
+    return usesLabel(cast<MCBinaryExpr>(E)->getLHS()) ||
+           usesLabel(cast<MCBinaryExpr>(E)->getRHS());
+  case MCExpr::Specifier:
+    return usesLabel(cast<MCSpecifierExpr>(E)->getSubExpr());
+  default:
+    return false;
+  }
+}
+
+bool SuperHAsmBackend::fixupNeedsRelaxationAdvanced(const MCFragment &F,
+                                                    const MCFixup &Fixup,
+                                                    const MCValue &Target,
+                                                    uint64_t Value,
+                                                    bool Resolved) const {
+  if (Fixup.getKind() == SH::fixup_sh_imm16s)
+    // As in GNU as, one movi is enough only for a constant that fits. A
+    // label or a difference of labels gets movi and shori, also if the
+    // value fits.
+    return !Resolved || !Target.isAbsolute() || usesLabel(Fixup.getValue()) ||
+           !isInt<16>(int64_t(Value));
+  if (Fixup.getKind() == SH::fixup_sh_pt16)
+    return !Resolved;
+  return false;
+}
+
+void SuperHAsmBackend::relaxInstruction(MCInst &Inst,
+                                        const MCSubtargetInfo &STI) const {
+  unsigned Opc = Inst.getOpcode();
+  unsigned NewOpc;
+  if (Opc == SH::SM_MOVI)
+    NewOpc = SH::SM_MOVI32;
+  else if (Opc == SH::SM_PTA_U || Opc == SH::SM_PTB_U || Opc == SH::SM_PT_U)
+    NewOpc = SH::SM_PTA_FAR_U;
+  else
+    NewOpc = SH::SM_PTA_FAR_L;
+  Inst.setOpcode(NewOpc);
 }
 
 bool SuperHAsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,

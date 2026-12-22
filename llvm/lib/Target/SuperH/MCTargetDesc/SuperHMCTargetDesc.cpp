@@ -12,6 +12,7 @@
 //===----------------------------------------------------------------------===//
 
 #include "SuperHMCTargetDesc.h"
+#include "SuperHELFStreamer.h"
 #include "SuperHFixupKinds.h"
 #include "SuperHInstPrinter.h"
 #include "SuperHMCAsmInfo.h"
@@ -19,11 +20,14 @@
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/BinaryFormat/COFF.h"
 #include "llvm/BinaryFormat/ELF.h"
+#include "llvm/MC/MCAsmBackend.h"
+#include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCDwarf.h"
 #include "llvm/MC/MCELFObjectWriter.h"
 #include "llvm/MC/MCELFStreamer.h"
 #include "llvm/MC/MCInstrAnalysis.h"
 #include "llvm/MC/MCInstrInfo.h"
+#include "llvm/MC/MCObjectWriter.h"
 #include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -180,15 +184,29 @@ static unsigned getEFlags(const MCSubtargetInfo &STI) {
 }
 
 namespace {
-/// The target streamer of the object path. It sets e_flags to the CPU, as
-/// GNU as does with --isa.
-class SuperHTargetELFStreamer : public MCTargetStreamer {
+/// The target streamer of the ELF object path. It sets e_flags to the CPU,
+/// as GNU as does with --isa, and gives the SH-5 mode to the streamer.
+class SuperHTargetELFStreamer : public SuperHTargetStreamer {
 public:
   /// Make the streamer and set e_flags.
   SuperHTargetELFStreamer(MCStreamer &S, const MCSubtargetInfo &STI)
-      : MCTargetStreamer(S) {
-    ELFObjectWriter &W = static_cast<MCELFStreamer &>(S).getWriter();
+      : SuperHTargetStreamer(S) {
+    ELFObjectWriter &W = getELFStreamer().getWriter();
     W.setELFHeaderEFlags(getEFlags(STI));
+    if (STI.hasFeature(SuperH::FeatureSH5))
+      getELFStreamer().setSH5Mode(STI.hasFeature(SuperH::FeatureSHmedia));
+  }
+
+  void setSH5Mode(bool SHmedia) override {
+    getELFStreamer().setSH5Mode(SHmedia);
+  }
+
+  /// Write the SH-5 code ranges before the object file.
+  void finish() override { getELFStreamer().finishCodeRanges(); }
+
+private:
+  SuperHELFStreamer &getELFStreamer() {
+    return static_cast<SuperHELFStreamer &>(getStreamer());
   }
 };
 } // end anonymous namespace
@@ -198,8 +216,19 @@ public:
 static MCTargetStreamer *
 createSuperHObjectTargetStreamer(MCStreamer &S, const MCSubtargetInfo &STI) {
   if (STI.getTargetTriple().isOSBinFormatCOFF())
-    return new MCTargetStreamer(S);
+    return new SuperHTargetStreamer(S);
   return new SuperHTargetELFStreamer(S, STI);
+}
+
+/// Make the ELF object streamer.
+static MCStreamer *
+createSuperHELFStreamer(const Triple &T, MCContext &Ctx,
+                        std::unique_ptr<MCAsmBackend> &&TAB,
+                        std::unique_ptr<MCObjectWriter> &&OW,
+                        std::unique_ptr<MCCodeEmitter> &&Emitter) {
+  return new SuperHELFStreamer(
+      Ctx, std::move(TAB), std::move(OW), std::move(Emitter),
+      std::unique_ptr<const MCInstrInfo>(createSuperHMCInstrInfo()));
 }
 
 /// Make the instruction analysis.
@@ -221,5 +250,6 @@ LLVMInitializeSuperHTargetMC() {
     TargetRegistry::RegisterObjectTargetStreamer(
         *T, createSuperHObjectTargetStreamer);
     TargetRegistry::RegisterCOFFStreamer(*T, createSuperHWinCOFFStreamer);
+    TargetRegistry::RegisterELFStreamer(*T, createSuperHELFStreamer);
   }
 }

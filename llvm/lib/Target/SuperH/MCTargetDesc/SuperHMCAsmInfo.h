@@ -37,7 +37,8 @@ protected:
     this->Data32bitsDirective = "\t.long\t";
     this->Data64bitsDirective = nullptr;
     this->MinInstAlignment = 2;
-    this->MaxInstLength = 2;
+    // An SH-2A instruction or an SHmedia instruction is 4 bytes.
+    this->MaxInstLength = 4;
     this->SupportsDebugInformation = true;
   }
 };
@@ -70,7 +71,22 @@ enum Specifier : uint16_t {
   S_DTPOFF,
   S_GOTTPOFF,
   S_TPOFF,
+  // The SH-5 SHmedia parts of a value for movi and shori:
+  // "x & 65535", "(x >> 16) & 65535", "(x >> 32) & 65535" and
+  // "(x >> 48) & 65535".
+  S_IMM_LOW16,
+  S_IMM_MEDLOW16,
+  S_IMM_MEDHI16,
+  S_IMM_HI16,
 };
+
+/// Return true if \p S selects a 16-bit part of an SHmedia value.
+inline bool isImm16Specifier(uint16_t S) {
+  return S >= S_IMM_LOW16 && S <= S_IMM_HI16;
+}
+
+/// Return the shift of the 16-bit part that \p S selects (0, 16, 32 or 48).
+inline unsigned getImm16Shift(uint16_t S) { return (S - S_IMM_LOW16) * 16; }
 } // namespace SH
 
 } // namespace llvm

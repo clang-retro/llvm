@@ -15,6 +15,7 @@
 
 #include "SuperHBaseInfo.h"
 #include "SuperHFixupKinds.h"
+#include "SuperHMCAsmInfo.h"
 #include "SuperHMCTargetDesc.h"
 #include "llvm/MC/MCAsmInfo.h"
 #include "llvm/MC/MCCodeEmitter.h"
@@ -102,6 +103,33 @@ public:
     return unsigned(MI.getOperand(OpNo).getImm() / Scale) & ((1u << Bits) - 1);
   }
 
+  /// Return the 16-bit field of movi (\p Signed) or shori. An expression
+  /// makes a fixup, and the field is zero.
+  template <bool Signed>
+  unsigned getSMImm16OpValue(const MCInst &MI, unsigned OpNo,
+                             SmallVectorImpl<MCFixup> &Fixups,
+                             const MCSubtargetInfo &STI) const {
+    const MCOperand &MO = MI.getOperand(OpNo);
+    if (MO.isImm())
+      return unsigned(MO.getImm()) & 0xffff;
+    addFixup(Fixups, 0, MO.getExpr(),
+             Signed ? SH::fixup_sh_imm16s : SH::fixup_sh_imm16u, false);
+    return 0;
+  }
+
+  /// Add a fixup of kind \p Kind for \p Expr at byte \p Offset of the
+  /// instruction.
+  static void addFixup(SmallVectorImpl<MCFixup> &Fixups, uint32_t Offset,
+                       const MCExpr *Expr, unsigned Kind, bool PCRel) {
+    Fixups.push_back(MCFixup::create(Offset, Expr, Kind, PCRel));
+  }
+
+  /// Write the words of an SHmedia expansion (SM_MOVI32, SM_PTA_FAR_L,
+  /// SM_PTA_FAR_U) and record its fixups.
+  void encodeSMExpansion(const MCInst &MI, SmallVectorImpl<char> &CB,
+                         SmallVectorImpl<MCFixup> &Fixups,
+                         llvm::endianness E) const;
+
   /// Return the field of an SHmedia vector register fvN: N. The register
   /// encoding is N / 4.
   unsigned getSMFVOpValue(const MCInst &MI, unsigned OpNo,
@@ -133,11 +161,15 @@ void SuperHMCCodeEmitter::encodeInstruction(const MCInst &MI,
                                             SmallVectorImpl<char> &CB,
                                             SmallVectorImpl<MCFixup> &Fixups,
                                             const MCSubtargetInfo &STI) const {
-  uint64_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
   const llvm::endianness E = Ctx.getAsmInfo().isLittleEndian()
                                  ? llvm::endianness::little
                                  : llvm::endianness::big;
   const MCInstrDesc &Desc = MCII.get(MI.getOpcode());
+  if (SHII::isSHmedia(Desc) && Desc.isPseudo()) {
+    encodeSMExpansion(MI, CB, Fixups, E);
+    return;
+  }
+  uint64_t Bits = getBinaryCodeForInstr(MI, Fixups, STI);
   // An SHmedia instruction is one 32-bit word in the data byte order. Some
   // instructions have one register operand that GNU as writes in two
   // fields: bits 15-10 are a copy of bits 25-20.
@@ -150,6 +182,60 @@ void SuperHMCCodeEmitter::encodeInstruction(const MCInst &MI,
   if (MCII.get(MI.getOpcode()).getSize() == 4)
     support::endian::write<uint16_t>(CB, uint16_t(Bits >> 16), E);
   support::endian::write<uint16_t>(CB, uint16_t(Bits), E);
+}
+
+void SuperHMCCodeEmitter::encodeSMExpansion(const MCInst &MI,
+                                            SmallVectorImpl<char> &CB,
+                                            SmallVectorImpl<MCFixup> &Fixups,
+                                            llvm::endianness E) const {
+  const MCRegisterInfo &MRI = *Ctx.getRegisterInfo();
+  // The words of movi and shori with a 6-bit register field at bits 9-4.
+  const uint32_t Movi = 0xcc000000, Shori = 0xc8000000;
+  auto Write = [&](uint32_t Word) {
+    support::endian::write<uint32_t>(CB, Word, E);
+  };
+  auto Spec = [&](const MCExpr *X, int64_t Add, uint16_t S) {
+    if (Add)
+      X = MCBinaryExpr::createAdd(X, MCConstantExpr::create(Add, Ctx), Ctx);
+    return MCSpecifierExpr::create(X, S, Ctx);
+  };
+
+  if (MI.getOpcode() == SH::SM_MOVI32) {
+    // movi high 16 bits, shori low 16 bits.
+    uint32_t Rd = MRI.getEncodingValue(MI.getOperand(0).getReg()) << 4;
+    const MCOperand &MO = MI.getOperand(1);
+    uint32_t Hi = 0, Lo = 0;
+    if (MO.isImm()) {
+      Hi = (uint64_t(MO.getImm()) >> 16) & 0xffff;
+      Lo = uint64_t(MO.getImm()) & 0xffff;
+    } else {
+      addFixup(Fixups, 0, Spec(MO.getExpr(), 0, SH::S_IMM_MEDLOW16),
+               SH::fixup_sh_imm16s, false);
+      addFixup(Fixups, 4, Spec(MO.getExpr(), 0, SH::S_IMM_LOW16),
+               SH::fixup_sh_imm16u, false);
+    }
+    Write(Movi | (Hi << 10) | Rd);
+    Write(Shori | (Lo << 10) | Rd);
+    return;
+  }
+
+  // pta, ptb or pt to another section: r25 gets the offset from the ptrel
+  // (byte 8) to the target, and ptrel adds the PC.
+  assert((MI.getOpcode() == SH::SM_PTA_FAR_L ||
+          MI.getOpcode() == SH::SM_PTA_FAR_U) &&
+         "unknown SHmedia expansion");
+  const uint32_t R25 = 25 << 4;
+  uint32_t Tr = MRI.getEncodingValue(MI.getOperand(0).getReg()) << 4;
+  const MCExpr *Target = MI.getOperand(1).getExpr();
+  addFixup(Fixups, 0, Spec(Target, -8, SH::S_IMM_MEDLOW16), SH::fixup_sh_imm16s,
+           true);
+  addFixup(Fixups, 4, Spec(Target, -4, SH::S_IMM_LOW16), SH::fixup_sh_imm16u,
+           true);
+  Write(Movi | R25);
+  Write(Shori | R25);
+  // ptrel/l is 0x6bf56600, ptrel/u is 0x6bf56400; the source is r25.
+  bool Likely = MI.getOpcode() == SH::SM_PTA_FAR_L;
+  Write((Likely ? 0x6bf56600u : 0x6bf56400u) | Tr);
 }
 
 unsigned
