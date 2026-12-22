@@ -1,0 +1,19 @@
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=j2 --disassemble %s \
+# RUN:   | FileCheck %s
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=j2 --disassemble %s \
+# RUN:   2>&1 >/dev/null | FileCheck %s --check-prefix=J2ERR
+# RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=sh2 --disassemble %s \
+# RUN:   2>&1 >/dev/null | FileCheck %s --check-prefix=SH2ERR
+
+# cas.l is valid on the J2 only. The J2 has shad, but not pref.
+
+# CHECK: cas.l r1,r2,@r0
+0x22 0x13
+# CHECK: shad r3,r4
+0x44 0x3c
+# pref @r3 is not valid on the J2 and on the SH-2.
+0x03 0x83
+
+# J2ERR-COUNT-1: warning: invalid instruction encoding
+# J2ERR-NOT: warning
+# SH2ERR-COUNT-3: warning: invalid instruction encoding

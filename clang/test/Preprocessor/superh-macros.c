@@ -27,6 +27,7 @@
 // The SH-2A is not an SH-2 for the macros, as in GCC.
 // RUN: %clang --target=sheb-unknown-elf -m2a -dM -E -x c /dev/null | not grep -E "__SH2__|__SH2E__"
 // RUN: %clang --target=sh-unknown-elf -m4al -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH4AL,NOFPU
+// RUN: %clang --target=sh-unknown-elf -mj2 -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH2,NOFPU
 // RUN: %clang --target=sh-unknown-elf -mcpu=sh-dsp -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH2,NOFPU
 // RUN: %clang --target=sh-unknown-elf -mcpu=sh3-dsp -dM -E -x c /dev/null | FileCheck %s --check-prefixes=ALL,LE,SH3,NOFPU
 // RUN: %clang --target=sh4-unknown-linux-gnu -dM -E -x c /dev/null | FileCheck %s --check-prefix=LINUX

@@ -671,3 +671,47 @@ void SuperHInstrInfo::expandTogglePR(MachineInstr &MI) const {
   BuildMI(MBB, MI, DL, get(SH::FPSCR_LD)).addReg(T1, RegState::Kill);
   MI.eraseFromParent();
 }
+
+/// cmp/eq #imm,r0 is a compare of r0 with an immediate. Before register
+/// allocation, r0 is a copy of a virtual register just before the compare:
+/// SrcReg is that virtual register. The other compares are not analyzed.
+bool SuperHInstrInfo::analyzeCompare(const MachineInstr &MI, Register &SrcReg,
+                                     Register &SrcReg2, int64_t &Mask,
+                                     int64_t &Value) const {
+  if (MI.getOpcode() != SH::CMPEQri || !MI.getOperand(1).isImm())
+    return false;
+  SrcReg = MI.getOperand(0).getReg();
+  const MachineBasicBlock &MBB = *MI.getParent();
+  if (SrcReg.isPhysical() && MI.getIterator() != MBB.begin()) {
+    const MachineInstr &Copy = *std::prev(MI.getIterator());
+    if (Copy.isCopy() && Copy.getOperand(0).getReg() == SrcReg &&
+        Copy.getOperand(1).getReg().isVirtual())
+      SrcReg = Copy.getOperand(1).getReg();
+  }
+  SrcReg2 = Register();
+  Mask = ~0;
+  Value = MI.getOperand(1).getImm();
+  return true;
+}
+
+/// Remove "cmp/eq #1,r0" when r0 is a copy of a "movt" in the same block and
+/// no instruction between the movt and the compare changes T. Then T after
+/// the compare is the T that movt read. The copy and the movt become dead,
+/// and the dead instruction pass removes them.
+bool SuperHInstrInfo::optimizeCompareInstr(
+    MachineInstr &CmpInstr, Register SrcReg, Register SrcReg2, int64_t Mask,
+    int64_t Value, const MachineRegisterInfo *MRI) const {
+  if (Value != 1 || !SrcReg.isVirtual() || !MRI->hasOneNonDBGUse(SrcReg))
+    return false;
+  MachineBasicBlock &MBB = *CmpInstr.getParent();
+  MachineInstr *Def = MRI->getVRegDef(SrcReg);
+  if (!Def || Def->getOpcode() != SH::MOVT || Def->getParent() != &MBB)
+    return false;
+  const TargetRegisterInfo *TRI = MRI->getTargetRegisterInfo();
+  for (MachineBasicBlock::iterator J = std::next(Def->getIterator());
+       J != CmpInstr.getIterator(); ++J)
+    if (J->modifiesRegister(SH::T, TRI))
+      return false;
+  CmpInstr.eraseFromParent();
+  return true;
+}

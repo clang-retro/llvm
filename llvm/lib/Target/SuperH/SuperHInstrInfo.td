@@ -295,6 +295,15 @@ def MOVCOL : Fn<0x0073, (outs), (ins R0C:$R0, GPR:$Rn), "movco.l\t$R0,@$Rn"> {
 }
 }
 
+// The J-core J2 compare-and-swap: if @r0 equals rm, store rn to @r0 and set
+// T to 1, else set T to 0. rn always gets the old value of @r0.
+let Predicates = [HasJ2], mayLoad = 1, mayStore = 1, hasSideEffects = 1,
+    Defs = [T], Constraints = "$Rn = $Rn_wb" in
+def CASL : Fnm<0x2003, (outs GPR:$Rn_wb), (ins GPR:$Rm, GPR:$Rn, R0C:$R0),
+               "cas.l\t$Rm,$Rn,@$R0"> {
+  bits<0> R0;
+}
+
 //===----------------------------------------------------------------------===//
 // Arithmetic
 //===----------------------------------------------------------------------===//
@@ -337,7 +346,7 @@ def EXTUB : Fnm<0x600c, (outs GPR:$Rn), (ins GPR:$Rm), "extu.b\t$Rm,$Rn">;
 def EXTUW : Fnm<0x600d, (outs GPR:$Rn), (ins GPR:$Rm), "extu.w\t$Rm,$Rn">;
 
 // Compares. They write T.
-let Defs = [T] in {
+let Defs = [T], isCompare = 1 in {
 def CMPEQri : Fi8<0x8800, (outs), (ins R0C:$R0, simm8:$imm),
                   "cmp/eq\t#$imm,$R0"> {
   bits<0> R0;
@@ -664,7 +673,7 @@ def STC_BANK_STM : Fbank<0x4083, (outs GPR:$Rn_wb), (ins BANKR:$Rb, GPR:$Rn),
 
 // Cache and memory control.
 let hasSideEffects = 1 in {
-let Predicates = [HasDynShift] in
+let Predicates = [HasPref] in
 def PREF : Fn<0x0083, (outs), (ins GPR:$Rn), "pref\t@$Rn">;
 let Predicates = [HasSH4] in {
 def OCBI : Fn<0x0093, (outs), (ins GPR:$Rn), "ocbi\t@$Rn">;

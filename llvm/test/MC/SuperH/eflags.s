@@ -20,6 +20,8 @@
 ! RUN:   | llvm-readobj -h - | FileCheck --check-prefix=SH3DSP %s
 ! RUN: llvm-mc -triple=sh4el-unknown-elf -mcpu=sh4al-dsp -filetype=obj %s \
 ! RUN:   -o - | llvm-readobj -h - | FileCheck --check-prefix=SH4ALDSP %s
+! RUN: llvm-mc -triple=sheb-unknown-elf -mcpu=j2 -filetype=obj %s -o - \
+! RUN:   | llvm-readobj -h - | FileCheck --check-prefix=J2 %s
 
 ! e_flags gives the CPU, as GNU as sets it with --isa.
 
@@ -34,4 +36,5 @@
 ! SHDSP: Flags [ (0x4)
 ! SH3DSP: Flags [ (0x5)
 ! SH4ALDSP: Flags [ (0x6)
+! J2: Flags [ (0xE)
 	nop

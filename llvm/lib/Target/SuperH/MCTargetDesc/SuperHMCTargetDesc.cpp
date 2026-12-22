@@ -170,6 +170,8 @@ static unsigned getEFlags(const MCSubtargetInfo &STI) {
     return FPU ? ELF::EF_SH3E : ELF::EF_SH3;
   if (STI.hasFeature(SuperH::FeatureSH2A))
     return FPU ? ELF::EF_SH2A : ELF::EF_SH2A_NOFPU;
+  if (STI.hasFeature(SuperH::FeatureJ2))
+    return ELF::EF_SHJ2;
   if (STI.hasFeature(SuperH::FeatureSH2))
     return FPU ? ELF::EF_SH2E : ELF::EF_SH2;
   return ELF::EF_SH1;

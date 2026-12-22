@@ -75,6 +75,28 @@ direction bit and no address mode shows a wrong name. These 96 words are
 not valid. The assembler and the disassembler do not accept them, and the
 compare script does not use them.
 
+## J2 instructions
+
+The CPU `j2` (J-core J2) has the SH-2 instructions, `shad` and `shld`, and
+`cas.l`. It does not have `pref` or the SH-3 system instructions.
+
+`cas.l rm,rn,@r0` is a compare-and-swap. If the 32-bit word at `@r0` is
+equal to `rm`, the instruction writes `rn` to the word and sets T to 1.
+Else it sets T to 0. In both cases, `rn` gets the old value of the word.
+The encoding is `0010nnnnmmmm0011`. The ELF flag is `EF_SHJ2` (14), as in
+the J2 patch of binutils. GNU `ld` 2.42 without that patch does not accept
+an object with this flag. Link J2 objects with a binutils that has the J2
+patch (for example the binutils of musl-cross-make).
+
+GNU binutils 2.42 does not have the J2. The J2 support of J-core is a patch
+of binutils. For the check, a local GNU binutils 2.42 build gets the
+`cas.l` entry of that patch, in the `sh2a-nofpu-or-sh3-nommu` set. That set
+also has `pref`. The compare script then finds 16 differences, which are
+the 16 `pref` words. All the other words agree, in big-endian and in
+little-endian mode. CI does not do this check, because the CI binutils does
+not have `cas.l`. The tests `llvm/test/MC/SuperH/j2-insns.s` and
+`llvm/test/MC/Disassembler/SuperH/j2.txt` keep the bytes.
+
 ## Checks against GNU binutils
 
 The script `llvm/utils/clang-retro/superh-isa/compare-gnu.py` does the
@@ -109,6 +131,7 @@ SH-2A, it also uses 12 first words of 32-bit instructions, each with all
 | `sh-dsp` | 55,978 | 0 |
 | `sh3-dsp` | 57,149 | 0 |
 | `sh4al-dsp` | 58,385 | 0 |
+| `j2` | 54,520 | 16 (`pref`, refer to [J2 instructions](#j2-instructions)) |
 
 The 32-bit test (12 first words with all 65,536 second words) compares
 1,561,107 instructions for `sh2a` and 1,528,971 for `sh2a-nofpu`, with 0
@@ -151,4 +174,5 @@ value in the field.
 
 The ELF header flags (`e_flags`) give the CPU, with the GNU values
 (`EF_SH1` to `EF_SH4A`, `EF_SH2A`, `EF_SH2A_NOFPU`, `EF_SH_DSP`,
-`EF_SH3_DSP` and `EF_SH4AL_DSP`).
+`EF_SH3_DSP`, `EF_SH4AL_DSP` and `EF_SHJ2`). `llvm-objdump` uses these
+flags to select the CPU of an object.

@@ -107,6 +107,24 @@ The code generator uses the base CPU for `sh-dsp` (SH-2), `sh3-dsp` (SH-3)
 and `sh4al-dsp` (SH-4A with no FPU). It does not use the DSP instructions.
 The object file has the DSP ELF flags.
 
+## J2 atomic operations
+
+On the J2, the atomic operations of 32 bits and less are instructions, not
+library calls:
+
+- An aligned load or store is atomic. It is a usual `mov`.
+- A 32-bit compare-and-swap is one `cas.l`. The address goes in `r0`.
+  `cas.l` sets T, so the success bit is `movt` with no compare.
+- A read-modify-write operation (for example `atomicrmw add`) is a loop:
+  a `cas.l` and a `bf` to the start of the loop. The atomic expand pass
+  makes the loop. The peephole pass removes `movt` and `cmp/eq #1,r0`
+  before the branch, because T is already the result of `cas.l`.
+- An 8-bit or 16-bit operation uses `cas.l` on the aligned 32-bit word,
+  with a mask.
+
+A fence only stops the compiler from moving memory operations, as on the
+other CPUs.
+
 ## SH-2A
 
 On the SH-2A, the code generator uses these instructions:

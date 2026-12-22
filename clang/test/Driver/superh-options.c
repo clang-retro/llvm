@@ -19,6 +19,7 @@
 // RUN: %clang --target=sh-unknown-elf -m4a-nofpu -### -c %s 2>&1 | FileCheck %s --check-prefix=M4ANOFPU
 // RUN: %clang --target=sh-unknown-elf -m4a-single-only -### -c %s 2>&1 | FileCheck %s --check-prefix=M4ASONLY
 // RUN: %clang --target=sh-unknown-elf -m4al -### -c %s 2>&1 | FileCheck %s --check-prefix=M4AL
+// RUN: %clang --target=sheb-unknown-elf -mj2 -### -c %s 2>&1 | FileCheck %s --check-prefix=MJ2
 // RUN: %clang --target=sh-unknown-elf -m3 -m4 -### -c %s 2>&1 | FileCheck %s --check-prefix=M4
 // RUN: %clang --target=sh-unknown-elf -mcpu=sh7750 -### -c %s 2>&1 | FileCheck %s --check-prefix=SH7750
 // RUN: %clang --target=sh4-unknown-elf -### -c %s 2>&1 | FileCheck %s --check-prefix=TRIPLE
@@ -42,6 +43,7 @@
 // M4A: "-target-cpu" "sh4a"
 // M4ANOFPU: "-target-cpu" "sh4a-nofpu"
 // M4AL: "-target-cpu" "sh4al-dsp"
+// MJ2: "-target-cpu" "j2"
 // M4AL-NOT: "-target-feature"
 // M4ASONLY: "-target-cpu" "sh4a" "-target-feature" "+fpu-single-only"
 // SH7750: "-target-cpu" "sh7750"

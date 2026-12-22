@@ -19,17 +19,19 @@ objdump and with llvm-objdump. The text at each address must be the same.
 Then it assembles the GNU text with GNU as and with llvm-mc. The bytes must
 be the same. The exit status is 1 if there is a difference.
 
-The script needs sh4-linux-gnu-as, sh4-linux-gnu-objdump and
-sh4-linux-gnu-objcopy (package binutils-sh4-linux-gnu).
+The script needs sh4-linux-gnu-as and sh4-linux-gnu-objdump (package
+binutils-sh4-linux-gnu). The environment variable GNU_PREFIX can give
+another prefix, for example a binutils with the J2 instructions.
 """
 import argparse
 import os
 import re
+import struct
 import subprocess
 import sys
 import tempfile
 
-GNU = 'sh4-linux-gnu-'
+GNU = os.environ.get('GNU_PREFIX', 'sh4-linux-gnu-')
 # The first words of the 32-bit SH-2A instructions for the w32 mode: the
 # moves with a 12-bit displacement (3nm1), the bit operations (3n?9, with a
 # valid and a not valid bit 7), movi20 and movi20s (0n?0, 0n?1).
@@ -120,10 +122,29 @@ def disassemble(cmd):
 
 
 def text_bytes(obj, out):
-    """Return the bytes of the .text section of obj."""
-    run([GNU + 'objcopy', '-O', 'binary', '-j', '.text', obj, out])
-    with open(out, 'rb') as f:
-        return f.read()
+    """Return the bytes of the .text section of the ELF32 object obj.
+
+    The script reads the section itself, so that a GNU objcopy that does not
+    know the e_flags value of the object (for example the J2) is not needed.
+    out is not used.
+    """
+    with open(obj, 'rb') as f:
+        data = f.read()
+    end = '<' if data[5] == 1 else '>'
+    shoff, = struct.unpack_from(end + 'I', data, 0x20)
+    shentsize, shnum, shstrndx = struct.unpack_from(end + 'HHH', data, 0x2e)
+
+    def section(i):
+        """Return (name offset, file offset, size) of section i."""
+        h = struct.unpack_from(end + 'IIIIII', data, shoff + i * shentsize)
+        return h[0], h[4], h[5]
+
+    _, stroff, _ = section(shstrndx)
+    for i in range(shnum):
+        name, off, size = section(i)
+        if data[stroff + name:stroff + name + 6] == b'.text\0':
+            return data[off:off + size]
+    return b''
 
 
 def main():

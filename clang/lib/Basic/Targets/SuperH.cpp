@@ -38,6 +38,7 @@ static constexpr SHCPUInfo CPUInfo[] = {
     {{"generic"}, 1, false, false, false, FK::None},
     {{"sh1"}, 1, false, false, false, FK::None},
     {{"sh2"}, 2, false, false, false, FK::None},
+    {{"j2"}, 2, false, false, false, FK::None},
     {{"sh2e"}, 2, false, false, false, FK::Single},
     {{"sh2a"}, 2, false, true, false, FK::Double},
     {{"sh2a-nofpu"}, 2, false, true, false, FK::None},
