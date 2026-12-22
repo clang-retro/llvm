@@ -110,8 +110,9 @@ const locale::category locale::time;
 const locale::category locale::messages;
 const locale::category locale::all;
 
-#if defined(__I86__)
-// The 8086 keeps a locale's facets in a plain array that grows with malloc.
+#if _LIBCPP_LAZY_CLASSIC_FACETS
+// The small targets (see _LIBCPP_LAZY_CLASSIC_FACETS) keep a locale's facets
+// in a plain array that grows with malloc.
 // vector with __sso_allocator costs about 600 bytes of code in every program
 // that writes to a stream, and these few operations are all __imp needs.
 class __facet_table {
@@ -160,7 +161,7 @@ public:
 
 class _LIBCPP_HIDDEN locale::__imp : public facet {
   enum { N = 30 };
-#if defined(__I86__)
+#if _LIBCPP_LAZY_CLASSIC_FACETS
   __facet_table facets_;
 #else
   vector<facet*, __sso_allocator<facet*, N> > facets_;

@@ -17,18 +17,20 @@
 #include <fstream>
 #include <istream>
 
-// The standard stream objects are defined in iostream.cpp. On i8086 the wide
-// ones are in wiostream.cpp instead, so that a program that does not use them
-// does not link them and the wide character facets they need.
-#if _LIBCPP_HAS_WIDE_CHARACTERS && defined(__I86__)
+// The standard stream objects are defined in iostream.cpp. On the small
+// targets, where the classic locale makes its facets on first use (i8086 and
+// the CD-i, see _LIBCPP_LAZY_CLASSIC_FACETS), the wide ones are in wiostream.cpp
+// instead, so that a program that does not use them does not link them and
+// the wide character facets they need.
+#if _LIBCPP_HAS_WIDE_CHARACTERS && _LIBCPP_LAZY_CLASSIC_FACETS
 #  define _LIBCPP_SEPARATE_WIDE_STREAMS 1
 #else
 #  define _LIBCPP_SEPARATE_WIDE_STREAMS 0
 #endif
 
-// cin is in cin.cpp on i8086, for the same reason: a program that only writes
-// does not link the input stream buffer or the reading it does.
-#if defined(__I86__)
+// cin is in cin.cpp on the same targets, for the same reason: a program that
+// only writes does not link the input stream buffer or the reading it does.
+#if _LIBCPP_LAZY_CLASSIC_FACETS
 #  define _LIBCPP_SEPARATE_CIN 1
 #else
 #  define _LIBCPP_SEPARATE_CIN 0
