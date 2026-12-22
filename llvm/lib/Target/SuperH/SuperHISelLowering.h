@@ -299,8 +299,9 @@ private:
   /// for the arguments that SHmedia code generation does not support yet.
   void analyzeSHmediaArguments(CCState &State, ArrayRef<MVT> VTs,
                                ArrayRef<ISD::ArgFlagsTy> Flags,
-                               ArrayRef<unsigned> OrigIdx, const SDLoc &DL,
-                               SelectionDAG &DAG) const;
+                               ArrayRef<unsigned> OrigIdx, ArrayRef<bool> Named,
+                               const SDLoc &DL, SelectionDAG &DAG,
+                               SH5Plan &Plan) const;
 
   /// Copy the arguments of an SHmedia function out of the registers and
   /// the stack.

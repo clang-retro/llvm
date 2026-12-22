@@ -500,6 +500,8 @@ void SuperHDAGToDAGISel::selectSMSymbol(SDNode *N) {
     if (auto *B = dyn_cast<BlockAddressSDNode>(N))
       return CurDAG->getTargetBlockAddress(B->getBlockAddress(), MVT::i32,
                                            B->getOffset(), Flag);
+    if (auto *JT = dyn_cast<JumpTableSDNode>(N))
+      return CurDAG->getTargetJumpTable(JT->getIndex(), MVT::i32, Flag);
     auto *CP = cast<ConstantPoolSDNode>(N);
     if (CP->isMachineConstantPoolEntry())
       return CurDAG->getTargetConstantPool(CP->getMachineCPVal(), MVT::i32,
@@ -552,6 +554,7 @@ bool SuperHDAGToDAGISel::selectSHmedia(SDNode *N) {
   case ISD::ExternalSymbol:
   case ISD::BlockAddress:
   case ISD::ConstantPool:
+  case ISD::JumpTable:
     selectSMSymbol(N);
     return true;
   case ISD::FrameIndex: {

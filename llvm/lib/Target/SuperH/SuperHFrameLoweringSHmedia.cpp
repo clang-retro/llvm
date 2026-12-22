@@ -59,13 +59,18 @@ void SuperHSHmediaFrameLowering::adjustStack(MachineBasicBlock &MBB,
 }
 
 /// Emit the prologue: allocate the frame, then (after the stores of the
-/// callee-saved registers) set the frame pointer.
+/// callee-saved registers) set the frame pointer. The frame size is a
+/// multiple of 8, also in a leaf function: ld.q and st.q need 8-byte
+/// aligned addresses, and the stack slots are aligned from the incoming
+/// stack pointer. The frame indexes are replaced after this.
 void SuperHSHmediaFrameLowering::emitPrologue(MachineFunction &MF,
                                               MachineBasicBlock &MBB) const {
   const SuperHInstrInfo &TII = *STI.getInstrInfo();
+  MachineFrameInfo &MFI = MF.getFrameInfo();
+  MFI.setStackSize(alignTo(MFI.getStackSize(), getStackAlign()));
   MachineBasicBlock::iterator MBBI = MBB.begin();
   DebugLoc DL;
-  adjustStack(MBB, MBBI, DL, -(int64_t)MF.getFrameInfo().getStackSize(),
+  adjustStack(MBB, MBBI, DL, -(int64_t)MFI.getStackSize(),
               /*UseR1=*/true, MachineInstr::FrameSetup);
 
   // Go past the stores of the callee-saved registers.

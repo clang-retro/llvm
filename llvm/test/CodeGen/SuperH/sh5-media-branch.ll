@@ -176,48 +176,44 @@ done:
   ret i32 %r
 }
 
+; A switch with five or more cases uses a jump table: the entries are the
+; addresses of the blocks, and "ptabs" and "blink" jump to the entry.
 define i32 @switch(i32 %a) {
 ; CHECK-LABEL: switch:
 ; CHECK:       ! %bb.0: ! %entry
-; CHECK-NEXT:    movi 2,r0
-; CHECK-NEXT:    pt .LBB9_1,tr0
-; CHECK-NEXT:    bge r0,r2,tr0
-; CHECK-NEXT:  ! %bb.4: ! %entry
-; CHECK-NEXT:    pt .LBB9_9,tr0
-; CHECK-NEXT:    beqi r2,3,tr0
-; CHECK-NEXT:  ! %bb.5: ! %entry
-; CHECK-NEXT:    pt .LBB9_10,tr0
-; CHECK-NEXT:    beqi r2,4,tr0
-; CHECK-NEXT:  ! %bb.6: ! %entry
-; CHECK-NEXT:    pt .LBB9_11,tr0
-; CHECK-NEXT:    bnei r2,5,tr0
-; CHECK-NEXT:  ! %bb.7: ! %b5
-; CHECK-NEXT:    movi 59,r2
-; CHECK-NEXT:    ptabs r18,tr0
+; CHECK-NEXT:    addi.l r2,-1,r0
+; CHECK-NEXT:    movi 4,r1
+; CHECK-NEXT:    pt .LBB9_7,tr0
+; CHECK-NEXT:    bgtu r0,r1,tr0
+; CHECK-NEXT:  ! %bb.1: ! %entry
+; CHECK-NEXT:    movi ((.LJTI9_0 >> 16) & 65535),r1
+; CHECK-NEXT:    shlli.l r0,2,r0
+; CHECK-NEXT:    shori (.LJTI9_0 & 65535),r1
+; CHECK-NEXT:    add.l r1,r0,r0
+; CHECK-NEXT:    ld.l r0,0,r0
+; CHECK-NEXT:    ptabs r0,tr0
 ; CHECK-NEXT:    blink tr0,r63
-; CHECK-NEXT:  .LBB9_1: ! %entry
-; CHECK-NEXT:    pt .LBB9_8,tr0
-; CHECK-NEXT:    beqi r2,1,tr0
-; CHECK-NEXT:  ! %bb.2: ! %entry
-; CHECK-NEXT:    pt .LBB9_11,tr0
-; CHECK-NEXT:    bnei r2,2,tr0
-; CHECK-NEXT:  ! %bb.3: ! %b2
-; CHECK-NEXT:    movi 21,r2
-; CHECK-NEXT:    ptabs r18,tr0
-; CHECK-NEXT:    blink tr0,r63
-; CHECK-NEXT:  .LBB9_9: ! %b3
-; CHECK-NEXT:    movi 37,r2
-; CHECK-NEXT:    ptabs r18,tr0
-; CHECK-NEXT:    blink tr0,r63
-; CHECK-NEXT:  .LBB9_10: ! %b4
-; CHECK-NEXT:    movi 44,r2
-; CHECK-NEXT:    ptabs r18,tr0
-; CHECK-NEXT:    blink tr0,r63
-; CHECK-NEXT:  .LBB9_8: ! %b1
+; CHECK-NEXT:  .LBB9_2: ! %b1
 ; CHECK-NEXT:    movi 10,r2
 ; CHECK-NEXT:    ptabs r18,tr0
 ; CHECK-NEXT:    blink tr0,r63
-; CHECK-NEXT:  .LBB9_11: ! %d
+; CHECK-NEXT:  .LBB9_6: ! %b5
+; CHECK-NEXT:    movi 59,r2
+; CHECK-NEXT:    ptabs r18,tr0
+; CHECK-NEXT:    blink tr0,r63
+; CHECK-NEXT:  .LBB9_4: ! %b3
+; CHECK-NEXT:    movi 37,r2
+; CHECK-NEXT:    ptabs r18,tr0
+; CHECK-NEXT:    blink tr0,r63
+; CHECK-NEXT:  .LBB9_5: ! %b4
+; CHECK-NEXT:    movi 44,r2
+; CHECK-NEXT:    ptabs r18,tr0
+; CHECK-NEXT:    blink tr0,r63
+; CHECK-NEXT:  .LBB9_3: ! %b2
+; CHECK-NEXT:    movi 21,r2
+; CHECK-NEXT:    ptabs r18,tr0
+; CHECK-NEXT:    blink tr0,r63
+; CHECK-NEXT:  .LBB9_7: ! %d
 ; CHECK-NEXT:    add r63,r63,r2
 ; CHECK-NEXT:    ptabs r18,tr0
 ; CHECK-NEXT:    blink tr0,r63
