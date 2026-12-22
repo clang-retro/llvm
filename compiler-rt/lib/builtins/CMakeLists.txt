@@ -1160,6 +1160,12 @@ set(sh3_SOURCES
   ${GENERIC_SOURCES}
 )
 set(sh4_SOURCES ${sh3_SOURCES})
+# The SH-5 in SHcompact mode: the SH-3 routines and the SHcompact call
+# trampolines (SHmedia code).
+set(sh5_SOURCES
+  superh/sh5_trampolines.S
+  ${sh3_SOURCES}
+)
 
 add_custom_target(builtins)
 set_target_properties(builtins PROPERTIES FOLDER "compiler-rt/Metatargets")

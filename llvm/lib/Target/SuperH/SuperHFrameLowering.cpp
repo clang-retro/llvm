@@ -146,6 +146,45 @@ void SuperHFrameLowering::emitPrologue(MachineFunction &MF,
               MCCFIInstruction::createDefCfaRegister(
                   nullptr, MRI->getDwarfRegNum(SH::R14, true)));
   }
+
+  if (uint32_t Cookie = FuncInfo->getSH5IncomingCookie())
+    emitSH5IncomingArgs(MBB, MBBI, DL, StackSize - VASize, Cookie);
+}
+
+/// Call the SH-5 incoming-argument trampoline: MACL is the save area (at
+/// AreaOffset from r15), MACH is the cookie. The trampoline stores the
+/// 64-bit argument registers in the area before the body reads them.
+void SuperHFrameLowering::emitSH5IncomingArgs(MachineBasicBlock &MBB,
+                                              MachineBasicBlock::iterator MBBI,
+                                              const DebugLoc &DL,
+                                              int64_t AreaOffset,
+                                              uint32_t Cookie) const {
+  const SuperHInstrInfo &TII = *STI.getInstrInfo();
+  auto F = MachineInstr::FrameSetup;
+  // r0 is not an argument register.
+  TII.addFrameOffset(MBB, MBBI, DL, SH::R0, SH::R15, AreaOffset);
+  MBB.back().setFlag(F);
+  BuildMI(MBB, MBBI, DL, TII.get(SH::MACL_LD))
+      .addReg(SH::R0, RegState::Kill)
+      .setMIFlag(F);
+  TII.loadImmediate(MBB, MBBI, DL, SH::R0, SignExtend64<32>(Cookie), F);
+  BuildMI(MBB, MBBI, DL, TII.get(SH::MACH_LD))
+      .addReg(SH::R0, RegState::Kill)
+      .setMIFlag(F);
+  TII.loadSymbolAddress(MBB, MBBI, DL, SH::R0, "__GCC_shcompact_incoming_args",
+                        F);
+  // The trampoline changes r2-r9 and the area; it keeps all the other
+  // registers except r0, MACH, MACL and PR.
+  auto Call = BuildMI(MBB, MBBI, DL, TII.get(SH::JSR))
+                  .addReg(SH::R0, RegState::Kill)
+                  .setMIFlag(F);
+  for (MCPhysReg R :
+       {SH::R2, SH::R3, SH::R4, SH::R5, SH::R6, SH::R7, SH::R8, SH::R9}) {
+    Call.addReg(R, RegState::Implicit);
+    Call.addReg(R, RegState::ImplicitDefine);
+  }
+  Call.addReg(SH::MACH, RegState::Implicit | RegState::Kill);
+  Call.addReg(SH::MACL, RegState::Implicit | RegState::Kill);
 }
 
 /// Emit the epilogue: restore the stack pointer to the pushed registers.
@@ -167,16 +206,20 @@ void SuperHFrameLowering::emitEpilogue(MachineFunction &MF,
   unsigned VASize = FuncInfo->getVarArgsAreaSize();
   unsigned CSSize = FuncInfo->getCalleeSavedSize() + VASize;
 
+  // The scratch register: r0 and r1 hold the result, so r3 is free. On the
+  // SH-5, r2 and r3 hold the result and r0 holds the address of the return
+  // trampoline, so r1 is free.
+  Register Scratch = STI.hasSH5() ? SH::R1 : SH::R3;
+
   // Free the save area of the unnamed argument registers after the pops.
-  adjustSP(MBB, MBB.getFirstTerminator(), DL, VASize, SH::R3,
+  adjustSP(MBB, MBB.getFirstTerminator(), DL, VASize, Scratch,
            MachineInstr::FrameDestroy);
 
   if (hasFP(MF))
     BuildMI(MBB, MBBI, DL, TII.get(SH::MOVrr), SH::R15)
         .addReg(SH::R14)
         .setMIFlag(MachineInstr::FrameDestroy);
-  // r0 and r1 hold the return value; r3 is free.
-  adjustSP(MBB, MBBI, DL, StackSize - CSSize, SH::R3,
+  adjustSP(MBB, MBBI, DL, StackSize - CSSize, Scratch,
            MachineInstr::FrameDestroy);
 }
 
@@ -187,6 +230,9 @@ void SuperHFrameLowering::determineCalleeSaves(MachineFunction &MF,
   TargetFrameLowering::determineCalleeSaves(MF, SavedRegs, RS);
   if (hasFP(MF))
     SavedRegs.set(SH::R14);
+  // The prologue calls the SH-5 incoming-argument trampoline.
+  if (MF.getInfo<SuperHFunctionInfo>()->getSH5IncomingCookie())
+    SavedRegs.set(SH::PR);
 }
 
 /// Put the save slots in the order of the pushes, from the incoming stack

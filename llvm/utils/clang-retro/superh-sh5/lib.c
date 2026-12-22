@@ -24,3 +24,12 @@ void putstr(const char *s) {
     n++;
   sys_write(1, s, n);
 }
+
+/// Copy N bytes from S to D. GCC calls memcpy to copy structures.
+void *memcpy(void *d, const void *s, unsigned n) {
+  char *p = d;
+  const char *q = s;
+  while (n--)
+    *p++ = *q++;
+  return d;
+}

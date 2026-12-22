@@ -45,10 +45,11 @@ public:
   }
 
   /// Returns the va_list kind: the GCC structure if the CPU has an FPU,
-  /// else void *.
+  /// else void *. On the SH-5, va_list is void * (a pointer to 8-byte
+  /// slots).
   BuiltinVaListKind getBuiltinVaListKind() const override {
-    return FPU != FPUKind::None ? TargetInfo::SuperHBuiltinVaList
-                                : TargetInfo::VoidPtrBuiltinVaList;
+    return FPU != FPUKind::None && ISA != 5 ? TargetInfo::SuperHBuiltinVaList
+                                            : TargetInfo::VoidPtrBuiltinVaList;
   }
 
   /// Returns the default clobbers of inline asm.

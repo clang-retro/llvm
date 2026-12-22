@@ -33,6 +33,11 @@ public:
   void emitPrologue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
   void emitEpilogue(MachineFunction &MF, MachineBasicBlock &MBB) const override;
 
+  /// Call the SH-5 incoming-argument trampoline from the prologue.
+  void emitSH5IncomingArgs(MachineBasicBlock &MBB,
+                           MachineBasicBlock::iterator MBBI, const DebugLoc &DL,
+                           int64_t AreaOffset, uint32_t Cookie) const;
+
   /// Add r14 to the saved registers when the function has a frame pointer.
   void determineCalleeSaves(MachineFunction &MF, BitVector &SavedRegs,
                             RegScavenger *RS) const override;

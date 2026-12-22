@@ -32,8 +32,13 @@ class SuperHFunctionInfo : public MachineFunctionInfo {
   /// The size of the callee-saved register area.
   unsigned CalleeSavedSize = 0;
   /// The size of the area just below the incoming stack pointer that holds
-  /// the unnamed r4-r7 of a variable-argument function without an FPU.
+  /// the unnamed r4-r7 of a variable-argument function without an FPU. On
+  /// the SH-5, the area holds the argument registers that the
+  /// incoming-argument trampoline stores.
   unsigned VarArgsAreaSize = 0;
+  /// The SH-5 cookie of the incoming-argument trampoline, or 0 if the
+  /// prologue does not call the trampoline.
+  uint32_t SH5IncomingCookie = 0;
   /// The virtual register that holds the address of the GOT, or 0.
   Register GlobalBaseReg;
 
@@ -59,6 +64,8 @@ public:
   void setCalleeSavedSize(unsigned S) { CalleeSavedSize = S; }
   unsigned getVarArgsAreaSize() const { return VarArgsAreaSize; }
   void setVarArgsAreaSize(unsigned S) { VarArgsAreaSize = S; }
+  uint32_t getSH5IncomingCookie() const { return SH5IncomingCookie; }
+  void setSH5IncomingCookie(uint32_t C) { SH5IncomingCookie = C; }
   Register getGlobalBaseReg() const { return GlobalBaseReg; }
   void setGlobalBaseReg(Register R) { GlobalBaseReg = R; }
 };

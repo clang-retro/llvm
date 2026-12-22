@@ -557,6 +557,13 @@ let isReturn = 1, isTerminator = 1, isBarrier = 1, hasDelaySlot = 1,
     NoDelaySlot = 1, hasSideEffects = 0 in
 def RTS : F0<0x000b, (outs), (ins), "rts">;
 
+// jmp @r0 as a return: an SH-5 SHcompact function with a 64-bit result
+// returns through the return trampoline, which reads PR. Thus the delay
+// slot can restore PR.
+let isReturn = 1, isTerminator = 1, isBarrier = 1, hasDelaySlot = 1,
+    NoDelaySlot = 1, hasSideEffects = 0, isCodeGenOnly = 1, Uses = [R0] in
+def RETJMP : F0<0x402b, (outs), (ins), "jmp\t@r0">;
+
 //===----------------------------------------------------------------------===//
 // System control
 //===----------------------------------------------------------------------===//

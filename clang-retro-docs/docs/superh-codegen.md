@@ -159,17 +159,86 @@ mode of the SH-5, with the 32-bit SH-5 ABI of GCC 6 (`sh64-elf
 | FPU mode | `FPSCR.PR` is 0 (single precision) at function boundaries, as with `-m4-single`. |
 | Addresses | No `@(r0,rn)` addressing. The SH-5 adds the two 64-bit registers, so the sum of two 32-bit values can be outside the address space. GCC does the same. |
 
-GCC passes some values in the 64-bit registers through call trampolines
-in `libgcc` (`__GCC_shcompact_call_trampoline`,
-`__GCC_shcompact_incoming_args` and `__GCC_shcompact_return_trampoline`).
-These cases are 64-bit integers, structures, variable arguments, a
-`double` in a general register (with no FPU, or after six `double`
-arguments) and 64-bit results. clang does not make these calls yet. It
-gives the error "SH-5 SHcompact: ... is not supported yet".
+### SHcompact trampolines
+
+SHcompact code can only write the low 32 bits of a register. The SH-5 ABI
+passes some values in the full 64-bit registers: a `long long`, a `double`
+in a general register (with no FPU, after six `double` arguments, or as a
+variable argument), a structure, and a 64-bit result. SHcompact code moves
+these values through memory, and three SHmedia routines move them between
+memory and the 64-bit registers. The routines have the names and the
+interface that GCC uses, so objects from GCC and from clang can use the
+same routines.
+
+| Routine | Use |
+| --- | --- |
+| `__GCC_shcompact_call_trampoline` | The caller puts the callee in `r0` and the cookie in `r1`, then calls the routine. The routine loads the registers that the cookie names and jumps to the callee. With bit 0 of the cookie, it keeps the return address in `r10` and splits the 64-bit result into `r2` and `r3`. Thus such a call changes `r10`. |
+| `__GCC_shcompact_incoming_args` | The prologue puts the cookie in `MACH` and the address of a save area in `MACL`, then calls the routine. The routine stores the registers that the cookie names in the save area. It changes only `r0`, `MACH`, `MACL` and `PR`. |
+| `__GCC_shcompact_return_trampoline` | A function with a 64-bit result puts it in `r2` and `r3` and jumps to the routine (`jmp @r0`) after its epilogue. The routine joins the two words into the 64-bit `r2` and returns to `PR`. |
+
+On a big-endian CPU, the high word is in `r2`. On a little-endian CPU, the
+low word is in `r2`.
+
+The cookie has a field for each argument register:
+
+| Bits | Field |
+| --- | --- |
+| 31-29, 28-26, 25-23, 22-20 | `r2`, `r3`, `r4`, `r5` (3 bits) |
+| 19-16, 15-12, 11-8, 7-4 | `r6`, `r7`, `r8`, `r9` (4 bits) |
+| 3-1 | N: the last N argument registers come from the stack (call) or go to the stack (incoming). |
+| 0 | Split or join a 64-bit result. |
+
+| Field value | Call trampoline | Incoming-argument routine |
+| --- | --- | --- |
+| 0 | No change. | No change. |
+| 1 | Load the register from the stack (pop 8 bytes). | Store the register after the groups. |
+| 2 | The register holds an address. Put the address + 8 in the next register, then load the register from the address. | Store the register. It is a part of a group that continues in the next register. |
+| 3 | The register holds an address. Load the register from it. | Store the register. It is the last part of a group. |
+| 4 + k | Copy the register from `dr(2k)` (GCC calls to functions without a prototype only). | Not used. |
+
+The incoming-argument routine stores each register in 8 bytes, from the
+start of the save area: first the groups (fields 2 and 3; the first
+register of a group gets the address of the group), then the registers with
+field 1, then the last N registers. Thus the registers with field 1 and the
+last N registers are just below the stack arguments, as if the caller had
+pushed them.
+
+clang uses the cookies as follows:
+
+- A value of more than 4 bytes in general registers goes as a memory image.
+  The caller writes the image to a frame object (aligned to 8 bytes) and
+  puts its address in the first register (fields 2, ..., 2, 3). The callee
+  uses the same fields: it gets the address of the stored words.
+- A structure that goes partly in registers: the caller writes the first
+  words to a frame object (fields 2, ..., 2, 3) and the other words to the
+  first stack slots. The callee stores the registers with N, so the
+  structure is one block below the stack part.
+- A function with variable arguments stores the unnamed argument registers
+  with N. `va_list` is a pointer to the 8-byte slots. A value of less than 8
+  bytes is at the end of its slot on a big-endian CPU.
+- A structure of 8 bytes or less goes as an integer that holds its bytes
+  (clang gives it an integer type of its size). Thus it is at the low end of
+  the 64-bit register. A structure with one `float` or `double` member goes
+  like the member. A larger structure is returned in memory.
+
+The routines are in `compiler-rt/lib/builtins/superh/sh5_trampolines.S`.
+They are our own code. They do not come from `libgcc`. The interface comes
+from the GCC compiler (`gcc/config/sh/sh.h`, the description of
+`call_cookie`) and from tests against GCC objects. Link the routines with
+each SH-5 program, for example as a part of the compiler-rt builtins
+(architecture `sh5`).
+
+Limits:
+
+- Calls to functions without a prototype do not copy `float` and `double`
+  arguments to the general registers, as GCC does (field 4 + k).
+- Complex numbers are not checked against GCC.
 
 To check the ABI, `llvm/utils/clang-retro/superh-sh5` builds random
-argument lists with GCC 6.5 and with clang, links them in each mix and
-runs them in the GNU SH-5 simulator. Refer to [Tests](#tests).
+argument lists with GCC 6.5 and with clang, links them in each mix with
+the trampolines and runs them in the GNU SH-5 simulator. The lists have
+integers, `long long`, pointers, `float`, `double`, structures of 1 to 40
+bytes and variable arguments. Refer to [Tests](#tests).
 
 ## Passes
 
