@@ -2690,6 +2690,8 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
   }
 
   config->lldmapFile = getMapFile(args, OPT_lldmap, OPT_lldmap_file);
+  if (auto *arg = args.getLastArg(OPT_lldlayout))
+    config->layoutFile = arg->getValue();
   config->mapFile = getMapFile(args, OPT_map, OPT_map_file);
 
   if (config->mapFile != "" && args.hasArg(OPT_map_info)) {

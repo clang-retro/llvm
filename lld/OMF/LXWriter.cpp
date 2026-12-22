@@ -43,6 +43,7 @@
 #include "Config.h"
 #include "ExeFile.h"
 #include "LX.h"
+#include "LXImage.h"
 #include "lld/Common/CommonLinkerContext.h"
 #include "lld/Common/Driver.h"
 #include "lld/Common/ErrorHandler.h"
@@ -73,62 +74,9 @@ using namespace lld;
 using namespace lld::omf;
 
 namespace {
-constexpr uint32_t pageSize = 4096;
-/// The size of the LE and LX headers that JWlink writes.
-constexpr uint32_t headerSize = 0xc4;
+constexpr uint32_t pageSize = lxPageSize;
 /// The base address of the first object.
 constexpr uint32_t imageBase = 0x10000;
-
-// Object flags.
-constexpr uint32_t objRead = 0x0001, objWrite = 0x0002, objExec = 0x0004,
-                   objShared = 0x0020, objAlias16 = 0x1000, objBig = 0x2000;
-
-// Module flags.
-constexpr uint32_t modInitInstance = 0x00000004,
-                   modNoInternalFixups = 0x00000010,
-                   modNotWindowCompat = 0x00000100,
-                   modWindowCompat = 0x00000200, modWindowApi = 0x00000300,
-                   modLibrary = 0x00008000, modTermInstance = 0x40000000;
-
-// Fixup source types and target flags.
-constexpr uint8_t srcSel16 = 0x02, srcFar16 = 0x03, srcOffset16 = 0x05,
-                  srcOffset32 = 0x07, srcRel32 = 0x08;
-constexpr uint8_t tgtInternal = 0x00, tgtImportOrdinal = 0x01,
-                  tgtImportName = 0x02, tgtAdditive = 0x04, tgtOffset32 = 0x10,
-                  tgtAdditive32 = 0x20, tgtObject16 = 0x40, tgtOrdinal8 = 0x80;
-
-/// An object of the output: one PT_LOAD segment of the ELF executable.
-struct LXObject {
-  uint32_t addr;    ///< The base address.
-  uint32_t memSize; ///< The size in memory.
-  uint32_t flags;
-  ArrayRef<uint8_t> data; ///< The bytes in the file.
-  uint32_t firstPage = 0; ///< The number of its first page, from 1.
-  uint32_t pages = 0;
-};
-
-/// A fixup, before it is written as a record.
-struct Fixup {
-  uint32_t addr;  ///< The address of the location.
-  uint8_t source; ///< srcOffset32, srcRel32, srcOffset16, srcSel16 or srcFar16.
-  /// Internal: the object, from 1. Import: the module, from 1.
-  uint16_t target;
-  /// Internal: the offset in the object. Import: the ordinal, or the offset
-  /// of the name in the import procedure table.
-  uint32_t value;
-  const Import *import = nullptr;
-  int32_t additive = 0; ///< Import: the value to add to the address.
-};
-
-/// An entry of the entry table: an export.
-struct LXExport {
-  StringRef name;
-  uint16_t ordinal;
-  uint16_t object;
-  uint32_t offset;
-  bool resident;
-  bool isPrivate;
-};
 
 /// The 16-bit code of OMF objects in the inputs: in the OS/2 SDK, the
 /// members of libos2.a that call the 16-bit Vio, Kbd and Mou functions.
@@ -193,7 +141,7 @@ void Code16::add(MemoryBufferRef mb, StringRef name) {
 
 /// Reads the ELF executable that the ELF linker wrote and writes it as an
 /// LE or LX file.
-class LXWriter {
+class LXWriter : public LXImage {
 public:
   LXWriter(const ELF32LEFile &elf, ArrayRef<Import> imports,
            ArrayRef<StringRef> drectveExports, Code16 &code16)
@@ -205,7 +153,6 @@ public:
 
 private:
   bool isLX() const { return ctx.arg.format == OutputFormat::LX; }
-  uint16_t objectOf(uint32_t addr) const;
   void readObjects();
   void readSymbols();
   void readFixups();
@@ -214,8 +161,7 @@ private:
   void readOutputDrectve();
   void markCode16();
   void addCode16Fixups();
-  uint16_t moduleIndex(const Import &imp);
-  void write();
+  LXHeader header() const;
 
   const ELF32LEFile &elf;
   ArrayRef<StringRef> drectveExports;
@@ -226,32 +172,11 @@ private:
   /// of the archive members too.
   std::vector<std::string> outputExports;
   StringMap<const Import *> importMap;
-  std::vector<LXObject> objects;
   /// The symbols of the output: name, value, section index.
   std::vector<std::tuple<StringRef, uint32_t, uint16_t>> symbols;
   StringMap<uint32_t> symbolIndex;
-  std::vector<Fixup> fixups;
-  std::vector<LXExport> exports;
-  /// The modules of the imports that the program uses, in order of use.
-  MapVector<StringRef, uint16_t> modules;
-  /// The import procedure table: the names of imports by name.
-  Buffer procNames;
-  StringMap<uint32_t> procNameOffsets;
 };
 } // namespace
-
-/// The object that holds an address, from 1, or 0 if none does. An address
-/// at the end of an object is in it, so that a symbol at the end of the
-/// data (such as the top of the stack) has an object.
-uint16_t LXWriter::objectOf(uint32_t addr) const {
-  for (auto [i, obj] : llvm::enumerate(objects))
-    if (addr >= obj.addr && addr < obj.addr + obj.memSize)
-      return i + 1;
-  for (auto [i, obj] : llvm::enumerate(objects))
-    if (addr == obj.addr + obj.memSize)
-      return i + 1;
-  return 0;
-}
 
 /// Make an object of each PT_LOAD segment.
 void LXWriter::readObjects() {
@@ -308,11 +233,7 @@ void LXWriter::readObjects() {
         if (obj.flags & objWrite)
           obj.flags |= objShared;
   }
-  uint32_t page = 1;
-  for (LXObject &obj : objects) {
-    obj.firstPage = page;
-    page += obj.pages;
-  }
+  numberPages();
 }
 
 /// Read the symbol table of the output.
@@ -337,13 +258,6 @@ void LXWriter::readSymbols() {
     }
     return;
   }
-}
-
-/// The index of the module of an import in the import module table, from
-/// 1. The first use of a module adds it.
-uint16_t LXWriter::moduleIndex(const Import &imp) {
-  auto [it, inserted] = modules.insert({imp.module, modules.size() + 1});
-  return it->second;
 }
 
 /// Turn a relocation of the output into a fixup, if it needs one.
@@ -463,53 +377,16 @@ void LXWriter::readFixups() {
 /// Find the symbol of each export, and give the exports without an ordinal
 /// the smallest free ones, as for NE output.
 void LXWriter::readExports() {
-  // --export first, then the .drectve exports that it does not name.
-  std::vector<ExportSpec> specs = ctx.exports;
-  StringSet<> seen;
-  for (const ExportSpec &e : specs)
-    seen.insert(e.name);
   std::vector<StringRef> names(drectveExports.begin(), drectveExports.end());
   names.insert(names.end(), outputExports.begin(), outputExports.end());
-  for (StringRef name : names)
-    if (seen.insert(name).second) {
-      ExportSpec e;
-      e.name = name;
-      specs.push_back(e);
-    }
-
-  DenseSet<uint16_t> used;
-  for (const ExportSpec &e : specs)
-    if (e.ordinal)
-      used.insert(e.ordinal);
-  uint16_t next = 1;
-  for (const ExportSpec &e : specs) {
-    StringRef symName = e.internal.empty() ? e.name : e.internal;
-    auto it = symbolIndex.find(symName);
-    uint16_t object = 0;
-    uint32_t value = 0;
-    if (it != symbolIndex.end()) {
-      auto [name, v, shndx] = symbols[it->second];
-      value = v;
-      if (shndx != SHN_UNDEF && shndx < SHN_LORESERVE)
-        object = objectOf(value);
-    }
-    if (!object) {
-      error("cannot export " + e.name + ": " + symName + " is not defined");
-      continue;
-    }
-    uint16_t ordinal = e.ordinal;
-    if (!ordinal) {
-      while (used.count(next))
-        ++next;
-      ordinal = next;
-      used.insert(ordinal);
-    }
-    exports.push_back({e.name, ordinal, object,
-                       value - objects[object - 1].addr,
-                       e.resident || !e.ordinal, e.isPrivate});
-  }
-  llvm::sort(exports, [](const LXExport &a, const LXExport &b) {
-    return a.ordinal < b.ordinal;
+  addExports(names, [&](StringRef name) -> std::optional<uint32_t> {
+    auto it = symbolIndex.find(name);
+    if (it == symbolIndex.end())
+      return std::nullopt;
+    auto [symName, value, shndx] = symbols[it->second];
+    if (shndx == SHN_UNDEF || shndx >= SHN_LORESERVE)
+      return std::nullopt;
+    return value;
   });
 }
 
@@ -550,9 +427,12 @@ void LXWriter::addCode16Fixups() {
   for (const Code16::Member &m : code16.members) {
     if (!m.needed)
       continue;
-    for (auto [si, seg] : llvm::enumerate(m.obj->segments()))
+    for (auto [si, segment] : llvm::enumerate(m.obj->segments())) {
+      // A lambda can not capture a structured binding in C++17.
+      const OMFObjectFile::Segment &seg = segment;
+      uint32_t segAddr = m.segAddr[si];
       for (const OMFObjectFile::Relocation &r : seg.Relocs) {
-        uint32_t loc = m.segAddr[si] + r.Offset;
+        uint32_t loc = segAddr + r.Offset;
         uint8_t *p = code16Data.data() + (loc - imageBase);
         auto where = [&]() -> std::string {
           return (m.name + ":" + seg.Name + "+0x" + utohexstr(r.Offset) +
@@ -624,6 +504,7 @@ void LXWriter::addCode16Fixups() {
           fixups.push_back({loc, srcFar16, object, offset});
         }
       }
+    }
   }
   llvm::stable_sort(
       fixups, [](const Fixup &a, const Fixup &b) { return a.addr < b.addr; });
@@ -642,301 +523,55 @@ void LXWriter::run() {
   readExports();
   if (errorCount())
     return;
-  write();
+  write(header());
 }
 
-/// Write the LE or LX file.
-void LXWriter::write() {
-  bool lx = isLX();
-  std::vector<uint8_t> stub =
-      makeStub(lx ? "This program cannot be run in DOS mode.\r\n$"
-                  : "This program needs a DOS extender.\r\n$");
-  if (errorCount())
-    return;
-
-  // The name tables: the module name and the description (ordinal 0),
-  // then the exports.
-  StringRef out = ctx.arg.outputFile;
-  std::string moduleName = ctx.arg.moduleName.empty()
-                               ? sys::path::stem(out).str()
-                               : ctx.arg.moduleName;
-  Buffer resNames, nonresNames;
-  resNames.pstr(moduleName);
-  resNames.u16(0);
-  if (!ctx.arg.description.empty()) {
-    nonresNames.pstr(ctx.arg.description);
-    nonresNames.u16(0);
-  }
-  for (const LXExport &e : exports) {
-    if (e.isPrivate)
-      continue;
-    Buffer &b = e.resident ? resNames : nonresNames;
-    b.pstr(e.name);
-    b.u16(e.ordinal);
-  }
-  resNames.u8(0);
-  if (nonresNames.size())
-    nonresNames.u8(0);
-
-  // The entry table: bundles of 32-bit entries of one object, and empty
-  // bundles for the ordinals between them.
-  Buffer entries;
-  uint16_t nextOrdinal = 1;
-  for (size_t i = 0; i < exports.size();) {
-    for (uint16_t gap = exports[i].ordinal - nextOrdinal; gap;) {
-      uint8_t n = std::min<uint16_t>(gap, 255);
-      entries.u8(n);
-      entries.u8(0);
-      gap -= n;
-    }
-    size_t j = i + 1;
-    while (j < exports.size() && j - i < 255 &&
-           exports[j].ordinal == exports[j - 1].ordinal + 1 &&
-           exports[j].object == exports[i].object)
-      ++j;
-    entries.u8(j - i);
-    entries.u8(3); // 32-bit entries.
-    entries.u16(exports[i].object);
-    for (size_t k = i; k < j; ++k) {
-      entries.u8(0x01); // Exported.
-      entries.u32(exports[k].offset);
-    }
-    nextOrdinal = exports[j - 1].ordinal + 1;
-    i = j;
-  }
-  entries.u8(0);
-
-  // The fixup records of each page. A fixup that crosses the end of a page
-  // is in the next page too, at a negative offset.
-  uint32_t numPages =
-      objects.empty() ? 0 : objects.back().firstPage + objects.back().pages - 1;
-  std::vector<Buffer> pageFixups(numPages);
-  auto writeRecord = [&](Buffer &b, const Fixup &f, int16_t srcOff) {
-    b.u8(f.source);
-    if (!f.import) {
-      uint8_t flags = tgtInternal;
-      if (f.value > 0xffff)
-        flags |= tgtOffset32;
-      if (f.target > 0xff)
-        flags |= tgtObject16;
-      b.u8(flags);
-      b.u16(uint16_t(srcOff));
-      f.target > 0xff ? b.u16(f.target) : b.u8(f.target);
-      // A selector fixup to an object has no offset.
-      if (f.source != srcSel16)
-        f.value > 0xffff ? b.u32(f.value) : b.u16(f.value);
-      return;
-    }
-    uint8_t flags = f.import->ordinal ? tgtImportOrdinal : tgtImportName;
-    if (f.target > 0xff)
-      flags |= tgtObject16;
-    if (f.import->ordinal && f.value <= 0xff)
-      flags |= tgtOrdinal8;
-    else if (f.value > 0xffff)
-      flags |= tgtOffset32;
-    if (f.additive) {
-      flags |= tgtAdditive;
-      if (f.additive < -0x8000 || f.additive > 0xffff)
-        flags |= tgtAdditive32;
-    }
-    b.u8(flags);
-    b.u16(uint16_t(srcOff));
-    f.target > 0xff ? b.u16(f.target) : b.u8(f.target);
-    if (flags & tgtOrdinal8)
-      b.u8(f.value);
-    else if (flags & tgtOffset32)
-      b.u32(f.value);
-    else
-      b.u16(f.value);
-    if (flags & tgtAdditive)
-      (flags & tgtAdditive32) ? b.u32(f.additive) : b.u16(f.additive);
-  };
-  for (const Fixup &f : fixups) {
-    const LXObject &obj = objects[objectOf(f.addr) - 1];
-    uint32_t off = f.addr - obj.addr;
-    uint32_t page = obj.firstPage + off / pageSize;
-    writeRecord(pageFixups[page - 1], f, off % pageSize);
-    uint32_t size = f.source == srcSel16 || f.source == srcOffset16 ? 2 : 4;
-    if (off % pageSize + size > pageSize &&
-        page < obj.firstPage + obj.pages - 1)
-      writeRecord(pageFixups[page], f, int16_t(off % pageSize) - pageSize);
-  }
-
-  // The tables after the header, in JWlink's order: objects, pages,
-  // resources (none), resident names, entries, then the fixup pages, the
-  // fixup records, the import modules and the import procedures.
-  Buffer t;
-  uint32_t objTable = headerSize;
-  t.data.resize(headerSize);
-  for (const LXObject &obj : objects) {
-    t.u32(obj.memSize);
-    t.u32(obj.addr);
-    t.u32(obj.flags);
-    t.u32(obj.pages ? obj.firstPage : 0);
-    t.u32(obj.pages);
-    t.u32(0);
-  }
-  uint32_t pageTable = t.size();
-  // LX: the offset of each page from the start of the data pages, its size
-  // and its flags. LE: the page number, from 1, in 3 bytes (big endian),
-  // and its flags.
-  uint32_t dataOffset = 0;
-  uint32_t lastPageSize = 0;
-  for (const LXObject &obj : objects)
-    for (uint32_t i = 0; i < obj.pages; ++i) {
-      uint32_t size =
-          std::min<uint32_t>(pageSize, obj.data.size() - i * pageSize);
-      if (lx) {
-        t.u32(dataOffset);
-        t.u16(size);
-        t.u16(0);
-        dataOffset += size;
-      } else {
-        uint32_t n = obj.firstPage + i;
-        t.u8(n >> 16);
-        t.u8(n >> 8);
-        t.u8(n);
-        t.u8(0);
-      }
-      lastPageSize = size;
-    }
-  uint32_t resourceTable = t.size();
-  uint32_t resNamesAt = t.size();
-  t.bytes(resNames.data);
-  uint32_t entryTable = t.size();
-  t.bytes(entries.data);
-  uint32_t fixupPageTable = t.size();
-  uint32_t recordOffset = 0;
-  for (const Buffer &b : pageFixups) {
-    t.u32(recordOffset);
-    recordOffset += b.size();
-  }
-  t.u32(recordOffset);
-  uint32_t fixupRecords = t.size();
-  for (const Buffer &b : pageFixups)
-    t.bytes(b.data);
-  uint32_t importModules = t.size();
-  for (auto &[name, index] : modules)
-    t.pstr(name);
-  uint32_t importProcs = t.size();
-  t.bytes(procNames.data);
-  uint32_t tablesEnd = t.size();
-  t.pad(4);
-
-  // The data pages. In an LE file every page but the last is full.
-  uint32_t dataPages = stub.size() + t.size();
-  Buffer pages;
-  for (const LXObject &obj : objects)
-    for (uint32_t i = 0; i < obj.pages; ++i) {
-      ArrayRef<uint8_t> page = obj.data.slice(i * pageSize);
-      page = page.take_front(pageSize);
-      pages.bytes(page);
-      if (!lx && page.size() < pageSize && obj.firstPage + i < numPages)
-        pages.data.resize(pages.size() + pageSize - page.size(), 0);
-    }
-  uint32_t nonresAt = nonresNames.size() ? dataPages + pages.size() : 0;
-
-  // The start address and the stack: the end of the .stack section.
-  uint16_t eipObject = 0, espObject = 0;
-  uint32_t eip = 0, esp = 0;
+/// The values of the header: the start address, the stack and the module
+/// flags.
+LXHeader LXWriter::header() const {
+  LXHeader hdr;
+  hdr.lx = isLX();
+  hdr.stubMessage = hdr.lx ? "This program cannot be run in DOS mode.\r\n$"
+                           : "This program needs a DOS extender.\r\n$";
   if (uint32_t entry = elf.getHeader().e_entry) {
-    eipObject = objectOf(entry);
-    if (eipObject)
-      eip = entry - objects[eipObject - 1].addr;
+    hdr.eipObject = objectOf(entry);
+    if (hdr.eipObject)
+      hdr.eip = entry - objects[hdr.eipObject - 1].addr;
   }
-  if (!ctx.arg.dll)
+  // The stack: the end of the .stack section.
+  if (!ctx.arg.dll) {
+    hdr.stackSize = ctx.arg.stackSize;
     if (Expected<ELF32LEFile::Elf_Shdr_Range> secs = elf.sections())
       for (const ELF32LE::Shdr &sec : *secs) {
         Expected<StringRef> name = elf.getSectionName(sec);
         if (name && *name == ".stack") {
           uint32_t top = sec.sh_addr + sec.sh_size;
-          espObject = objectOf(top);
-          if (espObject)
-            esp = top - objects[espObject - 1].addr;
+          hdr.espObject = objectOf(top);
+          if (hdr.espObject)
+            hdr.esp = top - objects[hdr.espObject - 1].addr;
         }
       }
-  uint16_t autoData = 0;
-  for (auto [i, obj] : llvm::enumerate(objects))
-    if (!autoData && (obj.flags & objWrite))
-      autoData = i + 1;
-
-  uint32_t flags;
+  }
   if (ctx.arg.dll) {
-    flags = modLibrary | modNoInternalFixups;
+    hdr.moduleFlags = modLibrary | modNoInternalFixups;
     if (ctx.arg.initInstance)
-      flags |= modInitInstance;
+      hdr.moduleFlags |= modInitInstance;
     if (ctx.arg.termInstance)
-      flags |= modTermInstance;
+      hdr.moduleFlags |= modTermInstance;
   } else {
     switch (ctx.arg.appType) {
     case AppType::FullScreen:
-      flags = modNotWindowCompat;
+      hdr.moduleFlags = modNotWindowCompat;
       break;
     case AppType::PM:
-      flags = modWindowApi;
+      hdr.moduleFlags = modWindowApi;
       break;
     default:
-      flags = modWindowCompat;
+      hdr.moduleFlags = modWindowCompat;
       break;
     }
   }
-
-  // The header.
-  uint8_t *h = t.data.data();
-  auto w16 = [&](uint32_t at, uint16_t v) { endian::write16le(h + at, v); };
-  auto w32 = [&](uint32_t at, uint32_t v) { endian::write32le(h + at, v); };
-  h[0] = 'L';
-  h[1] = lx ? 'X' : 'E';
-  w16(0x08, 2); // An 80386.
-  w16(0x0a, 1); // OS/2.
-  w32(0x10, flags);
-  w32(0x14, numPages);
-  w32(0x18, eipObject);
-  w32(0x1c, eip);
-  w32(0x20, espObject);
-  w32(0x24, esp);
-  w32(0x28, pageSize);
-  w32(0x2c, lx ? 0 : lastPageSize); // LX: the page offset shift.
-  w32(0x30, tablesEnd - fixupPageTable);
-  w32(0x38, fixupPageTable - objTable);
-  w32(0x40, objTable);
-  w32(0x44, objects.size());
-  w32(0x48, pageTable);
-  w32(0x50, resourceTable);
-  w32(0x58, resNamesAt);
-  w32(0x5c, entryTable);
-  w32(0x68, fixupPageTable);
-  w32(0x6c, fixupRecords);
-  w32(0x70, importModules);
-  w32(0x74, modules.size());
-  w32(0x78, importProcs);
-  w32(0x80, dataPages);
-  w32(0x88, nonresAt);
-  w32(0x8c, nonresNames.size());
-  w32(0x94, autoData);
-  w32(0xa8, ctx.arg.heapSize);
-  w32(0xac, ctx.arg.dll ? 0 : ctx.arg.stackSize);
-
-  uint64_t fileSize = dataPages + pages.size() + nonresNames.size();
-  Expected<std::unique_ptr<FileOutputBuffer>> buf = FileOutputBuffer::create(
-      ctx.arg.outputFile, fileSize, FileOutputBuffer::F_executable);
-  if (!buf) {
-    error("cannot open output file " + ctx.arg.outputFile + ": " +
-          toString(buf.takeError()));
-    return;
-  }
-  uint8_t *p = (*buf)->getBufferStart();
-  endian::write32le(stub.data() + 0x3c, stub.size());
-  memcpy(p, stub.data(), stub.size());
-  p += stub.size();
-  memcpy(p, t.data.data(), t.size());
-  p += t.size();
-  memcpy(p, pages.data.data(), pages.size());
-  p += pages.size();
-  memcpy(p, nonresNames.data.data(), nonresNames.size());
-  if (Error e = (*buf)->commit())
-    error("cannot write output file " + ctx.arg.outputFile + ": " +
-          toString(std::move(e)));
+  return hdr;
 }
 
 /// The exports in the .drectve sections of an ELF file: the names after

@@ -32,11 +32,16 @@ def: Separate<["-"], "e">, Alias<entry>, HelpText<"Alias for --entry">;
 def error_limit: J<"error-limit=">,
   HelpText<"Maximum number of errors to emit before stopping (0 = no limit)">;
 
-def format_eq: J<"format=">, MetaVarName<"[exe,com,windows,os2,le,lx]">,
+def format_eq: J<"format=">, MetaVarName<"[exe,com,windows,os2,le,lx,vxd]">,
   HelpText<"Output format: a DOS MZ executable (exe, the default), a .COM "
            "program (com), a 16-bit Windows or OS/2 1.x NE program or DLL "
            "(windows, os2), or, from 32-bit ELF objects, an LE program for "
-           "a DOS extender (le) or an OS/2 LX program or DLL (lx)">;
+           "a DOS extender (le) or an OS/2 LX program or DLL (lx), or, "
+           "from 32-bit COFF objects, a Windows VxD (vxd)">;
+def vxd_type_eq: J<"vxd-type=">, MetaVarName<"[win31,static,dynamic]">,
+  HelpText<"How Windows loads the VxD: from SYSTEM.INI, marked as for "
+           "Windows 3.x (win31, the default), or for Windows 95 and later "
+           "from SYSTEM.INI (static) or at run time (dynamic)">;
 
 defm gc_sections: B<"gc-sections",
   "Remove unused code segments and COMDATs",

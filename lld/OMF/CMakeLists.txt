@@ -7,10 +7,12 @@ add_lld_library(lldOMF
   Driver.cpp
   ExeFile.cpp
   InputFiles.cpp
+  LXImage.cpp
   LXWriter.cpp
   MapFile.cpp
   NEWriter.cpp
   SymbolTable.cpp
+  VxDWriter.cpp
   Writer.cpp
 
   LINK_COMPONENTS
@@ -21,6 +23,7 @@ add_lld_library(lldOMF
 
   LINK_LIBS
   lldCommon
+  lldCOFF
   lldELF
 
   DEPENDS
