@@ -26,8 +26,37 @@ class SymbolTable;
 
 /// The kinds of output file.
 enum class OutputFormat {
-  Exe, ///< A DOS MZ executable.
-  Com, ///< A DOS .COM program: the image of one segment, loaded at 100h.
+  Exe,     ///< A DOS MZ executable.
+  Com,     ///< A DOS .COM program: the image of one segment, loaded at 100h.
+  Windows, ///< A 16-bit Windows NE program or DLL.
+  OS2,     ///< An OS/2 1.x NE program or DLL.
+};
+
+/// An exported entry point of an NE program or DLL.
+struct ExportSpec {
+  llvm::StringRef name;     ///< The exported name.
+  llvm::StringRef internal; ///< The symbol; empty: the same as name.
+  uint16_t ordinal = 0;     ///< 0: the linker gives the next free one.
+  bool resident = false;    ///< Keep the name in the resident name table.
+  bool isPrivate = false;   ///< Leave the name out of the name tables.
+  uint8_t paramWords = 0;   ///< OS/2: parameter words of an IOPL function.
+};
+
+/// The attributes that a "segment" directive sets: for code or data, for a
+/// class or for one segment.
+struct SegmentRule {
+  enum Kind : uint8_t { Code, Data, Class, Segment } kind;
+  llvm::StringRef name; ///< Class or Segment: the name.
+  uint16_t set = 0;     ///< NE segment flags to set.
+  uint16_t clear = 0;   ///< NE segment flags to clear.
+};
+
+/// The kind of program, in the NE header: how it uses the screen.
+enum class AppType : uint8_t {
+  Default,    ///< PM compatible.
+  FullScreen, ///< Not PM compatible: runs in a full screen session.
+  Compatible, ///< PM compatible: a text program that runs in a window.
+  PM,         ///< A Presentation Manager program.
 };
 
 struct Config {
@@ -42,6 +71,22 @@ struct Config {
   bool relax = true; ///< Make far calls and jumps in one segment near.
   bool printGcSections = false;
   bool verbose = false;
+
+  // NE output (--format=windows and --format=os2).
+  bool dll = false;
+  uint32_t heapSize = 0;
+  /// The Windows version that the program expects, as 0xMMmm (0: 3.0).
+  uint16_t windowsVersion = 0;
+  bool protmode = false;      ///< The program runs in protected mode only.
+  bool initInstance = false;  ///< Initialize a DLL for each process.
+  bool multipleData = false;  ///< A DLL gets a DGROUP for each process.
+  AppType appType = AppType::Default;
+  std::string description; ///< Empty: the name of the output file.
+  std::string moduleName;  ///< Empty: the output file name, no extension.
+  std::string stub;        ///< Empty: a stub that prints a message.
+  std::string resourceFile;
+  uint8_t alignShift = 0; ///< 0: the smallest that fits the file.
+  std::vector<SegmentRule> segmentRules;
 };
 
 /// The state of one link. The driver resets it before each link, so that
@@ -49,6 +94,7 @@ struct Config {
 struct Ctx {
   Config arg;
   std::vector<ObjFile *> objects; ///< The object files, in link order.
+  std::vector<ExportSpec> exports; ///< --export and EXPDEF, in order.
   std::vector<std::unique_ptr<llvm::MemoryBuffer>> buffers;
   SymbolTable *symtab = nullptr;
 

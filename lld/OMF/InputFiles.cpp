@@ -114,6 +114,14 @@ void ObjFile::parse() {
     comdats.push_back(c);
   }
 
+  // The IMPDEF comments define names, as import directives do; the EXPDEF
+  // comments add exports (NE output).
+  for (const OMFObjectFile::Import &imp : obj->imports())
+    symtab.addImport(imp.Name, imp.Module, imp.Entry, imp.Ordinal);
+  for (const OMFObjectFile::Export &exp : obj->exports())
+    ctx.exports.push_back({exp.Name, exp.Internal, exp.Ordinal, exp.Resident,
+                           /*isPrivate=*/false, exp.ParamWords});
+
   // Definitions first, so that local references below find them.
   ArrayRef<OMFObjectFile::Symbol> syms = obj->symbols_list();
   symbols.assign(syms.size(), nullptr);

@@ -1,7 +1,9 @@
 include "llvm/Option/OptParser.td"
 
-// The options of omf-ld, the OMF linker for 16-bit DOS programs. They follow
-// the GNU ld spelling, as the other lld linkers do.
+// The options of omf-ld, the OMF linker for 16-bit DOS, Windows and OS/2
+// programs. They follow the GNU ld spelling, as the other lld linkers do.
+// omf-ld also takes the directives of the Watcom linkers (see Directives.cpp),
+// and turns them into these options.
 
 // For options whose names are multiple letters, either one dash or two can
 // precede the option name.
@@ -30,15 +32,56 @@ def: Separate<["-"], "e">, Alias<entry>, HelpText<"Alias for --entry">;
 def error_limit: J<"error-limit=">,
   HelpText<"Maximum number of errors to emit before stopping (0 = no limit)">;
 
-def format_eq: J<"format=">, MetaVarName<"[exe,com]">,
-  HelpText<"Output format: an MZ executable (exe, the default) or a .COM "
-           "program (com)">;
+def format_eq: J<"format=">, MetaVarName<"[exe,com,windows,os2]">,
+  HelpText<"Output format: a DOS MZ executable (exe, the default), a .COM "
+           "program (com), or a 16-bit Windows or OS/2 1.x NE program or DLL "
+           "(windows, os2)">;
 
 defm gc_sections: B<"gc-sections",
   "Remove unused code segments and COMDATs",
   "Keep unused code segments and COMDATs (default)">;
 
 def help: F<"help">, HelpText<"Print option help">;
+
+// NE output.
+def alignment: J<"alignment=">, MetaVarName<"<bytes>">,
+  HelpText<"NE: the file alignment of segments and resources, a power of 2 "
+           "(default: the smallest that the file size allows)">;
+def app_type: J<"app-type=">, MetaVarName<"[fullscreen,compatible,pm]">,
+  HelpText<"NE: the kind of program: full screen only, a text program that "
+           "runs in a window (default), or a Presentation Manager program">;
+def description: J<"description=">, MetaVarName<"<text>">,
+  HelpText<"NE: the first entry of the nonresident name table (default: the "
+           "output file name)">;
+def dll: F<"dll">, HelpText<"NE: make a DLL">;
+def export: J<"export=">,
+  MetaVarName<"<name>[.<ordinal>][=<symbol>][,resident][,private]">,
+  HelpText<"NE: export a symbol">;
+def heap: J<"heap=">, MetaVarName<"<size>">,
+  HelpText<"NE: the size of the local heap in DGROUP">;
+def import: J<"import=">,
+  MetaVarName<"<symbol>=<module>[.<ordinal>|.<name>]">,
+  HelpText<"NE: import a symbol from a DLL">;
+def init_instance: F<"init-instance">,
+  HelpText<"NE: initialize a DLL for each process that uses it">;
+def module_name: J<"module-name=">, MetaVarName<"<name>">,
+  HelpText<"NE: the module name (default: the output file name without its "
+           "extension)">;
+def multiple_data: F<"multiple-data">,
+  HelpText<"NE: give a DLL a DGROUP for each process that uses it">;
+def protmode: F<"protmode">,
+  HelpText<"NE: the program runs in protected mode only">;
+def resource: J<"resource=">, MetaVarName<"<file>">,
+  HelpText<"NE: add the resources of a 16-bit .res file">;
+def segment_flags: J<"segment-flags=">,
+  MetaVarName<"[code,data,class=<name>,<segment>]:<attribute>,...">,
+  HelpText<"NE: set the attributes of segments, as the segment directive of "
+           "the Watcom linkers does">;
+def stub: J<"stub=">, MetaVarName<"<file>">,
+  HelpText<"NE: the DOS program at the start of the file (default: one that "
+           "prints a message)">;
+def windows_version: J<"windows-version=">, MetaVarName<"<major>.<minor>">,
+  HelpText<"NE: the Windows version that the program expects (default 3.0)">;
 
 def library: JoinedOrSeparate<["-"], "l">, MetaVarName<"<libName>">,
   HelpText<"Search for library <libName>">;

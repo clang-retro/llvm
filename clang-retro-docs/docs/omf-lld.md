@@ -1,9 +1,9 @@
-# DOS programs with lld
+# 16-bit programs with lld
 
-`omf-ld` is an lld linker for 16-bit DOS. It reads OMF objects and
-archives, and writes an MZ executable (`.EXE`) or a `.COM` file. clang
-uses it for DOS and CP/M-86 when you give `-fuse-ld=lld`. JWlink stays
-the default linker.
+`omf-ld` is an lld linker for 16-bit programs. It reads OMF objects and
+archives. It writes an MZ executable (`.EXE`) or a `.COM` file for DOS
+and CP/M-86, and an NE file for 16-bit Windows and OS/2 1.x. clang uses
+it when you give `-fuse-ld=lld`. JWlink stays the default linker.
 
 ## Use
 
@@ -11,15 +11,15 @@ the default linker.
 clang --target=i8086-pc-msdos -mcmodel=small -fuse-ld=lld hello.c -o hello.exe
 clang --target=i8086-pc-msdos -mcmodel=tiny  -fuse-ld=lld hello.c -o hello.com
 clang --target=i8086-unknown-cpm -fuse-ld=lld hello.c -o hello.cmd
+clang --target=i8086-pc-win16 -mcmodel=large -fuse-ld=lld hello.c -o hello.exe
+clang --target=i8086-pc-win16 -shared -fuse-ld=lld mylib.c -o MYLIB.DLL
+clang --target=i8086-pc-os2 -fuse-ld=lld hello.c -o hello.exe
 ```
 
 clang finds `omf-ld` next to itself. To use a different linker, give
 its path: `-fuse-ld=/path/to/omf-ld` or `--ld-path=/path/to/omf-ld`.
 clang gives `--gc-sections` to the linker. For CP/M-86, clang then runs
 `llvm-exe2cmd` on the result, as with JWlink.
-
-lld cannot link 16-bit Windows or OS/2 programs yet. For these targets,
-`-fuse-ld=lld` is an error. Use JWlink.
 
 To run the linker directly:
 
@@ -35,6 +35,8 @@ omf-ld -o hello.exe crt0.obj hello.o -L$SYSROOT/lib/small -lc --Map=hello.map
 | --- | --- |
 | `-o FILE` | The output file. |
 | `--format=exe`, `--format=com` | Write an MZ executable (the default) or a `.COM` file. |
+| `--format=windows`, `--format=os2` | Write an NE file for 16-bit Windows or OS/2 1.x. See [NE files](#ne-files). |
+| `@FILE` | Read more options or Watcom directives from FILE. See [Directive files](#directive-files). |
 | `-e SYM`, `--entry=SYM` | The start address. The default is the start address in the first object that has one. |
 | `-L DIR`, `-l NAME` | Find a library. `-l NAME` finds `libNAME.a`, `NAME.lib` or `NAME.a`. `-l:FILE` finds `FILE`. |
 | `--gc-sections` | Remove code and COMDATs that nothing uses. Data segments are always kept. |
@@ -114,10 +116,110 @@ to return to. The new code needs no MZ relocation and is faster on the
   the symbols of each module and a summary. The map parsers of the
   benchmarks read both formats.
 
+## NE files
+
+With `--format=windows` or `--format=os2`, the linker writes an NE file:
+a DOS stub, the NE header and tables, the segments with their
+relocations, and the resources. The output is the same as the output of
+JWlink for the same input, except for the order of code from archives.
+
+### Segments
+
+Each frame becomes one NE segment. Segments of a group are in one NE
+segment. Consecutive code segments share an NE segment while they fit in
+64 KiB, as in an MZ executable. `DGROUP` is the automatic data segment.
+
+The default attributes of an NE segment are:
+
+| Output | Code | Data |
+| --- | --- | --- |
+| Windows program | fixed | fixed, preload |
+| Windows DLL | moveable, shared | moveable, shared, preload |
+| OS/2 program or DLL | fixed | fixed |
+
+`--segment-flags=WHAT:ATTR[,ATTR]...` changes the attributes. WHAT is
+`code`, `data`, `class=NAME` or the name of a segment. The attributes are
+the attributes of the Watcom `segment` directive: `preload`,
+`loadoncall`, `moveable`, `fixed`, `discardable`, `nondiscardable`,
+`shared`, `nonshared`, `readonly`, `readwrite`, `executeonly`,
+`executeread`, `conforming`, `nonconforming`, `iopl` and `noiopl`. The
+linker applies the rules for code and data first, then the rules for
+classes, then the rules for segments. In a group, an NE segment is
+preloaded if one of its segments is preloaded. It is moveable,
+discardable, shared, read-only or conforming only if all of its segments
+are.
+
+### Relocations
+
+- A fixup to an imported symbol becomes an import relocation, by ordinal
+  or by name.
+- A segment fixup to a fixed segment becomes a relocation to that
+  segment. A segment fixup to moveable code goes through a moveable entry
+  in the entry table.
+- A far call in one NE segment becomes near with `--relax`, as in an MZ
+  executable.
+
+### Imports and exports
+
+- `--import=SYM=MODULE.ORDINAL` or `--import=SYM=MODULE.NAME` imports a
+  symbol. The `import` directive and `IMPDEF` comments in objects do the
+  same.
+- `--export=NAME[.ORDINAL][=SYM][,resident][,private]` exports a symbol.
+  The `export` directive and `EXPDEF` comments do the same. clang writes
+  an `EXPDEF` comment for each `__export` function.
+- An export without an ordinal gets the lowest free ordinal, and its name
+  goes in the resident name table. A private export has no name.
+- In a Windows DLL, the entries of exported functions use the shared
+  data segment.
+
+### Other NE options
+
+| Option | Function |
+| --- | --- |
+| `--dll` | Make a DLL. A DLL needs no start address. |
+| `--heap=N` | The size of the local heap in `DGROUP`. |
+| `--stack=N` | The size of the stack. |
+| `--protmode` | The program runs only in protected mode. |
+| `--windows-version=M.m` | The Windows version that the program expects (default 3.0). |
+| `--app-type=fullscreen\|compatible\|pm` | OS/2: the kind of program. |
+| `--init-instance`, `--multiple-data` | OS/2: a DLL with data for each process. |
+| `--module-name=NAME` | The module name. The default is the output file name without its extension. |
+| `--description=TEXT` | The first entry of the nonresident name table. The default is the output file name. |
+| `--stub=FILE` | The DOS program at the start of the file. The default stub shows a message. |
+| `--alignment=N` | The file alignment of segments and resources. The default is the smallest that is possible. |
+| `--resource=FILE` | Windows: add the resources of a 16-bit `.res` file. |
+
+clang gives these options for the target, the Windows version and the
+kind of output.
+
+## Directive files
+
+The SDKs keep imports and exports in Watcom directive files, for example
+`windows.lnk`. The linker reads them with `@FILE`, and with
+`-Wl,@FILE` from clang. A directive file can contain these directives:
+
+| Directive | Option |
+| --- | --- |
+| `import NAME MODULE.ORDINAL` | `--import=NAME=MODULE.ORDINAL` |
+| `export NAME[.ORDINAL][=SYM] [resident] [private]` | `--export=...` |
+| `segment type code\|data ATTR...` | `--segment-flags=code:...` |
+| `segment class NAME ATTR...`, `segment NAME ATTR...` | `--segment-flags=...` |
+| `format windows\|os2\|dos [dll] [pm] [pmcompatible] [fullscreen] [initinstance]` | `--format=...`, `--dll` and the others |
+| `name FILE` | `-o FILE` |
+| `file FILE`, `library FILE`, `libpath DIR` | an input file, `-L DIR` |
+| `option description TEXT, heapsize=N, stack=N, version=M.m, protmode, modname=NAME, stub=FILE, resource=FILE, map=FILE, manyautodata, alignment=N, start=SYM` | the NE options |
+
+Names can be abbreviated as in the Watcom linkers. A `#` starts a
+comment. The linker ignores `debug`, `disable` and the options that have
+no function in `omf-ld` (`quiet`, `eliminate`, `caseexact` and others).
+It shows a warning for other options.
+
 ## Results
 
 The `dos-sdk` tests pass with `omf-ld` in all memory models at `-O0`,
-`-Os` and `-O2`. For the huge-model `demangle` test, the two programs
+`-Os` and `-O2`. The `win16-sdk` tests and the 16-bit `os2-sdk` examples
+build with `omf-ld` and with JWlink with the same results. The NE headers,
+segment attributes, imports, entries and resources are the same. For the huge-model `demangle` test, the two programs
 are almost the same:
 
 | Linker | File size | Relocations | Link time |
@@ -128,8 +230,13 @@ are almost the same:
 
 ## Limits
 
-- 16-bit Windows (NE), OS/2 (NE, LE, LX) and VxD (LE) output are not
-  supported.
+- OS/2 (LE, LX) and VxD (LE) output are not supported.
+- OS/2 resources are not supported. Add them after the link with
+  `os2rc.py` of the OS/2 SDK.
+- Imports come from import directives, `--import` and `IMPDEF` comments.
+  The linker does not read import libraries of the Watcom kind (OMF
+  libraries with an import dictionary).
+- A self-relative fixup to a different NE segment is an error.
 - Overlays are not supported.
 - Debug information is not written to the output.
 - Iterated data (`LIDATA`) with fixups, and iterated COMDATs, are an

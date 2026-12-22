@@ -320,13 +320,96 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   SmallVector<LinkInput, 16> LinkInputs =
       collectLinkInputs(TC, Args, Inputs, IsDLL);
 
-  // lld (omf-ld) takes GNU-style options. It writes MZ and .COM files, so
-  // it links DOS and CP/M-86 programs.
+  // The import directives of the system DLLs, which both linkers read: for
+  // Windows, those of the Windows version of the triple.
+  auto addImportList = [&] {
+    if (Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs))
+      return;
+    // The OS/2 1.x API: import directives for DOSCALLS, VIOCALLS, KBDCALLS,
+    // MOUCALLS and the Presentation Manager.
+    if (OS2) {
+      std::string Imports = TC.GetFilePath("os2.lnk");
+      if (llvm::sys::fs::exists(Imports))
+        CmdArgs.push_back(Args.MakeArgString("@" + Imports));
+    }
+    // The Windows API: import directives for KERNEL, USER and GDI. The
+    // linker keeps only the imports that are used. A program for Windows
+    // 1.x, 2.x or 3.0 gets the functions that version has, so that it
+    // cannot call one that came later (it would then fail to load), and
+    // gets them where that version has them.
+    if (Win16) {
+      VersionTuple Version = TC.getTriple().getOSVersion();
+      const char *List = "windows.lnk";
+      if (!Version.empty() && Version < VersionTuple(2))
+        List = "windows100.lnk";
+      else if (!Version.empty() && Version < VersionTuple(3))
+        List = "windows200.lnk";
+      else if (!Version.empty() && Version < VersionTuple(3, 10))
+        List = "windows300.lnk";
+      std::string Imports = TC.GetFilePath(List);
+      if (!llvm::sys::fs::exists(Imports))
+        Imports = TC.GetFilePath("windows.lnk");
+      if (llvm::sys::fs::exists(Imports))
+        CmdArgs.push_back(Args.MakeArgString("@" + Imports));
+    }
+  };
+
+  // The NE settings that both linkers get. Windows grows the local heap
+  // (LocalAlloc, and malloc in the near data models) from the heap size. A
+  // DLL runs on its caller's stack. A Windows version in the triple, as in
+  // i8086-pc-win162.03, goes in the header as the expected version; Windows
+  // refuses a program that expects a newer one. Windows 1.x, 2.x and 3.0 in
+  // real mode move segments without updating the segment addresses in other
+  // segments, so for them the code is fixed in memory, and so is the data
+  // when far pointers or code can hold its address. Windows 3.1 and later
+  // only run in protected mode, which is all the default build supports:
+  // the header says so, and Windows 3.0 then refuses to run the program in
+  // real mode. OS/2 1.x programs run in protected mode only (they are not
+  // Family API programs, which DOS can run too).
+  VersionTuple WinVersion =
+      Win16 ? TC.getTriple().getOSVersion() : VersionTuple();
+  bool RealModeSafe = !WinVersion.empty() && WinVersion < VersionTuple(3, 10);
+  StringRef Model = TC.getMemoryModel();
+  bool FixedData =
+      RealModeSafe && (IsDLL || Model == "compact" || Model == "large");
+  std::string WinVersionText;
+  if (!WinVersion.empty()) {
+    unsigned Minor = WinVersion.getMinor().value_or(0);
+    WinVersionText = (Twine(WinVersion.getMajor()) +
+                      (Minor < 10 ? ".0" : ".") + Twine(Minor))
+                         .str();
+  }
+
+  // lld (omf-ld) takes GNU-style options, and reads the Watcom directives
+  // of the import lists and of -Wl,@file.
   if (useLLD(Args)) {
     if (Win16 || OS2) {
-      TC.getDriver().Diag(diag::err_drv_msdos_lld_unsupported)
-          << (Win16 ? "16-bit Windows" : "OS/2 1.x");
-      return;
+      CmdArgs.push_back(Win16 ? "--format=windows" : "--format=os2");
+      if (IsDLL) {
+        CmdArgs.push_back("--dll");
+        // An OS/2 DLL is initialized for each process that loads it, and
+        // each process gets its own DGROUP, so that the C library in the
+        // DLL keeps a state for each.
+        if (OS2)
+          CmdArgs.append({"--init-instance", "--multiple-data"});
+      } else if (OS2) {
+        CmdArgs.push_back(Args.hasArg(options::OPT_mwindows)
+                              ? "--app-type=pm"
+                              : "--app-type=compatible");
+      }
+      CmdArgs.push_back("--heap=4096");
+      if (!IsDLL)
+        CmdArgs.push_back("--stack=8192");
+      if (!WinVersionText.empty())
+        CmdArgs.push_back(
+            Args.MakeArgString("--windows-version=" + WinVersionText));
+      if (RealModeSafe) {
+        CmdArgs.push_back("--segment-flags=code:fixed");
+        if (FixedData)
+          CmdArgs.push_back("--segment-flags=data:fixed");
+      } else {
+        CmdArgs.push_back("--protmode");
+      }
     }
     if (IsCOM)
       CmdArgs.push_back("--format=com");
@@ -340,13 +423,22 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
       CmdArgs.push_back(Args.MakeArgString("-L" + Twine(A->getValue())));
     for (const std::string &Dir : TC.getFilePaths())
       CmdArgs.push_back(Args.MakeArgString("-L" + Dir));
+    bool HaveResources = false;
     for (const LinkInput &In : LinkInputs) {
+      if (In.Kind == LinkInput::Resource) {
+        if (HaveResources)
+          TC.getDriver().Diag(diag::err_drv_msdos_one_res_file);
+        HaveResources = true;
+        CmdArgs.push_back(Args.MakeArgString(Twine("--resource=") + In.Value));
+        continue;
+      }
       bool NamedLibrary = In.Kind == LinkInput::Library &&
                           !llvm::sys::path::has_parent_path(In.Value) &&
                           !llvm::sys::fs::exists(In.Value);
       CmdArgs.push_back(
           NamedLibrary ? Args.MakeArgString("-l" + Twine(In.Value)) : In.Value);
     }
+    addImportList();
     // --ld-path=, a path given to -fuse-ld=, or omf-ld next to clang.
     std::string Linker = TC.GetProgramPath("omf-ld");
     if (Args.hasArg(options::OPT_ld_path_EQ))
@@ -414,37 +506,21 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   }
 
   if (Win16) {
-    // Windows grows the local heap (LocalAlloc, and malloc in the near data
-    // models) from heapsize. A DLL runs on its caller's stack.
     CmdArgs.push_back("option");
     CmdArgs.push_back("heapsize=4096");
     if (!IsDLL) {
       CmdArgs.push_back("option");
       CmdArgs.push_back("stack=8192");
     }
-
-    // A Windows version in the triple, as in i8086-pc-win162.03, goes in the
-    // header as the expected version; Windows refuses a program that expects
-    // a newer one. Windows 1.x, 2.x and 3.0 in real mode move segments
-    // without updating the segment addresses in other segments, so for them
-    // the code is fixed in memory, and so is the data when far pointers or
-    // code can hold its address. Windows 3.1 and later only run in protected
-    // mode, which is all the default build supports: the header says so, and
-    // Windows 3.0 then refuses to run the program in real mode.
-    VersionTuple Version = TC.getTriple().getOSVersion();
-    if (!Version.empty()) {
+    if (!WinVersionText.empty()) {
       CmdArgs.push_back("option");
-      unsigned Minor = Version.getMinor().value_or(0);
-      CmdArgs.push_back(Args.MakeArgString(
-          "version=" + Twine(Version.getMajor()) + (Minor < 10 ? ".0" : ".") +
-          Twine(Minor)));
+      CmdArgs.push_back(Args.MakeArgString("version=" + WinVersionText));
     }
-    if (!Version.empty() && Version < VersionTuple(3, 10)) {
+    if (RealModeSafe) {
       CmdArgs.append({"segment", "type", "code", "fixed"});
       // A DLL's code loads its data segment with "mov ax, DGROUP", which
       // Windows cannot update either, as old .DEF files had DATA FIXED.
-      StringRef Model = TC.getMemoryModel();
-      if (IsDLL || Model == "compact" || Model == "large")
+      if (FixedData)
         CmdArgs.append({"segment", "type", "data", "fixed"});
     } else {
       CmdArgs.push_back("option");
@@ -494,35 +570,7 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     }
   }
 
-  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    // The Windows API: import directives for KERNEL, USER and GDI. The
-    // linker keeps only the imports that are used. A program for Windows
-    // 1.x, 2.x or 3.0 gets the functions that version has, so that it
-    // cannot call one that came later (it would then fail to load), and
-    // gets them where that version has them.
-    // The OS/2 1.x API: import directives for DOSCALLS, VIOCALLS, KBDCALLS,
-    // MOUCALLS and the Presentation Manager.
-    if (OS2) {
-      std::string Imports = TC.GetFilePath("os2.lnk");
-      if (llvm::sys::fs::exists(Imports))
-        CmdArgs.push_back(Args.MakeArgString("@" + Imports));
-    }
-    if (Win16) {
-      VersionTuple Version = TC.getTriple().getOSVersion();
-      const char *List = "windows.lnk";
-      if (!Version.empty() && Version < VersionTuple(2))
-        List = "windows100.lnk";
-      else if (!Version.empty() && Version < VersionTuple(3))
-        List = "windows200.lnk";
-      else if (!Version.empty() && Version < VersionTuple(3, 10))
-        List = "windows300.lnk";
-      std::string Imports = TC.GetFilePath(List);
-      if (!llvm::sys::fs::exists(Imports))
-        Imports = TC.GetFilePath("windows.lnk");
-      if (llvm::sys::fs::exists(Imports))
-        CmdArgs.push_back(Args.MakeArgString("@" + Imports));
-    }
-  }
+  addImportList();
 
   std::string Linker = watcom::getLinkerPath(TC, Args);
   C.addCommand(std::make_unique<Command>(JA, *this, ResponseFileSupport::None(),

@@ -10,6 +10,7 @@
 #define LLD_OMF_WRITER_H
 
 #include "lld/Common/LLVM.h"
+#include "llvm/ADT/DenseMap.h"
 #include <cstdint>
 #include <vector>
 
@@ -37,10 +38,15 @@ public:
 struct Layout {
   std::vector<OutputSegment *> segments; ///< In address order.
   uint16_t entryFrame = 0, entryOffset = 0;
+  /// False if the output has no start address (a DLL can have none).
+  bool hasEntry = false;
   uint16_t stackFrame = 0, stackOffset = 0;
   uint32_t imageSize = 0; ///< The size of the program in memory.
   uint32_t fileSize = 0;  ///< The size of the output file.
   uint32_t relocations = 0;
+  /// NE output: the segment number of each frame, which the map file shows
+  /// in place of the frame.
+  llvm::DenseMap<uint16_t, uint16_t> frameLabels;
 };
 
 /// Lay out the program, apply the fixups and write the output file.

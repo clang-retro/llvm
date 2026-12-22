@@ -1,0 +1,32 @@
+# Watcom directive files: an OS/2 1.x DLL with its own instance data, named
+# by the file, with segment attributes for code and data, exports, comments
+# and options that omf-ld ignores.
+
+# RUN: llvm-mc -triple=i8086-pc-win16 -filetype=obj %S/Inputs/nedll.s -o %t.o
+# RUN: rm -rf %t.dir && mkdir %t.dir && cd %t.dir
+# RUN: omf-ld --gc-sections %t.o @%s
+# RUN: %python %S/Inputs/nedump.py OS2DLL.DLL | FileCheck %s
+
+format os2 dll initinstance
+name OS2DLL.DLL
+option description 'OS/2 test DLL', heapsize=512, manyautodata
+option quiet, caseexact # nothing to do
+segment type code preload fixed
+segment type data loadoncall
+export FOO.7 resident
+export BAR=bar_impl
+debug all
+
+# CHECK:      flags=8206 autodata=2 heap=0x200 stack=0x0
+# CHECK-NEXT: CS:IP=0:0000 SS:SP=0:0000
+# CHECK-NEXT: segments=2 modules=0 movable=0 align=1 resources=0
+# CHECK-NEXT: os=1 other=00 expver=0.00
+# CHECK-NEXT: segment 1: file=0x106 size=0x4 min=0x4 preload dpl3
+# CHECK-NEXT: segment 2: file=0x10a size=0x4 min=0x4 data relocs dpl3
+# CHECK-NEXT:   reloc segment at 0002 -> seg 1:0000
+# CHECK-NEXT: entry 1: fixed 1:0001 flags=01
+# CHECK-NEXT: entry 7: fixed 1:0000 flags=01
+# CHECK-NEXT: resident 0: OS2DLL
+# CHECK-NEXT: resident 1: BAR
+# CHECK-NEXT: resident 7: FOO
+# CHECK-NEXT: nonresident 0: OS/2 test DLL

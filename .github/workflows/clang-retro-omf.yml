@@ -1,6 +1,6 @@
 # Build the LLVM tools for x86 and run the tests of lld for DOS
 # (lld/test/OMF), of the OMF object reader (llvm/test/Object/X86/omf*) and
-# of the clang drivers that can use it (DOS, CP/M-86 and 16-bit Windows).
+# of the clang drivers that can use it (DOS, CP/M-86, 16-bit Windows and OS/2).
 #
 # A pull request runs this workflow only when it changes the DOS linker,
 # the OMF reader or writer, the DOS drivers or their tests. A push to main
@@ -25,6 +25,7 @@ on:
       - 'clang/test/Driver/msdos.c'
       - 'clang/test/Driver/cpm.c'
       - 'clang/test/Driver/win16.c'
+      - 'clang/test/Driver/os2.c'
       - '.github/workflows/clang-retro-omf.yml'
   push:
     branches: [main]
@@ -80,6 +81,7 @@ jobs:
           build/bin/llvm-lit -sv lld/test/OMF llvm/test/Object/X86/omf.s \
             llvm/test/Object/X86/omf-malformed.test
           build/bin/llvm-lit -sv clang/test/Driver/msdos.c \
-            clang/test/Driver/cpm.c clang/test/Driver/win16.c
+            clang/test/Driver/cpm.c clang/test/Driver/win16.c \
+            clang/test/Driver/os2.c
       - run: ccache -s
         if: always()
