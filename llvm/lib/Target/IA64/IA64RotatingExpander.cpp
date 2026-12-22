@@ -43,6 +43,7 @@
 #include "IA64RotatingExpander.h"
 #include "IA64InstrInfo.h"
 #include "IA64MachineFunctionInfo.h"
+#include "IA64RegisterInfo.h"
 #include "MCTargetDesc/IA64MCTargetDesc.h"
 #include "llvm/ADT/DenseSet.h"
 #include "llvm/ADT/STLExtras.h"
@@ -63,6 +64,11 @@ using namespace llvm;
 STATISTIC(NumRotatingLoops, "Number of loops with rotating registers");
 STATISTIC(NumWhileLoops, "Number of while loops with br.wtop");
 
+static cl::opt<bool> EnableRotatingGRs(
+    "ia64-rotating-grs", cl::Hidden, cl::init(true),
+    cl::desc("Keep the general register values of a pipelined loop that "
+             "live longer than one iteration in rotating registers"));
+
 // A test option: the kernel also checks a value that is always NaT, so that
 // the recovery code runs for each iteration. A simulator that does not
 // defer faults to NaT can then test the recovery code.
@@ -71,8 +77,10 @@ static cl::opt<bool> WhileRecoveryTest(
     cl::desc("Test only: run the recovery code of each pipelined while loop "
              "for each iteration"));
 
-/// The number of rotating FP registers (f32-f127) and predicates (p16-p63).
-static constexpr int NumRotFRs = 96, NumRotPRs = 48;
+/// The number of rotating FP registers (f32-f127) and predicates (p16-p63),
+/// and the most rotating general registers that a loop can use. The other
+/// stacked registers stay for the values of the rest of the function.
+static constexpr int NumRotFRs = 96, NumRotPRs = 48, MaxRotGRs = 48;
 
 /// Write why the expander cannot change the loop, and return false.
 static bool reject(const char *Why) {
@@ -135,6 +143,7 @@ bool IA64RotatingExpander::analyzeValue(Register Reg, Value &V) {
     int Dist = U.Stage + Carried - D.Stage;
     if (Dist < 0)
       return reject("a use before its definition");
+    V.MaxDist = std::max(V.MaxDist, Dist);
     // In the same iteration, the definition must come first in the kernel.
     if (Dist == 0 &&
         std::make_pair(U.Offset, U.Order) <= std::make_pair(D.Offset, D.Order))
@@ -193,6 +202,29 @@ bool IA64RotatingExpander::hasUseAfterLoop(Register Reg) const {
   return llvm::any_of(
       MRI.use_nodbg_instructions(Reg),
       [&](const MachineInstr &MI) { return MI.getParent() != &Loop; });
+}
+
+MCRegister IA64RotatingExpander::rotReg(const Value &V, int Off) const {
+  if (V.IsFP)
+    return IA64::FRRotRegClass.getRegister(V.Rot + Off);
+  return getIA64StackedGPR(V.Rot + Off);
+}
+
+void IA64RotatingExpander::addRotGRDefs(MachineFunction &MF) const {
+  unsigned Size = MF.getInfo<IA64FunctionInfo>()->getRotatingGRs();
+  for (MachineBasicBlock &MBB : MF)
+    for (MachineInstr &MI : MBB) {
+      unsigned Opc = MI.getOpcode();
+      if (Opc != IA64::BR_CTOP && Opc != IA64::BR_WTOP && Opc != IA64::CLRRRB)
+        continue;
+      // An earlier loop can have a smaller area: add only the new registers.
+      for (unsigned I = 0; I < Size; ++I) {
+        MCRegister Reg = getIA64StackedGPR(I);
+        if (MI.findRegisterDefOperandIdx(Reg, /*TRI=*/nullptr) == -1)
+          MI.addOperand(MF, MachineOperand::CreateReg(Reg, /*isDef=*/true,
+                                                      /*isImp=*/true));
+      }
+    }
 }
 
 bool IA64RotatingExpander::analyze() {
@@ -349,6 +381,22 @@ bool IA64RotatingExpander::analyze() {
     Value &V = Values[Reg];
     if (!analyzeValue(Reg, V))
       return false;
+    // A general register value that a later iteration reads goes to a
+    // rotating register, as an FP value. In a virtual register it would need
+    // a copy in each iteration, unless the use comes before the new
+    // definition in the kernel; the machine scheduler can change that order.
+    // A loop value (a PHI) stays in a virtual register: the recovery code
+    // and the steps of a while loop read it.
+    if (!V.IsFP && EnableRotatingGRs && !V.Phi && V.MaxDist > 0) {
+      int Hi = std::max(V.MaxDist, V.LiveOut ? NumStages - V.Stage : 0);
+      if (NumRotGRs + Hi + 1 <= MaxRotGRs) {
+        V.RotGR = true;
+        V.Hi = Hi;
+        V.Rot = NumRotGRs;
+        NumRotGRs += Hi + 1;
+        continue;
+      }
+    }
     // A general register value must keep its last value if a later stage
     // or the code after the loop can read it.
     if (!V.IsFP && (V.Phi || V.LiveOut) && !KeepsValue.lookup(Reg))
@@ -362,7 +410,8 @@ bool IA64RotatingExpander::analyze() {
   }
   LLVM_DEBUG(dbgs() << "IA64: kernel-only loop " << printMBBReference(Loop)
                     << ", " << NumStages << " stages, II " << II << ", " << Next
-                    << " rotating FP registers\n");
+                    << " rotating FP registers, " << NumRotGRs
+                    << " rotating general registers\n");
   return true;
 }
 
@@ -445,8 +494,8 @@ Register IA64RotatingExpander::mapUse(Register Reg, int UseStage,
   }
   const Value &V = It->second;
   int Dist = UseStage + Carried - V.Stage;
-  if (V.IsFP)
-    return IA64::FRRotRegClass.getRegister(V.Rot + Dist);
+  if (V.isRotating())
+    return rotReg(V, Dist);
   if (Dist == 0)
     return Reg;
   return Dist == 1 ? prevValue(Reg, New) : olderValue(Reg, Dist - 1, New);
@@ -481,8 +530,8 @@ IA64RotatingExpander::rewriteBody(SmallVectorImpl<MachineInstr *> &New) {
       }
       if (MO.isDef()) {
         const Value &V = Values.find(MO.getReg())->second;
-        if (V.IsFP)
-          MO.setReg(IA64::FRRotRegClass.getRegister(V.Rot));
+        if (V.isRotating())
+          MO.setReg(rotReg(V, 0));
         continue;
       }
       MO.setReg(mapUse(MO.getReg(), S.Stage, New));
@@ -538,6 +587,11 @@ void IA64RotatingExpander::finishLiveIntervals(
     LIS.removeAllRegUnitsForPhysReg(R);
   for (MCPhysReg R : IA64::PRRotRegClass)
     LIS.removeAllRegUnitsForPhysReg(R);
+  MachineFunction &MF = *Loop.getParent();
+  addRotGRDefs(MF);
+  for (unsigned I = 0, E = MF.getInfo<IA64FunctionInfo>()->getRotatingGRs();
+       I < E; ++I)
+    LIS.removeAllRegUnitsForPhysReg(getIA64StackedGPR(I));
 }
 
 void IA64RotatingExpander::expand(LiveIntervals &LIS,
@@ -546,6 +600,7 @@ void IA64RotatingExpander::expand(LiveIntervals &LIS,
     return expandWhile(LIS, MDT);
   MachineFunction &MF = *Loop.getParent();
   MF.getInfo<IA64FunctionInfo>()->setUsesRotatingRegs();
+  MF.getInfo<IA64FunctionInfo>()->addRotatingGRs(NumRotGRs);
   MRI.freezeReservedRegs();
   DebugLoc DL = EndLoop.getDebugLoc();
   SmallVector<MachineInstr *, 16> New;
@@ -592,19 +647,17 @@ void IA64RotatingExpander::expand(LiveIntervals &LIS,
   // last value after the loop.
   MachineBasicBlock::iterator EI = NewExit->begin();
   for (auto &[Reg, V] : Values) {
-    if (!V.IsFP)
+    if (!V.isRotating())
       continue;
     if (V.Phi)
-      New.push_back(
-          BuildMI(*Preheader, PI, DL, TII.get(TargetOpcode::COPY),
-                  IA64::FRRotRegClass.getRegister(V.Rot + 1 - V.Stage))
-              .addReg(V.Init));
+      New.push_back(BuildMI(*Preheader, PI, DL, TII.get(TargetOpcode::COPY),
+                            rotReg(V, 1 - V.Stage))
+                        .addReg(V.Init));
     if (!V.LiveOut)
       continue;
     Register Out = MRI.createVirtualRegister(MRI.getRegClass(Reg));
     New.push_back(BuildMI(*NewExit, EI, DL, TII.get(TargetOpcode::COPY), Out)
-                      .addReg(IA64::FRRotRegClass.getRegister(
-                          V.Rot + NumStages - V.Stage)));
+                      .addReg(rotReg(V, NumStages - V.Stage)));
     for (MachineOperand &MO : llvm::make_early_inc_range(MRI.use_operands(Reg)))
       if (MO.getParent()->getParent() != &Loop &&
           MO.getParent()->getParent() != NewExit)
@@ -636,9 +689,10 @@ void IA64RotatingExpander::expand(LiveIntervals &LIS,
     Loop.insert(Loop.end(), MI);
   BuildMI(&Loop, DL, TII.get(IA64::BR_CTOP)).addMBB(&Loop);
 
-  // A debug value after the loop of an FP value has no register now.
+  // A debug value after the loop of a value in rotating registers has no
+  // register now.
   for (auto &[Reg, V] : Values)
-    if (V.IsFP)
+    if (V.isRotating())
       for (MachineOperand &MO :
            llvm::make_early_inc_range(MRI.use_operands(Reg)))
         if (MO.isDebug())
@@ -685,6 +739,9 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
                                        MachineDominatorTree *MDT) {
   MachineFunction &MF = *Loop.getParent();
   MF.getInfo<IA64FunctionInfo>()->setUsesRotatingRegs();
+  MF.getInfo<IA64FunctionInfo>()->addRotatingGRs(NumRotGRs);
+  if (NumRotGRs)
+    MF.getInfo<IA64FunctionInfo>()->setRotatingGRsMayBeNaT();
   MRI.freezeReservedRegs();
   DebugLoc DL = EndLoop.getDebugLoc();
   SmallVector<MachineInstr *, 16> New;
@@ -873,10 +930,11 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
     for (Register Reg : Checks) {
       bool IsFP = Values[Reg].IsFP;
       // The value of the iteration at stage L. A general register value of
-      // stage S is L - 1 - S iterations before the last one.
+      // stage S in a virtual register is L - 1 - S iterations before the
+      // last one.
       const Value &V = Values[Reg];
-      Register Prev =
-          IsFP ? mapUse(Reg, L, New) : olderValue(Reg, L - 1 - V.Stage, New);
+      Register Prev = V.isRotating() ? mapUse(Reg, L, New)
+                                     : olderValue(Reg, L - 1 - V.Stage, New);
       BuildMI(Loop, TI, DL, TII.get(IsFP ? IA64::CHK_S_FR : IA64::CHK_S_GR))
           .addReg(IA64::PRRotRegClass.getRegister(L))
           .addReg(Prev)
@@ -964,11 +1022,10 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
     if (!V.LiveOut)
       continue;
     Register Kernel;
-    if (V.IsFP) {
+    if (V.isRotating()) {
       Kernel = MRI.createVirtualRegister(MRI.getRegClass(Reg));
       New.push_back(BuildMI(KExit, DL, TII.get(TargetOpcode::COPY), Kernel)
-                        .addReg(IA64::FRRotRegClass.getRegister(
-                            V.Rot + NumStages - V.Stage)));
+                        .addReg(rotReg(V, NumStages - V.Stage)));
     } else if (V.Stage < L) {
       // The kernel ran stage S of L - S iterations after the last one.
       Kernel = Steps.count(Reg) ? StepBack(*KExit, Reg, Reg, L - V.Stage)
@@ -1004,9 +1061,10 @@ void IA64RotatingExpander::expandWhile(LiveIntervals &LIS,
       .addReg(IA64::PRRotRegClass.getRegister(L - 1))
       .addMBB(&Loop);
 
-  // A debug value after the loop of an FP value has no register now.
+  // A debug value after the loop of a value in rotating registers has no
+  // register now.
   for (auto &[Reg, V] : Values)
-    if (V.IsFP)
+    if (V.isRotating())
       for (MachineOperand &MO :
            llvm::make_early_inc_range(MRI.use_operands(Reg)))
         if (MO.isDebug())

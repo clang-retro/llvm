@@ -54,11 +54,19 @@ private:
     Register Init;
     // In a while loop: the code after the loop reads the result of Phi.
     bool PhiLiveOut = false;
-    // For an FP value: the rotating register (0-95) that the definition
+    // A general register value in a rotating register (r32 and up).
+    bool RotGR = false;
+    // The most iterations of the kernel between the definition and a use in
+    // the loop.
+    int MaxDist = 0;
+    // For an FP value or RotGR: the rotating register that the definition
     // writes, and the lowest and highest offsets from it that hold the value.
     int Rot = 0;
     int Lo = 0;
     int Hi = 0;
+
+    /// Return true if the value is in rotating registers.
+    bool isRotating() const { return IsFP || RotGR; }
   };
 
   MachineBasicBlock &Loop;
@@ -82,6 +90,8 @@ private:
   // The code after the loop reads the result of the first instruction of
   // ExitChain.
   bool CondLiveOut = false;
+  // The number of rotating general registers of the loop.
+  int NumRotGRs = 0;
   // The blocks that the PHIs of the loop name: the block before the loop
   // and the block with the loop branch.
   MachineBasicBlock *EntryBB = nullptr;
@@ -94,6 +104,14 @@ private:
   DenseMap<std::pair<Register, int>, Register> OlderValues;
 
   bool analyzeValue(Register Reg, Value &V);
+  /// Return the rotating register at offset \p Off from the one that the
+  /// definition of \p V writes.
+  MCRegister rotReg(const Value &V, int Off) const;
+  /// Add implicit definitions of all of the rotating general registers of
+  /// \p MF to each instruction that renames them (br.ctop, br.wtop and
+  /// clrrrb). The rotating area of the function is the largest area of its
+  /// loops, and each of these instructions renames all of it.
+  void addRotGRDefs(MachineFunction &MF) const;
   /// Return true if an instruction after the loop reads \p Reg.
   bool hasUseAfterLoop(Register Reg) const;
   Register prevValue(Register Reg, SmallVectorImpl<MachineInstr *> &New);

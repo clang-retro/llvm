@@ -10,16 +10,18 @@
 ; RUN:   -ia64-while-recovery-test < %s | FileCheck %s --check-prefix=TEST
 
 ; Three stages: the address (stage 0), the load (stage 1, speculative) and
-; the compare (stage 2, under p18). The compare writes p17. ar.ec = 2.
+; the compare (stage 2, under p18). The compare writes p17. ar.ec = 2. The
+; load writes the rotating register r32, and the next iteration reads it as
+; r33.
 ; CHECK-LABEL: slen#:
 ; CHECK:       mov [[EC:r[0-9]+]] = 2
 ; CHECK:       mov ar.ec = [[EC]]
 ; CHECK-NEXT:  mov pr.rot = 0x10000
 ; CHECK:       .LBB0_2:
 ; CHECK:       ;;
-; CHECK-NEXT:  (p18) chk.s.m [[V:r[0-9]+]], .LBB0_6
-; CHECK:       (p18) cmp.ne p17, p0 = 0, [[V]]
-; CHECK-NEXT:  ld1.s [[V]] = [[[P:r[0-9]+]]]
+; CHECK-NEXT:  (p18) chk.s.m r33, .LBB0_6
+; CHECK:       (p18) cmp.ne p17, p0 = 0, r33
+; CHECK-NEXT:  ld1.s r32 = [[[P:r[0-9]+]]]
 ; CHECK-NEXT:  adds [[P]] = 1, [[P]]
 ; CHECK-NEXT:  (p17) br.wtop.sptk .LBB0_2
 ; CHECK:       clrrrb

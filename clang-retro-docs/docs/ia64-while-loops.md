@@ -56,15 +56,18 @@ Example: a search for a key, with 3 stages and one cycle for each
 iteration:
 
 ```
-        mov ar.ec = r9          // r9 = 2
+        mov ar.ec = r10         // r10 = 2
         mov pr.rot = 0x10000
-.LBB1_2:
-        (p18) chk.s.m r9, .LBB1_6
-        (p18) cmp.ne p17, p0 = r9, r33
-        ld8.s r9 = [r8]
+.LBB0_2:
+        (p18) chk.s.m r33, .LBB0_6
+        (p18) cmp.ne p17, p0 = r33, r9
+        ld8.s r32 = [r8]
         adds r8 = 8, r8
-        (p17) br.wtop.sptk .LBB1_2
+        (p17) br.wtop.sptk .LBB0_2
 ```
+
+The load writes the rotating register `r32`. `br.wtop` renames it, so
+the compare of the next iteration reads it as `r33`.
 
 ## Search loops
 
@@ -95,17 +98,19 @@ The backend makes the `or` a compare and a parallel compare. Example
 (`strchr`, 4 stages):
 
 ```
-.LBB0_4:
-        (p19) chk.s.m r9, .LBB0_10
-        (p19) chk.s.m r10, .LBB0_10
-        (p19) cmp.ne p18, p0 = r3, r9
-        ld1.s r15 = [r32]
-        sxt1 r14 = r11
-        adds r32 = 1, r32
+.LBB0_5:
+        (p19) chk.s.m r33, .LBB0_10
+        (p19) chk.s.m r37, .LBB0_10
+        (p19) cmp.ne p18, p0 = r3, r33
+        ld1.s r35 = [r8]
+        adds r8 = 1, r8
+        sxt1 r32 = r36
         ;;
-        (p19) cmp.ne.and p18, p0 = 0, r10
-        (p18) br.wtop.sptk .LBB0_4
+        (p19) cmp.ne.and p18, p0 = 0, r37
+        (p18) br.wtop.sptk .LBB0_5
 ```
+
+The kernel is two instruction groups: one element each 2 cycles.
 
 `-mllvm -ia64-loop-exit-merge=false` disables the pass.
 `-mllvm -ia64-loop-exit-merge-max=N` sets the maximum number of
@@ -153,11 +158,16 @@ iteration, and a Ski test can compare its results with the plain loop.
 
 ## Limits
 
-- A general register value that lives for more than one iteration of the
-  kernel goes through PHIs, and the register allocator can add copies.
-  A copy can add one cycle to the kernel. A walk along a list is not
-  faster than the plain loop. Rotating general registers will remove
-  these copies.
+- A value that a later iteration reads is in a rotating general
+  register (see [IA-64 code generation](ia64-codegen.md)). A loop value
+  stays in a virtual register, because the recovery code reads it. A walk
+  along a list keeps the pointer in a loop value, so it is not faster
+  than the plain loop.
+- A rotating general register can hold NaT after the loop. After
+  `br.ret`, the rotating area is in the output registers of the caller,
+  and a varargs callee can store them with `st8`, which causes a NaT
+  consumption fault. Thus the epilogue of a function with such a loop
+  writes 0 to each rotating general register.
 - The compare and the parallel compares of the loop condition need two
   instruction groups.
 - If a general register value of a speculative stage is NaT and the

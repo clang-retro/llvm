@@ -189,11 +189,20 @@ epilogue (`IA64RotatingExpander`).
 - An FP value gets a rotating register. A use that is `d` iterations
   later reads the register `d` above it. The FP registers must not be
   more than 96.
-- A general register value stays in a virtual register. A use in the
-  next iteration reads a PHI. A use that is `d` iterations later reads a
-  chain of `d` PHIs. The register allocator adds a copy for each PHI that
-  it cannot join with its input. Rotating general registers will remove
-  these copies.
+- A general register value that a later iteration reads gets a rotating
+  general register `r(32+R)`, as an FP value. A use `d` iterations later
+  reads `r(32+R+d)`. The rotating area starts at `r32`, and its size is a
+  multiple of 8: `alloc r = ar.pfs, 0, l, o, sor`. The area is reserved in
+  all of the function, and the incoming arguments go to other registers
+  before the loop. The area of the function is the largest area of its
+  loops. Each `br.ctop`, `br.wtop` and `clrrrb` renames all of this area,
+  also in a loop that uses fewer rotating registers. A loop can use up to 48 rotating general registers.
+- A loop value (the result of a PHI) and a value that no later iteration
+  reads stay in virtual registers. A use in the next iteration of a loop
+  value reads a PHI.
+- `-mllvm -ia64-rotating-grs=false` keeps all general register values in
+  virtual registers. Then a value that a later iteration reads goes
+  through a chain of PHIs, and the register allocator can add copies.
 - After the loop, `clrrrb` sets the rotation base to zero.
 - `p16` to `p63` are preserved across calls. The code copies `pr` before
   the loop and restores these predicates after the loop with
