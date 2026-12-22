@@ -1,0 +1,95 @@
+# Build the development tree of llvm/utils/clang-retro/dev-build.sh for each
+# push to main, and publish its compiler cache in the llvm-devcache release
+# (ccache-dev-linux.tar.zst, in parts when it is larger than a release asset
+# can be). dev-build.sh downloads this cache before the first build of a new
+# checkout, so that a new branch compiles only the files that it changed.
+#
+# The job starts from the cache of the previous main commit, builds, and
+# then removes the objects that this build did not use. Thus the published
+# cache has only the objects of the latest main commit.
+#
+# The cache is kept in the release and not in the Actions cache, because the
+# Actions cache of this repository is shared with the other workflows and is
+# limited to 10 GB.
+#
+# A pull request that changes dev-build.sh or this workflow runs the build
+# from the cache of main, but does not publish.
+name: clang-retro dev cache
+
+on:
+  pull_request:
+    paths:
+      - 'llvm/utils/clang-retro/dev-build.sh'
+      - '.github/workflows/clang-retro-devcache.yml'
+  push:
+    branches: [main]
+    paths-ignore: ['**/*.md', 'docs/**', '.docs/**', 'mkdocs.yml', 'clang-retro-docs/**', 'LICENSE*']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# Only the newest commit of main matters.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  devcache:
+    name: Build and publish the dev cache
+    runs-on: ubuntu-24.04
+    timeout-minutes: 330
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      CCACHE_DIR: ${{ github.workspace }}/.ccache
+      # A release asset must be smaller than 2 GiB.
+      PART_SIZE: 1900M
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Install build tools
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q ninja-build ccache clang lld zstd
+          pip install --user 'cmake>=3.31'
+      - name: Build
+        run: |
+          date +%s > start-time
+          # dev-build.sh downloads the cache of the previous main commit.
+          timeout -s INT 300m sh llvm/utils/clang-retro/dev-build.sh
+      # Keep only the objects that this build used, and publish them even when
+      # the build stopped, so that the next run goes on from there.
+      - name: Remove the objects that this build did not use
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          age=$(( $(date +%s) - $(cat start-time) + 60 ))
+          ccache --evict-older-than "${age}s"
+          ccache -s
+      - name: Publish
+        if: ${{ !cancelled() && github.event_name != 'pull_request' }}
+        run: |
+          tar -C "$CCACHE_DIR" -cf - . | zstd -q -T0 -3 | split -b "$PART_SIZE" -d - ccache-dev-linux.tar.zst.
+          ls -l ccache-dev-linux.tar.zst.*
+          gh release view llvm-devcache >/dev/null 2>&1 ||
+            gh release create llvm-devcache --prerelease --latest=false --target "$GITHUB_SHA" \
+              --title "Compiler cache of the development build" \
+              --notes "The ccache of llvm/utils/clang-retro/dev-build.sh for the latest commit of main. dev-build.sh downloads it. Not a release."
+          gh release upload llvm-devcache --clobber ccache-dev-linux.tar.zst.*
+          # Delete the parts that a larger cache of an earlier run left.
+          n=$(ls ccache-dev-linux.tar.zst.* | wc -l)
+          gh api "repos/$GH_REPO/releases/tags/llvm-devcache" --jq '.assets[] | "\(.id) \(.name)"' |
+          while read -r id name; do
+            part=${name##*.}
+            case $name in ccache-dev-linux.tar.zst.[0-9][0-9]) ;; *) continue ;; esac
+            if [ "$((10#$part))" -ge "$n" ]; then
+              echo "Deleting $name"
+              gh api -X DELETE "repos/$GH_REPO/releases/assets/$id"
+            fi
+          done
+          echo "$GITHUB_SHA" > ccache-dev-linux.commit
+          gh release upload llvm-devcache --clobber ccache-dev-linux.commit

@@ -28,6 +28,7 @@ add_llvm_target(Z80CodeGen
   Z80TargetMachine.cpp
 
   LINK_COMPONENTS
+  Analysis
   AsmPrinter
   CodeGen
   CodeGenTypes

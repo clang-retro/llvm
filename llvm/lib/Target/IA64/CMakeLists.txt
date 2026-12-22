@@ -49,6 +49,7 @@ add_llvm_target(IA64CodeGen
   Core
   MC
   Passes
+  Scalar
   SelectionDAG
   Support
   Target
