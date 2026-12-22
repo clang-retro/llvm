@@ -18,6 +18,7 @@ add_lld_library(lldOMF
   Object
   Option
   Support
+  TargetParser
 
   LINK_LIBS
   lldCommon
