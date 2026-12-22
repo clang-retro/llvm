@@ -10,6 +10,10 @@
 // RUN:   | FileCheck %s --check-prefixes=EV56 --implicit-check-not=__alpha_fix__
 // RUN: %clang_cc1 -E -dM -triple alpha-pc-windows-gnu -target-cpu ev67 -ffreestanding < /dev/null \
 // RUN:   | FileCheck %s --check-prefixes=EV67
+// As GCC does, the GNU modes do not define "alpha": std::ctype_base::alpha
+// uses the name.
+// RUN: %clang_cc1 -E -dM -triple alpha-pc-windows-gnu -x c++ -std=gnu++17 -ffreestanding < /dev/null \
+// RUN:   | FileCheck %s --check-prefixes=GNU --implicit-check-not="#define alpha "
 // RUN: not %clang_cc1 -triple alpha-pc-windows-gnu -target-cpu ev99 %s 2>&1 \
 // RUN:   | FileCheck %s --check-prefix=BADCPU
 
@@ -35,6 +39,8 @@
 // EV67-DAG: #define __alpha_fix__ 1
 // EV67-DAG: #define __alpha_cix__ 1
 // EV67-DAG: #define __alpha_max__ 1
+
+// GNU: #define __alpha__ 1
 
 // BADCPU: error: unknown target CPU 'ev99'
 // BADCPU: note: valid target CPU values are: generic, ev4, ev45, ev5, ev56, pca56, ev6, ev67

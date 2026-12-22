@@ -83,10 +83,12 @@ bool AlphaTargetInfo::hasFeature(StringRef Feature) const {
 
 /// Defines the GCC macros: __alpha__, __alpha, the CPU family
 /// (__alpha_ev4__, __alpha_ev5__ or __alpha_ev6__) and one macro for each
-/// extension.
+/// extension. As GCC does, it does not define "alpha" in the GNU modes: that
+/// name is a member of std::ctype_base.
 void AlphaTargetInfo::getTargetDefines(const LangOptions &Opts,
                                        MacroBuilder &Builder) const {
-  DefineStd(Builder, "alpha", Opts);
+  Builder.defineMacro("__alpha__");
+  Builder.defineMacro("__alpha");
   Builder.defineMacro("__REGISTER_PREFIX__", "");
   StringRef Family = llvm::StringSwitch<StringRef>(CPU->Name)
                          .Cases({"ev56", "pca56", "ev5"}, "__alpha_ev5__")
