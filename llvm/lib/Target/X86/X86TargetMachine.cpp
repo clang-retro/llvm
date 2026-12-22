@@ -93,7 +93,6 @@ extern "C" LLVM_C_ABI void LLVMInitializeX86Target() {
   initializeX86LoadValueInjectionRetHardeningLegacyPass(PR);
   initializeX86OptimizeLEAsLegacyPass(PR);
   initializeX86PartialReductionLegacyPass(PR);
-  initializeX86I8086PrintfVariantsPass(PR);
   initializeX86I8086InterruptArgsLegacyPass(PR);
   initializeX86I8086ThreadLocalPass(PR);
   initializeX86HugePointersLegacyPass(PR);
@@ -440,7 +439,7 @@ void X86PassConfig::addIRPasses() {
 
   // On i8086, link the integer printf and scanf where a call allows.
   if (TM->getTargetTriple().getArch() == Triple::i8086)
-    addPass(createX86I8086PrintfVariantsPass());
+    addPass(createPrintfVariantsPass());
   if (TM->getTargetTriple().getArch() == Triple::i8086)
     addPass(createX86I8086InterruptArgsLegacyPass());
   // On i8086 without emulated TLS (16-bit Windows), thread-local variables

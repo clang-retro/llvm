@@ -1,4 +1,4 @@
-//===-- Z80PrintfVariants.cpp - Smaller printf and scanf on the Z80 -------===//
+//===-- PrintfVariants.cpp - Smaller printf and scanf ---------------------===//
 //
 // Part of the LLVM Project, under the Apache License v2.0 with LLVM Exceptions.
 // See https://llvm.org/LICENSE.txt for license information.
@@ -8,11 +8,12 @@
 //
 // picolibc builds printf and scanf in variants: integer only ("i"), integers
 // with long long ("l"), and the full one with floating point ("d"), which is
-// what printf and scanf are. On the Z80 and the 8080 the full printf is
-// about 40 KB of code with its floating-point conversion and 64-bit division,
-// most of the memory a CP/M program has, so a program that only prints
-// integers and strings should not link it. This is the i8086 pass, for the
-// z80 and i8080 targets.
+// what printf and scanf are. The full printf has the floating-point conversion
+// and 64-bit division: about 13 KB of code on the 8086, 40 KB on the Z80 and
+// the 8080, and 10 KB on the 68000, against 2 to 4 KB for the integer one. A
+// program that only prints integers and strings should not link it. The
+// targets whose C library has the __i_ and __l_ entry points (the clang-retro
+// picolibc) add this pass.
 //
 // This pass looks at each call to printf, fprintf, sprintf, snprintf,
 // asprintf, scanf, fscanf and sscanf whose format is a constant
@@ -25,20 +26,19 @@
 //
 //===----------------------------------------------------------------------===//
 
-#include "Z80.h"
 #include "llvm/ADT/StringExtras.h"
 #include "llvm/ADT/StringRef.h"
 #include "llvm/ADT/StringSwitch.h"
 #include "llvm/Analysis/ValueTracking.h"
-#include "llvm/IR/InstIterator.h"
+#include "llvm/CodeGen/Passes.h"
 #include "llvm/IR/Instructions.h"
 #include "llvm/IR/Module.h"
+#include "llvm/InitializePasses.h"
 #include "llvm/Pass.h"
-#include "llvm/TargetParser/Triple.h"
 
 using namespace llvm;
 
-#define DEBUG_TYPE "z80-printf-variants"
+#define DEBUG_TYPE "printf-variants"
 
 namespace {
 
@@ -130,28 +130,28 @@ Variant scanfVariant(StringRef Fmt) {
   return V;
 }
 
-class Z80PrintfVariants : public ModulePass {
+class PrintfVariants : public ModulePass {
 public:
   static char ID;
-  Z80PrintfVariants() : ModulePass(ID) {}
+  PrintfVariants() : ModulePass(ID) {}
   StringRef getPassName() const override {
-    return "Z80 printf and scanf variants";
+    return "printf and scanf variants";
   }
   bool runOnModule(Module &M) override;
 };
 
 } // end anonymous namespace
 
-char Z80PrintfVariants::ID = 0;
+char PrintfVariants::ID = 0;
 
-INITIALIZE_PASS(Z80PrintfVariants, DEBUG_TYPE,
-                "Z80 printf and scanf variants", false, false)
+INITIALIZE_PASS(PrintfVariants, DEBUG_TYPE,
+                "printf and scanf variants", false, false)
 
-ModulePass *llvm::createZ80PrintfVariantsPass() {
-  return new Z80PrintfVariants();
+ModulePass *llvm::createPrintfVariantsPass() {
+  return new PrintfVariants();
 }
 
-bool Z80PrintfVariants::runOnModule(Module &M) {
+bool PrintfVariants::runOnModule(Module &M) {
   bool Changed = false;
   // Copy the list: the variants are added to the module as we go.
   SmallVector<Function *, 8> Funcs;

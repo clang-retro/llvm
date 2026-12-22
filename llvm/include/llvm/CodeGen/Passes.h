@@ -489,6 +489,11 @@ LLVM_ABI ModulePass *createLowerEmuTLSPass();
 /// evaluation.
 LLVM_ABI ModulePass *createPreISelIntrinsicLoweringPass();
 
+/// PrintfVariants - Calls picolibc's integer-only (__i_) or long long (__l_)
+/// printf and scanf in place of the full ones when the constant format
+/// string allows it. Only for C libraries that have those entry points.
+LLVM_ABI ModulePass *createPrintfVariantsPass();
+
 /// GlobalMerge - This pass merges internal (by default) globals into structs
 /// to enable reuse of a base pointer by indexed addressing modes.
 /// It can also be configured to focus on size optimizations only.

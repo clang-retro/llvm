@@ -125,6 +125,7 @@ void llvm::initializeCodeGen(PassRegistry &Registry) {
   initializePostRAHazardRecognizerLegacyPass(Registry);
   initializePostRASchedulerLegacyPass(Registry);
   initializePreISelIntrinsicLoweringLegacyPassPass(Registry);
+  initializePrintfVariantsPass(Registry);
   initializeProcessImplicitDefsLegacyPass(Registry);
   initializePseudoProbeInserterLegacyPass(Registry);
   initializeRABasicPass(Registry);
