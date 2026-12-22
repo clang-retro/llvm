@@ -694,15 +694,18 @@ def ICBI : Fn<0x00e3, (outs), (ins GPR:$Rn), "icbi\t@$Rn">;
 include "SuperHInstrFPU.td"
 include "SuperHInstrSH2A.td"
 include "SuperHInstrDSP.td"
+include "SuperHInstrSHmedia.td"
 
 //===----------------------------------------------------------------------===//
 // Assembler aliases
 //===----------------------------------------------------------------------===//
 
-def : MnemonicAlias<"bt/s", "bt.s">;
-def : MnemonicAlias<"bf/s", "bf.s">;
-def : MnemonicAlias<"fmov.s", "fmov">;
-def : MnemonicAlias<"fmov.d", "fmov">;
-def : MnemonicAlias<"tas", "tas.b">;
+// The aliases are for the SH-1 to SH-4 syntax only: SHmedia has its own
+// fmov.s and fmov.d.
+def : MnemonicAlias<"bt/s", "bt.s", "gnu">;
+def : MnemonicAlias<"bf/s", "bf.s", "gnu">;
+def : MnemonicAlias<"fmov.s", "fmov", "gnu">;
+def : MnemonicAlias<"fmov.d", "fmov", "gnu">;
+def : MnemonicAlias<"tas", "tas.b", "gnu">;
 
 include "SuperHPatterns.td"

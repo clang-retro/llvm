@@ -248,10 +248,10 @@ let Predicates = [HasSH2AFPU], SizeMode = SZSingle,
     DecoderMethod = "decodeFMov32" in {
 let mayStore = 1 in
 def FMOVS_STD12 : F32nmd12<0b0011, (outs),
-                           (ins FR32:$Rm, GPR:$Rn, disp12x4:$disp),
+                           (ins FPR32:$Rm, GPR:$Rn, disp12x4:$disp),
                            "fmov\t$Rm,@($disp,$Rn)">;
 let mayLoad = 1 in
-def FMOVS_LDD12 : F32nmd12<0b0111, (outs FR32:$Rn),
+def FMOVS_LDD12 : F32nmd12<0b0111, (outs FPR32:$Rn),
                            (ins GPR:$Rm, disp12x4:$disp),
                            "fmov\t@($disp,$Rm),$Rn">;
 }
@@ -273,9 +273,9 @@ def FMOVD_LDD12 : F32nmd12<0b0111, (outs DRXD64:$Rn),
 // takes fmov.s and fmov.d as fmov (see the mnemonic aliases), so these
 // aliases are for the printer only.
 def : InstAlias<"fmov.s\t$Rm,@($disp,$Rn)",
-                (FMOVS_STD12 FR32:$Rm, GPR:$Rn, disp12x4:$disp), 1>;
+                (FMOVS_STD12 FPR32:$Rm, GPR:$Rn, disp12x4:$disp), 1>;
 def : InstAlias<"fmov.s\t@($disp,$Rm),$Rn",
-                (FMOVS_LDD12 FR32:$Rn, GPR:$Rm, disp12x4:$disp), 1>;
+                (FMOVS_LDD12 FPR32:$Rn, GPR:$Rm, disp12x4:$disp), 1>;
 def : InstAlias<"fmov.d\t$Rm,@($disp,$Rn)",
                 (FMOVD_STD12 DRXD64:$Rm, GPR:$Rn, disp12x8:$disp), 1>;
 def : InstAlias<"fmov.d\t@($disp,$Rm),$Rn",

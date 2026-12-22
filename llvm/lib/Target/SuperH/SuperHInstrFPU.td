@@ -26,26 +26,26 @@ let Predicates = [HasFPU], Uses = [FPSCR], hasSideEffects = 0 in {
 
 let SizeMode = SZSingle in {
 let isMoveReg = 1 in
-def FMOV : Fnm<0xf00c, (outs FR32:$Rn), (ins FR32:$Rm), "fmov\t$Rm,$Rn">;
+def FMOV : Fnm<0xf00c, (outs FPR32:$Rn), (ins FPR32:$Rm), "fmov\t$Rm,$Rn">;
 
 let mayLoad = 1 in {
-def FMOVS_LD : Fnm<0xf008, (outs FR32:$Rn), (ins GPR:$Rm),
+def FMOVS_LD : Fnm<0xf008, (outs FPR32:$Rn), (ins GPR:$Rm),
                    "fmov\t@$Rm,$Rn">;
 let Constraints = "$Rm = $Rm_wb" in
-def FMOVS_LDP : Fnm<0xf009, (outs FR32:$Rn, GPR:$Rm_wb), (ins GPR:$Rm),
+def FMOVS_LDP : Fnm<0xf009, (outs FPR32:$Rn, GPR:$Rm_wb), (ins GPR:$Rm),
                     "fmov\t@$Rm+,$Rn">;
-def FMOVS_LDX : Fnm<0xf006, (outs FR32:$Rn), (ins R0C:$R0, GPR:$Rm),
+def FMOVS_LDX : Fnm<0xf006, (outs FPR32:$Rn), (ins R0C:$R0, GPR:$Rm),
                     "fmov\t@($R0,$Rm),$Rn"> {
   bits<0> R0;
 }
 }
 let mayStore = 1 in {
-def FMOVS_ST : Fnm<0xf00a, (outs), (ins FR32:$Rm, GPR:$Rn),
+def FMOVS_ST : Fnm<0xf00a, (outs), (ins FPR32:$Rm, GPR:$Rn),
                    "fmov\t$Rm,@$Rn">;
 let Constraints = "$Rn = $Rn_wb" in
-def FMOVS_STM : Fnm<0xf00b, (outs GPR:$Rn_wb), (ins FR32:$Rm, GPR:$Rn),
+def FMOVS_STM : Fnm<0xf00b, (outs GPR:$Rn_wb), (ins FPR32:$Rm, GPR:$Rn),
                     "fmov\t$Rm,@-$Rn">;
-def FMOVS_STX : Fnm<0xf007, (outs), (ins FR32:$Rm, R0C:$R0, GPR:$Rn),
+def FMOVS_STX : Fnm<0xf007, (outs), (ins FPR32:$Rm, R0C:$R0, GPR:$Rn),
                     "fmov\t$Rm,@($R0,$Rn)"> {
   bits<0> R0;
 }
@@ -53,37 +53,37 @@ def FMOVS_STX : Fnm<0xf007, (outs), (ins FR32:$Rm, R0C:$R0, GPR:$Rn),
 } // SizeMode = SZSingle
 
 // flds and fsts move a register to or from FPUL. They do not use the mode.
-def FLDS : Fm<0xf01d, (outs FPULC:$fpul), (ins FR32:$Rm), "flds\t$Rm,$fpul"> {
+def FLDS : Fm<0xf01d, (outs FPULC:$fpul), (ins FPR32:$Rm), "flds\t$Rm,$fpul"> {
   bits<0> fpul;
 }
-def FSTS : Fn<0xf00d, (outs FR32:$Rn), (ins FPULC:$fpul), "fsts\t$fpul,$Rn"> {
+def FSTS : Fn<0xf00d, (outs FPR32:$Rn), (ins FPULC:$fpul), "fsts\t$fpul,$Rn"> {
   bits<0> fpul;
 }
 
 let Precision = FPSingle in {
 let isReMaterializable = 1, isAsCheapAsAMove = 1 in {
-def FLDI0 : Fn<0xf08d, (outs FR32:$Rn), (ins), "fldi0\t$Rn">;
-def FLDI1 : Fn<0xf09d, (outs FR32:$Rn), (ins), "fldi1\t$Rn">;
+def FLDI0 : Fn<0xf08d, (outs FPR32:$Rn), (ins), "fldi0\t$Rn">;
+def FLDI1 : Fn<0xf09d, (outs FPR32:$Rn), (ins), "fldi1\t$Rn">;
 }
 
 let Constraints = "$Rn = $src" in {
-def FABS : Fn<0xf05d, (outs FR32:$Rn), (ins FR32:$src), "fabs\t$Rn">;
-def FNEG : Fn<0xf04d, (outs FR32:$Rn), (ins FR32:$src), "fneg\t$Rn">;
+def FABS : Fn<0xf05d, (outs FPR32:$Rn), (ins FPR32:$src), "fabs\t$Rn">;
+def FNEG : Fn<0xf04d, (outs FPR32:$Rn), (ins FPR32:$src), "fneg\t$Rn">;
 let Predicates = [HasFSQRT] in
-def FSQRT : Fn<0xf06d, (outs FR32:$Rn), (ins FR32:$src), "fsqrt\t$Rn">;
+def FSQRT : Fn<0xf06d, (outs FPR32:$Rn), (ins FPR32:$src), "fsqrt\t$Rn">;
 
 let isCommutable = 1 in {
-def FADD : Fnm<0xf000, (outs FR32:$Rn), (ins FR32:$src, FR32:$Rm),
+def FADD : Fnm<0xf000, (outs FPR32:$Rn), (ins FPR32:$src, FPR32:$Rm),
                "fadd\t$Rm,$Rn">;
-def FMUL : Fnm<0xf002, (outs FR32:$Rn), (ins FR32:$src, FR32:$Rm),
+def FMUL : Fnm<0xf002, (outs FPR32:$Rn), (ins FPR32:$src, FPR32:$Rm),
                "fmul\t$Rm,$Rn">;
 }
-def FSUB : Fnm<0xf001, (outs FR32:$Rn), (ins FR32:$src, FR32:$Rm),
+def FSUB : Fnm<0xf001, (outs FPR32:$Rn), (ins FPR32:$src, FPR32:$Rm),
                "fsub\t$Rm,$Rn">;
-def FDIV : Fnm<0xf003, (outs FR32:$Rn), (ins FR32:$src, FR32:$Rm),
+def FDIV : Fnm<0xf003, (outs FPR32:$Rn), (ins FPR32:$src, FPR32:$Rm),
                "fdiv\t$Rm,$Rn">;
 // fmac fr0,frm,frn: frn = fr0 * frm + frn.
-def FMAC : Fnm<0xf00e, (outs FR32:$Rn), (ins FR0C:$FR0, FR32:$Rm, FR32:$src),
+def FMAC : Fnm<0xf00e, (outs FPR32:$Rn), (ins FR0C:$FR0, FPR32:$Rm, FPR32:$src),
                "fmac\t$FR0,$Rm,$Rn"> {
   bits<0> FR0;
 }
@@ -91,17 +91,17 @@ def FMAC : Fnm<0xf00e, (outs FR32:$Rn), (ins FR0C:$FR0, FR32:$Rm, FR32:$src),
 
 let Defs = [T] in {
 let isCommutable = 1 in
-def FCMPEQ : Fnm<0xf004, (outs), (ins FR32:$Rn, FR32:$Rm),
+def FCMPEQ : Fnm<0xf004, (outs), (ins FPR32:$Rn, FPR32:$Rm),
                  "fcmp/eq\t$Rm,$Rn">;
-def FCMPGT : Fnm<0xf005, (outs), (ins FR32:$Rn, FR32:$Rm),
+def FCMPGT : Fnm<0xf005, (outs), (ins FPR32:$Rn, FPR32:$Rm),
                  "fcmp/gt\t$Rm,$Rn">;
 }
 
-def FLOAT : Fn<0xf02d, (outs FR32:$Rn), (ins FPULC:$fpul),
+def FLOAT : Fn<0xf02d, (outs FPR32:$Rn), (ins FPULC:$fpul),
                "float\t$fpul,$Rn"> {
   bits<0> fpul;
 }
-def FTRC : Fm<0xf03d, (outs FPULC:$fpul), (ins FR32:$Rm), "ftrc\t$Rm,$fpul"> {
+def FTRC : Fm<0xf03d, (outs FPULC:$fpul), (ins FPR32:$Rm), "ftrc\t$Rm,$fpul"> {
   bits<0> fpul;
 }
 } // Precision = FPSingle
@@ -211,7 +211,7 @@ def FSCA : Fd<0xf0fd, (outs DR64:$Rn), (ins FPULC:$fpul),
   bits<0> fpul;
 }
 // fsrra frn: frn = 1 / sqrt(frn).
-def FSRRA : Fn<0xf07d, (outs FR32:$Rn), (ins FR32:$src), "fsrra\t$Rn"> {
+def FSRRA : Fn<0xf07d, (outs FPR32:$Rn), (ins FPR32:$src), "fsrra\t$Rn"> {
   let Constraints = "$Rn = $src";
 }
 }

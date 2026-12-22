@@ -48,7 +48,7 @@ void SuperHInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     BuildMI(MBB, MI, DL, get(SH::MOVrr), DestReg).addReg(SrcReg, KillFlag);
     return;
   }
-  if (In(SH::FR32RegClass, DestReg) && In(SH::FR32RegClass, SrcReg)) {
+  if (In(SH::FPR32RegClass, DestReg) && In(SH::FPR32RegClass, SrcReg)) {
     BuildMI(MBB, MI, DL, get(SH::FMOV), DestReg).addReg(SrcReg, KillFlag);
     return;
   }
@@ -65,7 +65,7 @@ void SuperHInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
           .addReg(SrcReg, KillFlag);
       return;
     }
-    if (In(SH::FR32RegClass, SrcReg)) {
+    if (In(SH::FPR32RegClass, SrcReg)) {
       BuildMI(MBB, MI, DL, get(SH::FLDS), SH::FPUL).addReg(SrcReg, KillFlag);
       return;
     }
@@ -75,7 +75,7 @@ void SuperHInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
       BuildMI(MBB, MI, DL, get(SH::STS_FPUL), DestReg).addReg(SrcReg, KillFlag);
       return;
     }
-    if (In(SH::FR32RegClass, DestReg)) {
+    if (In(SH::FPR32RegClass, DestReg)) {
       BuildMI(MBB, MI, DL, get(SH::FSTS), DestReg).addReg(SrcReg, KillFlag);
       return;
     }
@@ -91,7 +91,7 @@ void SuperHInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
       BuildMI(MBB, MI, DL, get(Opc), DestReg);
       return;
     }
-    if (In(SH::FR32RegClass, SrcReg)) {
+    if (In(SH::FPR32RegClass, SrcReg)) {
       // FPUL is a scratch register here.
       BuildMI(MBB, MI, DL, get(SH::FLDS), SH::FPUL).addReg(SrcReg, KillFlag);
       BuildMI(MBB, MI, DL, get(SH::STS_FPUL), DestReg)
@@ -109,7 +109,7 @@ void SuperHInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
       BuildMI(MBB, MI, DL, get(Opc)).addReg(SrcReg, KillFlag);
       return;
     }
-    if (In(SH::FR32RegClass, DestReg)) {
+    if (In(SH::FPR32RegClass, DestReg)) {
       BuildMI(MBB, MI, DL, get(SH::LDS_FPUL), SH::FPUL)
           .addReg(SrcReg, KillFlag);
       BuildMI(MBB, MI, DL, get(SH::FSTS), DestReg)
@@ -144,7 +144,7 @@ void SuperHInstrInfo::storeRegToStackSlot(
     return;
   }
   // The SH-2A has fmov.s with a displacement.
-  if (SH::FR32RegClass.hasSubClassEq(RC) &&
+  if (SH::FPR32RegClass.hasSubClassEq(RC) &&
       MF.getSubtarget<SuperHSubtarget>().hasSH2A()) {
     BuildMI(MBB, MI, DL, get(SH::FMOVS_STD12))
         .addReg(SrcReg, KillFlag)
@@ -154,7 +154,7 @@ void SuperHInstrInfo::storeRegToStackSlot(
         .setMIFlag(Flags);
     return;
   }
-  unsigned Opc = SH::FR32RegClass.hasSubClassEq(RC)    ? SH::FMOVS_ST
+  unsigned Opc = SH::FPR32RegClass.hasSubClassEq(RC)   ? SH::FMOVS_ST
                  : SH::DR64RegClass.hasSubClassEq(RC)  ? SH::FSTORE_D
                  : SH::FPULCRegClass.hasSubClassEq(RC) ? SH::FPUL_STORE
                                                        : 0;
@@ -189,7 +189,7 @@ void SuperHInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
         .setMIFlag(Flags);
     return;
   }
-  if (SH::FR32RegClass.hasSubClassEq(RC) &&
+  if (SH::FPR32RegClass.hasSubClassEq(RC) &&
       MF.getSubtarget<SuperHSubtarget>().hasSH2A()) {
     BuildMI(MBB, MI, DL, get(SH::FMOVS_LDD12), DestReg)
         .addFrameIndex(FrameIndex)
@@ -198,7 +198,7 @@ void SuperHInstrInfo::loadRegFromStackSlot(MachineBasicBlock &MBB,
         .setMIFlag(Flags);
     return;
   }
-  unsigned Opc = SH::FR32RegClass.hasSubClassEq(RC)    ? SH::FMOVS_LD
+  unsigned Opc = SH::FPR32RegClass.hasSubClassEq(RC)   ? SH::FMOVS_LD
                  : SH::DR64RegClass.hasSubClassEq(RC)  ? SH::FLOAD_D
                  : SH::FPULCRegClass.hasSubClassEq(RC) ? SH::FPUL_LOAD
                                                        : 0;
@@ -465,7 +465,7 @@ void SuperHInstrInfo::pushRegister(MachineBasicBlock &MBB,
         .addReg(Reg, RegState::Kill)
         .addReg(SH::R15)
         .setMIFlag(F);
-  } else if (SH::FR32RegClass.contains(Reg)) {
+  } else if (SH::FPR32RegClass.contains(Reg)) {
     BuildMI(MBB, MI, DL, get(SH::FMOVS_STM), SH::R15)
         .addReg(Reg, RegState::Kill)
         .addReg(SH::R15)
@@ -495,7 +495,7 @@ void SuperHInstrInfo::popRegister(MachineBasicBlock &MBB,
         .addReg(SH::R15, RegState::Define)
         .addReg(SH::R15)
         .setMIFlag(F);
-  } else if (SH::FR32RegClass.contains(Reg)) {
+  } else if (SH::FPR32RegClass.contains(Reg)) {
     BuildMI(MBB, MI, DL, get(SH::FMOVS_LDP), Reg)
         .addReg(SH::R15, RegState::Define)
         .addReg(SH::R15)

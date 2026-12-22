@@ -34,6 +34,9 @@ enum Fixups {
   /// mov.l @(disp,pc), mova: an unsigned 8-bit field,
   /// target = (PC & ~3) + 4 + disp * 4. The relocation is R_SH_DIR8WPL.
   fixup_sh_pcrel8l,
+  /// pta, ptb, pt (SHmedia): a signed 16-bit field at bits 25-10 of the
+  /// 32-bit word, target = PC + disp * 4. The relocation is R_SH_PT_16.
+  fixup_sh_pt16,
 
   LastTargetFixupKind,
   NumTargetFixupKinds = LastTargetFixupKind - FirstTargetFixupKind
@@ -60,6 +63,13 @@ inline bool encodePCRel(unsigned Kind, int64_t Offset, uint64_t Address,
       return false;
     Disp /= 4;
     break;
+  case fixup_sh_pt16:
+    // The low 2 bits of the offset are not in the field. GNU as also
+    // ignores them: bit 0 of an SHmedia target is the mode bit.
+    if (!isInt<18>(Offset))
+      return false;
+    Field = uint64_t(Offset >> 2) & 0xffff;
+    return true;
   default:
     return false;
   }

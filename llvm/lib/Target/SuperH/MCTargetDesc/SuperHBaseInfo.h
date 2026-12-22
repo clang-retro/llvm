@@ -14,6 +14,7 @@
 #ifndef LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHBASEINFO_H
 #define LLVM_LIB_TARGET_SUPERH_MCTARGETDESC_SUPERHBASEINFO_H
 
+#include "llvm/ADT/StringRef.h"
 #include "llvm/MC/MCInstrDesc.h"
 
 namespace llvm {
@@ -26,6 +27,8 @@ enum {
   PrecisionMask = 3 << PrecisionShift,
   SizeModeShift = 3,
   SizeModeMask = 3 << SizeModeShift,
+  SHmediaMask = 1 << 5,
+  ReusePrevMask = 1 << 6,
 };
 
 /// The FPSCR.PR value that an instruction needs.
@@ -44,9 +47,34 @@ inline Precision getPrecision(const MCInstrDesc &Desc) {
   return Precision((Desc.TSFlags & PrecisionMask) >> PrecisionShift);
 }
 
+/// Return true for an SH-5 SHmedia instruction.
+inline bool isSHmedia(const MCInstrDesc &Desc) {
+  return Desc.TSFlags & SHmediaMask;
+}
+
+/// Return true if the SHmedia field at bits 15-10 copies bits 25-20.
+inline bool isReusePrev(const MCInstrDesc &Desc) {
+  return Desc.TSFlags & ReusePrevMask;
+}
+
 /// Return the FPSCR.SZ value that the instruction needs.
 inline SizeMode getSizeMode(const MCInstrDesc &Desc) {
   return SizeMode((Desc.TSFlags & SizeModeMask) >> SizeModeShift);
+}
+
+/// Return the name of the SHmedia control register \p N (0 to 63) for
+/// getcon and putcon, as GNU as gives it. Return an empty name if the
+/// register has no name: it is "crN".
+inline StringRef getSMCRegName(unsigned N) {
+  static const char *const Names[64] = {
+      "sr",    "ssr",   "pssr", nullptr,  "intevt", "expevt", "pexpevt",
+      "tra",   "spc",   "pspc", "resvec", "vbr",    nullptr,  "tea",
+      nullptr, nullptr, "dcr",  "kcr0",   "kcr1"};
+  if (N == 62)
+    return "ctc";
+  if (N == 63)
+    return "usr";
+  return N < 64 && Names[N] ? StringRef(Names[N]) : StringRef();
 }
 
 /// The flags of symbol operands in machine instructions.

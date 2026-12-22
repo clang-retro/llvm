@@ -6,8 +6,9 @@ an overview, refer to [SuperH](superh.md).
 ## Instructions
 
 The instruction tables (`SuperHInstrInfo.td`, `SuperHInstrFPU.td`,
-`SuperHInstrSH2A.td` and `SuperHInstrDSP.td`) have all the SH-1, SH-2,
-SH-2E, SH-3, SH-3E, SH-4, SH-4A, SH-2A and SH-DSP instructions. Each
+`SuperHInstrSH2A.td`, `SuperHInstrDSP.td` and `SuperHInstrSHmedia.td`) have
+all the SH-1, SH-2, SH-2E, SH-3, SH-3E, SH-4, SH-4A, SH-2A, SH-DSP and SH-5
+instructions. Each
 instruction has the
 CPUs that have it. The assembler and the disassembler accept an instruction
 only for these CPUs, as GNU `as` and `objdump -m` do.
@@ -97,6 +98,69 @@ little-endian mode. CI does not do this check, because the CI binutils does
 not have `cas.l`. The tests `llvm/test/MC/SuperH/j2-insns.s` and
 `llvm/test/MC/Disassembler/SuperH/j2.txt` keep the bytes.
 
+## SH-5 instructions
+
+The CPU `sh5` has two modes. In SHcompact mode, it has the SH-4
+instructions with the double-precision FPU. In SHmedia mode, it has a
+different set of 32-bit instructions. The table
+`SuperHInstrSHmedia.td` has all 220 SHmedia instructions and 15 alias names
+that GNU `as` accepts (for example `beq` for `beq/l`, and `pt` for
+`pta`). A branch name with `/l` or `/u` gives the prediction bit (likely or
+unlikely). The name with no suffix is the same as `/l`.
+
+The assembler starts in SHcompact mode. To start in SHmedia mode, use
+`-mattr=+shmedia` (GNU `as --isa=shmedia`). The directives `.mode SHmedia`
+and `.mode SHcompact` change the mode. `.mode SHmedia` aligns to 4 bytes
+with SHcompact `nop` words. GNU `as` does not align: an SHmedia instruction
+that is not on a 4-byte boundary does not run, so do not use such code.
+The disassembler uses SHmedia mode with `--mattr=+shmedia`.
+
+The SHmedia syntax is the GNU syntax:
+
+- The operands come before the destination: `add r1,r2,r3` writes
+  `r1 + r2` to `r3`.
+- An immediate has no `#`. The assembler also accepts a `#`.
+- A load or a store gives the base register and the displacement:
+  `ld.l r4,8,r5`. The displacement is in bytes. It must be a multiple of
+  the access size.
+- The registers are `r0` to `r63`, `fr0` to `fr63`, `dr0` to `dr62`
+  (even), `fp0` to `fp62` (pairs of single registers, even), `fv0` to
+  `fv60` (multiples of 4), `mtrx0`, `mtrx16`, `mtrx32` and `mtrx48`, and the
+  branch target registers `tr0` to `tr7`.
+- `getcon` and `putcon` take a control register name (`sr`, `ssr`,
+  `pssr`, `intevt`, `expevt`, `pexpevt`, `tra`, `spc`, `pspc`, `resvec`,
+  `vbr`, `tea`, `dcr`, `kcr0`, `kcr1`, `ctc`, `usr`) or `cr0` to `cr63`.
+- `pta`, `ptb` and `pt` take a label or `.+N` in the same section.
+  The field is the offset divided by 4.
+
+Each SHmedia instruction is one 32-bit word. In big-endian mode, the high
+byte comes first. In little-endian mode, the whole word is little endian.
+Some instructions with one source register (for example `fmov.s`, `fabs.s`
+and `fsqrt.d`) have two fields for that register. The assembler writes the
+register in both fields, as GNU `as` does. The disassembler reads only the
+first field.
+
+GNU `objdump` 2.30 prints some register numbers that are not registers:
+an odd `dr` or `fp` number, an `fv` number that is not a multiple of 4,
+and an `mtrx` number that is not a multiple of 16. GNU `as` does not accept
+these names. The disassembler shows these words as not valid.
+
+The ELF flag is `EF_SH5` (10). These items are not done yet:
+
+- GNU `as` marks the labels in SHmedia code with `STO_SH5_ISA32` in
+  `st_other`. The linker uses this mark to set bit 0 of SHmedia addresses.
+  `llvm-mc` does not set this mark.
+- A symbol as the immediate of `movi` (GNU `as` makes `movi` and `shori`
+  with `R_SH_IMM_MEDLOW16` and `R_SH_IMM_LOW16`).
+- `pta`, `ptb` and `pt` to a symbol in a different section
+  (`R_SH_PT_16`).
+
+The tests `llvm/test/MC/SuperH/shmedia-insns.s`,
+`llvm/test/MC/SuperH/shmedia-errors.s`,
+`llvm/test/MC/SuperH/shmedia-mode.s` and
+`llvm/test/MC/Disassembler/SuperH/shmedia.txt` keep the bytes of each
+instruction, with the GNU bytes.
+
 ## Checks against GNU binutils
 
 The script `llvm/utils/clang-retro/superh-isa/compare-gnu.py` does the
@@ -132,6 +196,8 @@ SH-2A, it also uses 12 first words of 32-bit instructions, each with all
 | `sh3-dsp` | 57,149 | 0 |
 | `sh4al-dsp` | 58,385 | 0 |
 | `j2` | 54,520 | 16 (`pref`, refer to [J2 instructions](#j2-instructions)) |
+| `sh5` (SHcompact) | 59,033 | 0 |
+| `sh5` (SHmedia) | 31,029 of 1,081,344 test words | 0 |
 
 The 32-bit test (12 first words with all 65,536 second words) compares
 1,561,107 instructions for `sh2a` and 1,528,971 for `sh2a-nofpu`, with 0
@@ -143,6 +209,25 @@ each with all 65,536 second words. It also uses all the first words from
 instructions for `sh-dsp` and `sh3-dsp`, and 163,621 for `sh4al-dsp`, with
 0 differences. For `sh-dsp` and `sh3-dsp`, GNU `objdump` shows 3,120
 `sh4al-dsp` instructions. Both assemblers refuse them for these CPUs.
+
+GNU binutils 2.33 removed the SH-5. For the SH-5, the script uses GNU
+binutils 2.30 for the target `sh64-elf` (configured with
+`--enable-obsolete`). Set `GNU_PREFIX` to the prefix of its tools. CI
+builds this binutils from the GNU source and keeps it in its cache.
+
+- The `half` mode with the CPU `sh5` checks SHcompact. GNU `objdump` 2.30
+  has two differences from newer releases. It prints the unsigned 8-bit
+  immediates of `and`, `or`, `xor`, `tst` and `trapa` from 128 to 255 as
+  -128 to -1. The script changes this text to the newer form. It also
+  prints `stc`, `stc.l`, `ldc` and `ldc.l` with `r5_bank` to `r7_bank` for
+  96 words where bit 7 is 0. These words are not valid, and the script does
+  not use them.
+- The `media` mode checks SHmedia. A full sweep of the 32-bit words is too
+  large. The script uses all 16,384 values of the opcode bits (31-26,
+  19-16 and 3-0), each with 66 sets of values in the operand fields. The
+  test words include all 220 instructions. GNU `as` refuses a `ptb` to an
+  SHmedia label, so the second step does not assemble `ptb`. The first step
+  checks it.
 
 The program in `llvm/utils/clang-retro/superh-dsp` does a DSP calculation
 with a repeat loop. `run.sh` assembles it with `llvm-mc` and with GNU `as`
@@ -174,5 +259,5 @@ value in the field.
 
 The ELF header flags (`e_flags`) give the CPU, with the GNU values
 (`EF_SH1` to `EF_SH4A`, `EF_SH2A`, `EF_SH2A_NOFPU`, `EF_SH_DSP`,
-`EF_SH3_DSP`, `EF_SH4AL_DSP` and `EF_SHJ2`). `llvm-objdump` uses these
+`EF_SH3_DSP`, `EF_SH4AL_DSP`, `EF_SHJ2` and `EF_SH5`). `llvm-objdump` uses these
 flags to select the CPU of an object.

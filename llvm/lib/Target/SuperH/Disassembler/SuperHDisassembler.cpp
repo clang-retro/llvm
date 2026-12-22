@@ -24,6 +24,7 @@
 #include "llvm/MC/MCDecoderOps.h"
 #include "llvm/MC/MCDisassembler/MCDisassembler.h"
 #include "llvm/MC/MCInst.h"
+#include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
 #include "llvm/Support/Compiler.h"
@@ -96,9 +97,9 @@ static DecodeStatus DecodeBANKRRegisterClass(MCInst &MI, unsigned RegNo,
 }
 
 /// Add the single-precision register \p RegNo.
-static DecodeStatus DecodeFR32RegisterClass(MCInst &MI, unsigned RegNo,
-                                            uint64_t Address,
-                                            const MCDisassembler *Decoder) {
+static DecodeStatus DecodeFPR32RegisterClass(MCInst &MI, unsigned RegNo,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
   if (RegNo > 15)
     return MCDisassembler::Fail;
   MI.addOperand(MCOperand::createReg(FRDecoderTable[RegNo]));
@@ -136,6 +137,80 @@ static DecodeStatus DecodeFV128RegisterClass(MCInst &MI, unsigned RegNo,
 }
 
 /// Add r0, an operand without a field.
+/// Add register \p Index of the register class \p RCID. Fail if the class
+/// has no register \p Index.
+static DecodeStatus decodeRegOfClass(MCInst &MI, unsigned RCID, unsigned Index,
+                                     const MCDisassembler *Decoder) {
+  const MCRegisterClass &RC =
+      Decoder->getContext().getRegisterInfo()->getRegClass(RCID);
+  if (Index >= RC.getNumRegs())
+    return MCDisassembler::Fail;
+  MI.addOperand(MCOperand::createReg(RC.getRegister(Index)));
+  return MCDisassembler::Success;
+}
+
+// The SHmedia register classes. The classes are in the order of the field
+// values. A field that is not a multiple of the register size (dr3, fv5,
+// mtrx8) is not valid. GNU objdump prints these names, but GNU as does not
+// accept them.
+static DecodeStatus DecodeSMGPRRegisterClass(MCInst &MI, unsigned RegNo,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeRegOfClass(MI, SH::SMGPRRegClassID, RegNo, Decoder);
+}
+
+static DecodeStatus DecodeSMFPRRegisterClass(MCInst &MI, unsigned RegNo,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  return decodeRegOfClass(MI, SH::SMFPRRegClassID, RegNo, Decoder);
+}
+
+static DecodeStatus DecodeSMDPRRegisterClass(MCInst &MI, unsigned RegNo,
+                                             uint64_t Address,
+                                             const MCDisassembler *Decoder) {
+  if (RegNo & 1)
+    return MCDisassembler::Fail;
+  return decodeRegOfClass(MI, SH::SMDPRRegClassID, RegNo / 2, Decoder);
+}
+
+static DecodeStatus decodeSMFV(MCInst &MI, unsigned RegNo, uint64_t Address,
+                               const MCDisassembler *Decoder) {
+  if (RegNo & 3)
+    return MCDisassembler::Fail;
+  return decodeRegOfClass(MI, SH::SMFVRRegClassID, RegNo / 4, Decoder);
+}
+
+static DecodeStatus DecodeSMMTRXRegisterClass(MCInst &MI, unsigned RegNo,
+                                              uint64_t Address,
+                                              const MCDisassembler *Decoder) {
+  if (RegNo & 15)
+    return MCDisassembler::Fail;
+  return decodeRegOfClass(MI, SH::SMMTRXRegClassID, RegNo / 16, Decoder);
+}
+
+static DecodeStatus DecodeTRCRegisterClass(MCInst &MI, unsigned RegNo,
+                                           uint64_t Address,
+                                           const MCDisassembler *Decoder) {
+  return decodeRegOfClass(MI, SH::TRCRegClassID, RegNo, Decoder);
+}
+
+/// Add an SHmedia immediate of \p Bits bits: the field times \p Scale,
+/// sign-extended if \p Signed.
+template <unsigned Bits, unsigned Scale, bool Signed>
+static DecodeStatus decodeSMImm(MCInst &MI, unsigned Field, uint64_t Address,
+                                const MCDisassembler *Decoder) {
+  int64_t V = Signed ? SignExtend64<Bits>(Field) : int64_t(Field);
+  MI.addOperand(MCOperand::createImm(V * Scale));
+  return MCDisassembler::Success;
+}
+
+/// Add the target of pta, ptb or pt: the offset from the instruction.
+static DecodeStatus decodeSMPCRel(MCInst &MI, unsigned Field, uint64_t Address,
+                                  const MCDisassembler *Decoder) {
+  MI.addOperand(MCOperand::createImm(SignExtend64<16>(Field) * 4));
+  return MCDisassembler::Success;
+}
+
 static DecodeStatus DecodeR0CRegisterClass(MCInst &MI,
                                            const MCDisassembler *Decoder) {
   MI.addOperand(MCOperand::createReg(SH::R0));
@@ -289,6 +364,18 @@ DecodeStatus SuperHDisassembler::getInstruction(MCInst &Instr, uint64_t &Size,
   }
   const llvm::endianness E =
       IsLittleEndian ? llvm::endianness::little : llvm::endianness::big;
+  // In SHmedia mode each instruction is one 32-bit word in the data byte
+  // order.
+  if (STI.hasFeature(SuperH::FeatureSHmedia)) {
+    if (Bytes.size() < 4) {
+      Size = 0;
+      return MCDisassembler::Fail;
+    }
+    Size = 4;
+    uint32_t Word = support::endian::read<uint32_t>(Bytes.data(), E);
+    return decodeInstruction(DecoderTableSHmedia32, Instr, Word, Address, this,
+                             STI);
+  }
   Size = 2;
   uint16_t Insn = support::endian::read<uint16_t>(Bytes.data(), E);
   // The double-precision tables have the same encodings as the main tables.

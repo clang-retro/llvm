@@ -1,4 +1,4 @@
-# SuperH (SH-1 to SH-4A, SH-2A, SH-DSP and J2)
+# SuperH (SH-1 to SH-5, SH-2A, SH-DSP and J2)
 
 The fork has a back end for the Hitachi and Renesas SuperH architecture
 (`llvm/lib/Target/SuperH`). The back end is experimental. To build it, use
@@ -9,7 +9,9 @@ The SH-3 is the CPU of earlier Windows CE devices. The SH-2A is a
 microcontroller CPU with 32-bit instructions and a double-precision FPU.
 The SH-DSP CPUs (SH-DSP, SH3-DSP and SH4AL-DSP) have a DSP unit in place
 of the FPU. The J-core J2 is an open-source SH-2 with the dynamic shifts of
-the SH-3 and a compare-and-swap instruction (`cas.l`).
+the SH-3 and a compare-and-swap instruction (`cas.l`). The SH-5 has two
+modes: SHcompact runs the SH-4 instructions, and SHmedia has its own 32-bit
+instructions with 64 general registers of 64 bits.
 For Windows CE on SuperH, see [Windows CE on SuperH](superh-wince.md).
 
 The first version came from the
@@ -52,7 +54,7 @@ On a triple with no OS (for example `sh4-unknown-elf`), C names get a `_`
 prefix, as with GCC `sh-elf`. Refer to
 [SuperH code generation](superh-codegen.md#symbol-names).
 
-`-mcpu=` also accepts `sh2a-nofpu`, `j2`, `sh-dsp`, `sh3-dsp`, `sh4al-dsp`,
+`-mcpu=` also accepts `sh2a-nofpu`, `j2`, `sh5`, `sh-dsp`, `sh3-dsp`, `sh4al-dsp`,
 `sh7091` (Dreamcast), `sh7750`, `sh7751` and `sh7780`. The code generator
 uses the base CPU for the DSP CPUs (SH-2, SH-3 or SH-4A with no FPU). It
 does not use the DSP instructions. Write DSP code in assembly.
@@ -74,6 +76,10 @@ SuperH ABI.
   binutils for all 65,536 16-bit encodings on each CPU, for 786,432 32-bit
   SH-2A encodings and for 529,408 32-bit DSP encodings. Refer to
   [SuperH assembler](superh-assembler.md).
+- The assembler and the disassembler accept all the SH-5 SHmedia
+  instructions (`-mcpu=sh5 -mattr=+shmedia`, or `.mode SHmedia`). They
+  give the same bytes and text as GNU binutils 2.30, the last release with
+  the SH-5. The code generator does not make SH-5 code yet.
 - The code generator makes code for all the CPUs. It uses the GCC ABI,
   including `long long`, `double`, structures, complex numbers and
   `va_arg`. Programs built with clang and GCC objects run correctly in

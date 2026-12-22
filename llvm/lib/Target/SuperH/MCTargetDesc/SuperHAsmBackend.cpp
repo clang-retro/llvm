@@ -48,8 +48,8 @@ public:
                   const MCValue &Target, uint8_t *Data, uint64_t Value,
                   bool IsResolved) override;
 
-  /// Write nop instructions (0x0009). An odd count gets one zero byte
-  /// first.
+  /// Write nop instructions (0x0009, or 0x6ff0fff0 in SHmedia code). An
+  /// odd count gets one zero byte first.
   bool writeNopData(raw_ostream &OS, uint64_t Count,
                     const MCSubtargetInfo *STI) const override;
 };
@@ -91,10 +91,9 @@ MCFixupKindInfo SuperHAsmBackend::getFixupKindInfo(MCFixupKind Kind) const {
   // The fields are not on byte boundaries, so applyFixup writes them and the
   // offset and size stay zero.
   static const MCFixupKindInfo Infos[SH::NumTargetFixupKinds] = {
-      {"fixup_sh_branch8", 0, 0, 0},
-      {"fixup_sh_branch12", 0, 0, 0},
-      {"fixup_sh_pcrel8w", 0, 0, 0},
-      {"fixup_sh_pcrel8l", 0, 0, 0},
+      {"fixup_sh_branch8", 0, 0, 0}, {"fixup_sh_branch12", 0, 0, 0},
+      {"fixup_sh_pcrel8w", 0, 0, 0}, {"fixup_sh_pcrel8l", 0, 0, 0},
+      {"fixup_sh_pt16", 0, 0, 0},
   };
   if (mc::isRelocation(Kind) || Kind < FirstTargetFixupKind)
     return MCAsmBackend::getFixupKindInfo(Kind);
@@ -157,6 +156,12 @@ void SuperHAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
                              "is not aligned");
     return;
   }
+  // An SHmedia field is at bits 25-10 of the 32-bit word.
+  if (Kind == SH::fixup_sh_pt16) {
+    uint32_t Word = support::endian::read32(Data, Endian);
+    support::endian::write32(Data, Word | uint32_t(Field << 10), Endian);
+    return;
+  }
   // The field is in the low bits of the 16-bit word.
   if (Endian == llvm::endianness::little) {
     Data[0] |= uint8_t(Field);
@@ -169,6 +174,12 @@ void SuperHAsmBackend::applyFixup(const MCFragment &F, const MCFixup &Fixup,
 
 bool SuperHAsmBackend::writeNopData(raw_ostream &OS, uint64_t Count,
                                     const MCSubtargetInfo *STI) const {
+  // SHmedia code gets the SHmedia nop (0x6ff0fff0).
+  if (STI && STI->hasFeature(SuperH::FeatureSHmedia) && Count % 4 == 0) {
+    for (uint64_t I = 0; I != Count / 4; ++I)
+      support::endian::write<uint32_t>(OS, 0x6ff0fff0, Endian);
+    return true;
+  }
   if (Count & 1)
     OS.write('\0');
   for (uint64_t I = 0; I != Count / 2; ++I)

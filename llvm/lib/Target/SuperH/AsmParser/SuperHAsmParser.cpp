@@ -19,6 +19,7 @@
 //
 //===----------------------------------------------------------------------===//
 
+#include "MCTargetDesc/SuperHBaseInfo.h"
 #include "MCTargetDesc/SuperHDSPCodec.h"
 #include "MCTargetDesc/SuperHMCTargetDesc.h"
 #include "TargetInfo/SuperHTargetInfo.h"
@@ -31,6 +32,7 @@
 #include "llvm/MC/MCParser/MCAsmParser.h"
 #include "llvm/MC/MCParser/MCParsedAsmOperand.h"
 #include "llvm/MC/MCParser/MCTargetAsmParser.h"
+#include "llvm/MC/MCRegisterInfo.h"
 #include "llvm/MC/MCStreamer.h"
 #include "llvm/MC/MCSubtargetInfo.h"
 #include "llvm/MC/TargetRegistry.h"
@@ -67,10 +69,17 @@ class SuperHAsmParser : public MCTargetAsmParser {
   bool parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                         SMLoc NameLoc, OperandVector &Operands) override;
 
-  /// No target directives: the generic parser has the GNU directives.
-  ParseStatus parseDirective(AsmToken DirectiveID) override {
-    return ParseStatus::NoMatch;
-  }
+  /// Parse ".mode SHmedia" and ".mode SHcompact" (SH-5). The generic
+  /// parser has the other GNU directives.
+  ParseStatus parseDirective(AsmToken DirectiveID) override;
+
+  /// Return true if the parser reads SHmedia instructions.
+  bool inSHmedia() const { return getSTI().hasFeature(SuperH::FeatureSHmedia); }
+
+  /// Parse an SHmedia control register: a name such as "sr", or "crN".
+  ParseStatus parseSMCReg(OperandVector &Operands);
+  /// Parse an SHmedia register pair "fpN".
+  ParseStatus parseSMFP(OperandVector &Operands);
 
   /// Parse one operand and push its parts.
   bool parseOperand(OperandVector &Operands);
@@ -111,6 +120,8 @@ class SuperHOperand : public MCParsedAsmOperand {
   SMLoc StartLoc, EndLoc;
   std::string Tok;
   MCRegister Reg;
+  // The register has the name "fpN" (an SHmedia pair of single registers).
+  bool IsFP = false;
   const MCExpr *Expr = nullptr;
 
 public:
@@ -128,6 +139,14 @@ public:
                                                   SMLoc E) {
     auto Op = std::make_unique<SuperHOperand>(Register, S, E);
     Op->Reg = Reg;
+    return Op;
+  }
+
+  /// Make an SHmedia register pair operand with the name "fpN".
+  static std::unique_ptr<SuperHOperand> createFP(MCRegister Reg, SMLoc S,
+                                                 SMLoc E) {
+    auto Op = createReg(Reg, S, E);
+    Op->IsFP = true;
     return Op;
   }
 
@@ -199,6 +218,28 @@ public:
 
   /// A label or another expression for a PC-relative operand.
   bool isPCRel() const { return Kind == Expression; }
+
+  /// An SHmedia immediate: a constant multiple of \p Scale. The value
+  /// divided by \p Scale has \p Bits bits, signed if \p Signed.
+  template <unsigned Bits, unsigned Scale, bool Signed> bool isSMImm() const {
+    std::optional<int64_t> V = getConstant();
+    if (!V || *V % int64_t(Scale) != 0)
+      return false;
+    int64_t F = *V / int64_t(Scale);
+    return Signed ? isIntN(Bits, F) : isUIntN(Bits, F);
+  }
+
+  /// The target of pta, ptb or pt: a label or another expression.
+  bool isSMPCRel() const { return Kind == Expression; }
+
+  /// An SHmedia control register: parseSMCReg gives its number.
+  bool isSMCReg() const {
+    std::optional<int64_t> V = getConstant();
+    return V && *V >= 0 && *V <= 63;
+  }
+
+  /// An SHmedia register pair with the name "fpN".
+  bool isSMFP() const { return Kind == Register && IsFP; }
 
   /// Add a register.
   void addRegOperands(MCInst &Inst, unsigned N) const {
@@ -418,9 +459,115 @@ bool SuperHAsmParser::parseMemOperand(OperandVector &Operands) {
   return false;
 }
 
+ParseStatus SuperHAsmParser::parseSMCReg(OperandVector &Operands) {
+  MCAsmParser &P = getParser();
+  const AsmToken &Tok = P.getTok();
+  if (Tok.isNot(AsmToken::Identifier))
+    return ParseStatus::NoMatch;
+  std::string Name = Tok.getString().lower();
+  unsigned N = 0;
+  bool Found = false;
+  if (StringRef(Name).starts_with("cr")) {
+    Found = !StringRef(Name).drop_front(2).getAsInteger(10, N) && N < 64;
+  } else {
+    for (unsigned I = 0; I != 64 && !Found; ++I)
+      if (SHII::getSMCRegName(I) == Name) {
+        N = I;
+        Found = true;
+      }
+  }
+  if (!Found)
+    return ParseStatus::NoMatch;
+  SMLoc S = Tok.getLoc(), E = Tok.getEndLoc();
+  P.Lex();
+  Operands.push_back(
+      SuperHOperand::createExpr(MCConstantExpr::create(N, getContext()), S, E));
+  return ParseStatus::Success;
+}
+
+ParseStatus SuperHAsmParser::parseSMFP(OperandVector &Operands) {
+  MCAsmParser &P = getParser();
+  const AsmToken &Tok = P.getTok();
+  if (Tok.isNot(AsmToken::Identifier))
+    return ParseStatus::NoMatch;
+  StringRef Name = Tok.getString();
+  unsigned N;
+  if (!Name.starts_with_insensitive("fp") ||
+      Name.drop_front(2).getAsInteger(10, N))
+    return ParseStatus::NoMatch;
+  if (N > 62 || (N & 1))
+    return Error(Tok.getLoc(), "the register pair must be fp0 to fp62, even");
+  MCRegister Reg = getContext()
+                       .getRegisterInfo()
+                       ->getRegClass(SH::SMDPRRegClassID)
+                       .getRegister(N / 2);
+  SMLoc S = Tok.getLoc(), E = Tok.getEndLoc();
+  P.Lex();
+  Operands.push_back(SuperHOperand::createFP(Reg, S, E));
+  return ParseStatus::Success;
+}
+
+ParseStatus SuperHAsmParser::parseDirective(AsmToken DirectiveID) {
+  if (DirectiveID.getString() != ".mode")
+    return ParseStatus::NoMatch;
+  MCAsmParser &P = getParser();
+  SMLoc Loc = P.getTok().getLoc();
+  if (P.getTok().isNot(AsmToken::Identifier))
+    return Error(Loc, "expected SHmedia or SHcompact");
+  std::string Mode = P.getTok().getString().lower();
+  if (Mode != "shmedia" && Mode != "shcompact")
+    return Error(Loc, "expected SHmedia or SHcompact");
+  P.Lex();
+  if (parseEOL())
+    return ParseStatus::Failure;
+  if (!getSTI().hasFeature(SuperH::FeatureSH5))
+    return Error(Loc, "'.mode' needs an SH-5 CPU");
+  bool ToSHmedia = Mode == "shmedia";
+  if (ToSHmedia == inSHmedia())
+    return ParseStatus::Success;
+  MCSubtargetInfo &STI = copySTI();
+  setAvailableFeatures(
+      ComputeAvailableFeatures(STI.ToggleFeature(SuperH::FeatureSHmedia)));
+  // SHmedia instructions are 32-bit words on a 4-byte boundary, as in GNU
+  // as.
+  if (ToSHmedia)
+    getStreamer().emitCodeAlignment(Align(4), getSTI());
+  return ParseStatus::Success;
+}
+
 bool SuperHAsmParser::parseOperand(OperandVector &Operands) {
   MCAsmParser &P = getParser();
   SMLoc S = P.getTok().getLoc();
+
+  if (inSHmedia()) {
+    // The generated table calls parseSMCReg or parseSMFP for an operand
+    // of those classes.
+    ParseStatus Res = MatchOperandParserImpl(
+        Operands, static_cast<SuperHOperand &>(*Operands[0]).getToken());
+    if (Res.isSuccess())
+      return false;
+    if (Res.isFailure())
+      return true;
+    // An SHmedia address is a register and a displacement ("r4,8"): there
+    // is no "@" operand.
+    if (P.getTok().is(AsmToken::At))
+      return Error(S, "an SHmedia instruction has no '@' operand");
+    // An immediate has no "#" in the GNU syntax. Accept one.
+    if (P.getTok().is(AsmToken::Hash)) {
+      P.Lex();
+      S = P.getTok().getLoc();
+    }
+    if (MCRegister Reg = tryMatchRegister()) {
+      Operands.push_back(SuperHOperand::createReg(Reg, S, S));
+      return false;
+    }
+    SMLoc E;
+    const MCExpr *Expr;
+    if (P.parseExpression(Expr, E))
+      return true;
+    Operands.push_back(SuperHOperand::createExpr(Expr, S, E));
+    return false;
+  }
 
   if (P.getTok().is(AsmToken::At))
     return parseMemOperand(Operands);
@@ -464,7 +611,7 @@ bool SuperHAsmParser::parseInstruction(ParseInstructionInfo &Info,
     Mnemonic += "/" + P.getTok().getString().lower();
     P.Lex();
   }
-  if (getSTI().hasFeature(SuperH::FeatureDSP) &&
+  if (!inSHmedia() && getSTI().hasFeature(SuperH::FeatureDSP) &&
       SuperHDSP::isPartName(Mnemonic))
     return parseDSPStatement(Mnemonic, NameLoc, Operands);
   Operands.push_back(SuperHOperand::createToken(Mnemonic, NameLoc));
@@ -627,8 +774,10 @@ bool SuperHAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
                                               bool MatchingInlineAsm) {
   MCInst Inst;
   FeatureBitset MissingFeatures;
-  unsigned Result = MatchInstructionImpl(Operands, Inst, ErrorInfo,
-                                         MissingFeatures, MatchingInlineAsm);
+  // Variant 1 has the SHmedia instructions.
+  unsigned Result =
+      MatchInstructionImpl(Operands, Inst, ErrorInfo, MissingFeatures,
+                           MatchingInlineAsm, inSHmedia() ? 1 : 0);
   switch (Result) {
   case Match_Success:
     Inst.setLoc(IDLoc);
@@ -645,7 +794,7 @@ bool SuperHAsmParser::matchAndEmitInstruction(SMLoc IDLoc, unsigned &Opcode,
   case Match_MnemonicFail: {
     FeatureBitset FBS = ComputeAvailableFeatures(getSTI().getFeatureBits());
     std::string Suggestion = SuperHMnemonicSpellCheck(
-        ((SuperHOperand &)*Operands[0]).getToken(), FBS, 0);
+        ((SuperHOperand &)*Operands[0]).getToken(), FBS, inSHmedia() ? 1 : 0);
     return Error(IDLoc, "invalid instruction" + Suggestion);
   }
   default:
