@@ -1,5 +1,6 @@
 // The i8086-pc-msdos toolchain: -mcmodel= is the memory model, objects are
-// OMF, and programs are linked with a Watcom-style linker (wlink or JWlink).
+// OMF, and programs are linked with a Watcom-style linker (wlink or JWlink),
+// or with lld (omf-ld) with -fuse-ld=lld.
 
 // RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
 // RUN:   -fuse-ld=wlink -### %s 2>&1 | FileCheck %s --check-prefix=SMALL
@@ -20,6 +21,26 @@
 // TINY:      "-target-abi" "tiny"
 // TINY:      "format" "dos" "com" "option" "quiet" "option" "eliminate" "disable" "1087" "name" "hello.com"
 // TINY-SAME: "file" "{{.*}}lib{{/|\\\\}}tiny{{/|\\\\}}crt0.obj"
+
+// -fuse-ld=lld links with omf-ld, which takes GNU-style options.
+// RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -fuse-ld=lld -L/some/dir -lfoo -lbar -Wl,--Map=a.map -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=LLD
+// LLD:      "{{.*}}omf-ld{{(\.exe)?}}" "--gc-sections" "-o" "a.exe" "-L/some/dir"
+// LLD-SAME: "-L{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}small"
+// LLD-SAME: "{{.*}}msdos_tree{{/|\\\\}}lib{{/|\\\\}}small{{/|\\\\}}crt0.obj"
+// LLD-SAME: "{{.*}}lib{{/|\\\\}}small{{/|\\\\}}libfoo.a" "-lbar" "--Map=a.map" "{{.*}}.o"
+// LLD-SAME: "{{.*}}lib{{/|\\\\}}small{{/|\\\\}}libc.lib"
+// LLD-NOT:  "format"
+// RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -mcmodel=tiny -fuse-ld=lld -### %s -o hello.com 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=LLD-TINY
+// LLD-TINY: "{{.*}}omf-ld{{(\.exe)?}}" "--format=com" "--gc-sections" "-o" "hello.com"
+// LLD-TINY-SAME: "{{.*}}lib{{/|\\\\}}tiny{{/|\\\\}}crt0.obj"
+// RUN: %clang --target=i8086-pc-msdos --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -fuse-ld=/opt/bin/omf-ld -### %s 2>&1 \
+// RUN:   | FileCheck %s --check-prefix=LLD-PATH
+// LLD-PATH: "/opt/bin/omf-ld" "--gc-sections" "-o" "a.exe"
 
 // The assembler gets the memory model too.
 // RUN: %clang --target=i8086-pc-msdos -mcmodel=tiny -### -c -x assembler %s 2>&1 \

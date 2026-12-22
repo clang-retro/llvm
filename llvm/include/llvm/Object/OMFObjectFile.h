@@ -19,6 +19,7 @@
 #include "llvm/Object/ObjectFile.h"
 #include "llvm/Support/Compiler.h"
 #include "llvm/TargetParser/SubtargetFeature.h"
+#include <optional>
 #include <vector>
 
 namespace llvm {
@@ -27,12 +28,23 @@ namespace object {
 class LLVM_ABI OMFObjectFile : public ObjectFile {
 public:
   struct Relocation {
-    uint32_t Offset;  // Location within the segment.
+    uint32_t Offset;  // Location within the segment or COMDAT.
     uint8_t LocType;  // OMF::LocationType.
     bool SegRelative; // False means self-relative.
     // Target: an external symbol (index into Symbols), or a segment or group.
     int32_t Symbol;   // -1 if the target is not a symbol.
     StringRef TargetName; // The symbol, segment or group name.
+    // The target method (OMF::T_Segment, T_Group or T_External) and its
+    // datum: an index into Segments, Groups or Symbols.
+    uint8_t TargetMethod = 0;
+    uint32_t TargetIndex = 0;
+    // The displacement field, or 0 if the fixup has none. The bytes at the
+    // location hold the rest of the addend.
+    int32_t Displacement = 0;
+    // The frame method (OMF::FrameMethod) and its datum, an index into
+    // Segments, Groups or Symbols for F_Segment, F_Group and F_External.
+    uint8_t FrameMethod = 0;
+    uint32_t FrameIndex = 0;
   };
 
   struct Segment {
@@ -45,6 +57,34 @@ public:
     bool Use32 = false;
     std::vector<uint8_t> Data;
     std::vector<Relocation> Relocs;
+    // True if an LEDATA or LIDATA record gave data to the segment. A segment
+    // without one (such as _BSS) has no bytes in the file.
+    bool HasData = false;
+    bool Absolute = false; // An absolute segment: at a fixed frame.
+    uint16_t Frame = 0;    // The frame number of an absolute segment.
+  };
+
+  /// A COMDAT: a piece of data that a linker keeps once, or drops when
+  /// nothing refers to it. Its symbol is in Symbols.
+  struct Comdat {
+    StringRef Name;
+    uint32_t Symbol;    // Index into Symbols.
+    uint8_t Selection;  // OMF COMDAT selection (high nibble of attributes).
+    uint8_t Allocation; // OMF COMDAT allocation (low nibble).
+    int32_t Segment;    // Explicit allocation: index into Segments, or -1.
+    uint16_t Align;     // In bytes; 0 means the alignment of the segment.
+    bool Local;
+    std::vector<uint8_t> Data;
+    std::vector<Relocation> Relocs;
+  };
+
+  /// The start address in MODEND: a target as for a fixup.
+  struct StartAddress {
+    uint8_t FrameMethod; // OMF::F_Segment, F_Group, F_External or F_Target.
+    uint32_t FrameIndex; // As in Relocation.
+    uint8_t TargetMethod;
+    uint32_t TargetIndex;
+    uint32_t Displacement;
   };
 
   enum SymbolKind { SK_Defined, SK_Undefined, SK_Common, SK_Absolute };
@@ -60,6 +100,13 @@ public:
     // specific, since the module defines the name.
     bool RefersToComdat = false;
     bool FromComdat = false; // Defined by a COMDAT record.
+    // The group of a PUBDEF, an index into Groups (0 is no group), or the
+    // frame number of an absolute symbol.
+    uint32_t Group = 0;
+    uint16_t Frame = 0;
+    int32_t Comdat = -1;      // Index into Comdats for a COMDAT symbol.
+    int32_t WeakDefault = -1; // WKEXT: the default symbol of a weak external.
+    StringRef AliasOf;        // ALIAS: the symbol that this name stands for.
   };
 
   static Expected<std::unique_ptr<OMFObjectFile>> create(MemoryBufferRef Object);
@@ -69,6 +116,11 @@ public:
   StringRef getModuleName() const { return ModuleName; }
   ArrayRef<Segment> segments() const { return Segments; }
   ArrayRef<Symbol> symbols_list() const { return Symbols; }
+  ArrayRef<Comdat> comdats() const { return Comdats; }
+  /// The group names. Index 0 is the empty name (no group).
+  ArrayRef<StringRef> groups() const { return Groups; }
+  /// The start address, if the module has one.
+  const std::optional<StartAddress> &startAddress() const { return Start; }
 
   // SymbolicFile and ObjectFile interface.
   void moveSymbolNext(DataRefImpl &Symb) const override;
@@ -132,6 +184,9 @@ private:
   StringRef ModuleName;
   std::vector<Segment> Segments;
   std::vector<Symbol> Symbols;
+  std::vector<Comdat> Comdats;
+  SmallVector<StringRef, 4> Groups = {StringRef()};
+  std::optional<StartAddress> Start;
 };
 
 } // end namespace object

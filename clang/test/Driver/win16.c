@@ -143,3 +143,8 @@
 // RUN:   | FileCheck %s --check-prefix=QUICKWINCC
 // QUICKWINCC-NOT: warning:
 // QUICKWINCC-NOT: error:
+
+// lld does not write NE programs yet.
+// RUN: not %clang --target=i8086-pc-win16 --sysroot=%S/Inputs/msdos_tree \
+// RUN:   -fuse-ld=lld -### %s 2>&1 | FileCheck %s --check-prefix=LLD
+// LLD: error: lld cannot link 16-bit Windows programs yet; use the Watcom linker (-fuse-ld=jwlink)

@@ -20,6 +20,7 @@
 //  - lld-link:  COFF (Windows)
 //  - ld-wasm:   WebAssembly
 //  - ld-xcoff:  XCOFF (AIX)
+//  - omf-ld:    OMF (16-bit DOS)
 //
 // lld can be invoked as "lld" along with "-flavor" option. This is for
 // backward compatibility and not recommended.
@@ -73,6 +74,7 @@ LLD_HAS_DRIVER(mingw)
 LLD_HAS_DRIVER(macho)
 LLD_HAS_DRIVER(wasm)
 LLD_HAS_DRIVER(xcoff)
+LLD_HAS_DRIVER(omf)
 
 int lld_main(int argc, char **argv, const llvm::ToolContext &) {
   sys::Process::UseANSIEscapeCodes(true);

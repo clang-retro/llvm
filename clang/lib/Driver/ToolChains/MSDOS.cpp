@@ -172,6 +172,126 @@ std::optional<std::string> tools::watcom::findLibrary(const ToolChain &TC,
   return std::nullopt;
 }
 
+namespace {
+/// One input of a link, in command-line order.
+struct LinkInput {
+  enum KindType {
+    Object,    ///< An object file.
+    Library,   ///< A library, found in the library paths or as named.
+    Resource,  ///< A .res file (16-bit Windows).
+    LinkerArg, ///< An argument from -Wl, or -Xlinker, passed as it is.
+  };
+  KindType Kind;
+  const char *Value;
+};
+} // namespace
+
+/// Collect the inputs of a link, in the order the linker takes them: the
+/// startup code, the inputs and -l libraries, then the default libraries.
+///
+/// \param TC     The toolchain.
+/// \param Args   The driver arguments.
+/// \param Inputs The inputs of the link job.
+/// \param IsDLL  True for a Windows or OS/2 DLL, which starts with
+///               libentry.obj instead of crt0.obj.
+static SmallVector<LinkInput, 16> collectLinkInputs(const toolchains::MSDOS &TC,
+                                                    const ArgList &Args,
+                                                    const InputInfoList &Inputs,
+                                                    bool IsDLL) {
+  SmallVector<LinkInput, 16> Result;
+  bool Win16 = TC.getTriple().isOSWin16();
+
+  // The startup code goes first, so that its segments set the order.
+  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
+    Result.push_back({LinkInput::Object,
+                      Args.MakeArgString(TC.GetFilePath(IsDLL ? "libentry.obj"
+                                                              : "crt0.obj"))});
+    // -mquickwin: a window for the standard input, output and error of a
+    // Windows program with main(), from win16-sdk's quickwin.obj.
+    if (Win16 && !IsDLL && Args.hasArg(options::OPT_mquickwin))
+      Result.push_back({LinkInput::Object,
+                        Args.MakeArgString(TC.GetFilePath("quickwin.obj"))});
+  }
+
+  for (const InputInfo &II : Inputs) {
+    if (II.isFilename()) {
+      StringRef Ext = llvm::sys::path::extension(II.getFilename());
+      // A Windows program or DLL takes its resources from one .res file
+      // (llvm-rc -win16).
+      if (Win16 && Ext.equals_insensitive(".res"))
+        Result.push_back({LinkInput::Resource, II.getFilename()});
+      else if (Ext.equals_insensitive(".a") || Ext.equals_insensitive(".lib"))
+        Result.push_back({LinkInput::Library, II.getFilename()});
+      else
+        Result.push_back({LinkInput::Object, II.getFilename()});
+      continue;
+    }
+    if (!II.isInputArg())
+      continue;
+    const Arg &A = II.getInputArg();
+    if (A.getOption().matches(options::OPT_l)) {
+      StringRef Name = A.getValue();
+      std::optional<std::string> Path = findLibrary(TC, Args, Name);
+      Result.push_back(
+          {LinkInput::Library, Args.MakeArgString(Path ? *Path : Name)});
+      continue;
+    }
+    // -Wl, and -Xlinker values go to the linker as they are.
+    ArgStringList Rendered;
+    A.renderAsInput(Args, Rendered);
+    for (const char *Value : Rendered)
+      Result.push_back({LinkInput::LinkerArg, Value});
+  }
+
+  // Default libraries are linked when the sysroot has them.
+  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
+    // C++ programs also get libc++, libc++abi and its unwinder.
+    SmallVector<StringRef, 6> Names;
+    if (TC.ShouldLinkCXXStdlib(Args)) {
+      // -fexperimental-library: the time zone database and the other
+      // experimental parts of libc++.
+      if (Args.hasArg(options::OPT_fexperimental_library))
+        Names.push_back("c++experimental");
+      Names.append({"c++", "c++abi", "unwind"});
+    }
+    Names.append({"c", "clang_rt.builtins"});
+    for (StringRef Name : Names)
+      if (std::optional<std::string> Path = findLibrary(TC, Args, Name))
+        Result.push_back({LinkInput::Library, Args.MakeArgString(*Path)});
+  }
+  return Result;
+}
+
+/// True if -fuse-ld= or --ld-path= chooses lld, which links DOS programs as
+/// omf-ld.
+static bool useLLD(const ArgList &Args) {
+  if (const Arg *A = Args.getLastArg(options::OPT_ld_path_EQ)) {
+    StringRef Name = llvm::sys::path::stem(A->getValue());
+    return Name == "omf-ld" || Name == "ld-omf";
+  }
+  if (const Arg *A = Args.getLastArg(options::OPT_fuse_ld_EQ)) {
+    StringRef Name = A->getValue();
+    return Name == "lld" || Name == "omf-ld" ||
+           llvm::sys::path::stem(Name) == "omf-ld";
+  }
+  return false;
+}
+
+/// Add the job that makes a CP/M-86 CMD file from the linker's .COM or .EXE
+/// file.
+static void addCMDFileJob(Compilation &C, const JobAction &JA, const Tool &T,
+                          const char *LinkOut, const InputInfo &Output,
+                          const InputInfoList &Inputs, const ArgList &Args) {
+  ArgStringList CmdFileArgs;
+  CmdFileArgs.push_back(LinkOut);
+  CmdFileArgs.push_back("-o");
+  CmdFileArgs.push_back(Output.getFilename());
+  C.addCommand(std::make_unique<Command>(
+      JA, T, ResponseFileSupport::None(),
+      Args.MakeArgString(T.getToolChain().GetProgramPath("llvm-exe2cmd")),
+      CmdFileArgs, Inputs, Output));
+}
+
 void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                                  const InputInfo &Output,
                                  const InputInfoList &Inputs,
@@ -189,8 +309,6 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   bool Win16 = TC.getTriple().isOSWin16();
   bool OS2 = TC.getTriple().isOSOS2();
   bool IsDLL = (Win16 || OS2) && Args.hasArg(options::OPT_shared);
-  CmdArgs.push_back("format");
-  CmdArgs.push_back(Win16 ? "windows" : OS2 ? "os2" : "dos");
   bool IsCOM = !Win16 && !OS2 && TC.getMemoryModel() == "tiny";
   const char *LinkOut = Output.getFilename();
   if (CPM) {
@@ -198,6 +316,55 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
         llvm::sys::path::stem(Output.getFilename()), IsCOM ? "com" : "exe");
     LinkOut = C.addTempFile(Args.MakeArgString(Tmp));
   }
+  assert(Output.isFilename() && "unexpected linker output");
+  SmallVector<LinkInput, 16> LinkInputs =
+      collectLinkInputs(TC, Args, Inputs, IsDLL);
+
+  // lld (omf-ld) takes GNU-style options. It writes MZ and .COM files, so
+  // it links DOS and CP/M-86 programs.
+  if (useLLD(Args)) {
+    if (Win16 || OS2) {
+      TC.getDriver().Diag(diag::err_drv_msdos_lld_unsupported)
+          << (Win16 ? "16-bit Windows" : "OS/2 1.x");
+      return;
+    }
+    if (IsCOM)
+      CmdArgs.push_back("--format=com");
+    // Drop code that nothing references. With COMDATs this removes unused
+    // functions, such as most of an explicitly instantiated libc++ template.
+    CmdArgs.push_back("--gc-sections");
+    CmdArgs.push_back("-o");
+    CmdArgs.push_back(LinkOut);
+    // Libraries that the driver did not find are searched for by omf-ld.
+    for (const Arg *A : Args.filtered(options::OPT_L))
+      CmdArgs.push_back(Args.MakeArgString("-L" + Twine(A->getValue())));
+    for (const std::string &Dir : TC.getFilePaths())
+      CmdArgs.push_back(Args.MakeArgString("-L" + Dir));
+    for (const LinkInput &In : LinkInputs) {
+      bool NamedLibrary = In.Kind == LinkInput::Library &&
+                          !llvm::sys::path::has_parent_path(In.Value) &&
+                          !llvm::sys::fs::exists(In.Value);
+      CmdArgs.push_back(
+          NamedLibrary ? Args.MakeArgString("-l" + Twine(In.Value)) : In.Value);
+    }
+    // --ld-path=, a path given to -fuse-ld=, or omf-ld next to clang.
+    std::string Linker = TC.GetProgramPath("omf-ld");
+    if (Args.hasArg(options::OPT_ld_path_EQ))
+      Linker = TC.GetLinkerPath();
+    else if (StringRef Name = Args.getLastArgValue(options::OPT_fuse_ld_EQ);
+             llvm::sys::path::has_parent_path(Name))
+      Linker = Name.str();
+    C.addCommand(std::make_unique<Command>(
+        JA, *this, ResponseFileSupport::AtFileUTF8(),
+        Args.MakeArgString(Linker), CmdArgs, Inputs, Output));
+    if (CPM)
+      addCMDFileJob(C, JA, *this, LinkOut, Output, Inputs, Args);
+    return;
+  }
+
+  // The Watcom linkers (wlink and JWlink) take directives.
+  CmdArgs.push_back("format");
+  CmdArgs.push_back(Win16 ? "windows" : OS2 ? "os2" : "dos");
   if (IsCOM)
     CmdArgs.push_back("com");
   if (IsDLL) {
@@ -227,7 +394,6 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.push_back("1087");
   }
 
-  assert(Output.isFilename() && "unexpected linker output");
   CmdArgs.push_back("name");
   CmdArgs.push_back(quoteName(Args, LinkOut));
 
@@ -301,76 +467,34 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     CmdArgs.append({"option", "protmode"});
   }
 
-  // The startup code goes first, so that its segments set the order. A DLL
-  // starts with libentry.obj.
-  if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nostartfiles)) {
-    CmdArgs.push_back("file");
-    CmdArgs.push_back(
-        quoteName(Args, TC.GetFilePath(IsDLL ? "libentry.obj" : "crt0.obj")));
-    // -mquickwin: a window for the standard input, output and error of a
-    // Windows program with main(), from win16-sdk's quickwin.obj.
-    if (Win16 && !IsDLL && Args.hasArg(options::OPT_mquickwin)) {
-      CmdArgs.push_back("file");
-      CmdArgs.push_back(quoteName(Args, TC.GetFilePath("quickwin.obj")));
-    }
-  }
-
   bool HaveResources = false;
-  for (const InputInfo &II : Inputs) {
-    if (II.isFilename()) {
-      // Watcom linkers take libraries only with the library directive.
-      StringRef Ext = llvm::sys::path::extension(II.getFilename());
-      // A Windows program or DLL takes its resources from one .res file
-      // (llvm-rc -win16).
-      if (Win16 && Ext.equals_insensitive(".res")) {
-        if (HaveResources)
-          TC.getDriver().Diag(diag::err_drv_msdos_one_res_file);
-        HaveResources = true;
-        CmdArgs.push_back("option");
-        CmdArgs.push_back(
-            Args.MakeArgString(Twine("resource=") +
-                               quoteName(Args, II.getFilename())));
-        continue;
-      }
-      bool IsLib =
-          Ext.equals_insensitive(".a") || Ext.equals_insensitive(".lib");
-      CmdArgs.push_back(IsLib ? "library" : "file");
-      CmdArgs.push_back(quoteName(Args, II.getFilename()));
-      continue;
-    }
-    if (!II.isInputArg())
-      continue;
-    const Arg &A = II.getInputArg();
-    if (A.getOption().matches(options::OPT_l)) {
-      StringRef Name = A.getValue();
+  for (const LinkInput &In : LinkInputs) {
+    switch (In.Kind) {
+    case LinkInput::Object:
+      CmdArgs.push_back("file");
+      CmdArgs.push_back(quoteName(Args, In.Value));
+      break;
+    // Watcom linkers take libraries only with the library directive.
+    case LinkInput::Library:
       CmdArgs.push_back("library");
-      if (std::optional<std::string> Path = findLibrary(TC, Args, Name))
-        CmdArgs.push_back(quoteName(Args, *Path));
-      else
-        CmdArgs.push_back(quoteName(Args, Name));
-      continue;
-    }
+      CmdArgs.push_back(quoteName(Args, In.Value));
+      break;
+    case LinkInput::Resource:
+      if (HaveResources)
+        TC.getDriver().Diag(diag::err_drv_msdos_one_res_file);
+      HaveResources = true;
+      CmdArgs.push_back("option");
+      CmdArgs.push_back(
+          Args.MakeArgString(Twine("resource=") + quoteName(Args, In.Value)));
+      break;
     // -Wl, and -Xlinker values are linker directives.
-    A.renderAsInput(Args, CmdArgs);
+    case LinkInput::LinkerArg:
+      CmdArgs.push_back(In.Value);
+      break;
+    }
   }
 
-  // Default libraries are linked when the sysroot has them.
   if (!Args.hasArg(options::OPT_nostdlib, options::OPT_nodefaultlibs)) {
-    // C++ programs also get libc++, libc++abi and its unwinder.
-    SmallVector<StringRef, 6> Names;
-    if (TC.ShouldLinkCXXStdlib(Args)) {
-      // -fexperimental-library: the time zone database and the other
-      // experimental parts of libc++.
-      if (Args.hasArg(options::OPT_fexperimental_library))
-        Names.push_back("c++experimental");
-      Names.append({"c++", "c++abi", "unwind"});
-    }
-    Names.append({"c", "clang_rt.builtins"});
-    for (StringRef Name : Names)
-      if (std::optional<std::string> Path = findLibrary(TC, Args, Name)) {
-        CmdArgs.push_back("library");
-        CmdArgs.push_back(quoteName(Args, *Path));
-      }
     // The Windows API: import directives for KERNEL, USER and GDI. The
     // linker keeps only the imports that are used. A program for Windows
     // 1.x, 2.x or 3.0 gets the functions that version has, so that it
@@ -404,15 +528,6 @@ void msdos::Linker::ConstructJob(Compilation &C, const JobAction &JA,
   C.addCommand(std::make_unique<Command>(JA, *this, ResponseFileSupport::None(),
                                          Args.MakeArgString(Linker), CmdArgs,
                                          Inputs, Output));
-
-  if (CPM) {
-    ArgStringList CmdFileArgs;
-    CmdFileArgs.push_back(LinkOut);
-    CmdFileArgs.push_back("-o");
-    CmdFileArgs.push_back(Output.getFilename());
-    C.addCommand(std::make_unique<Command>(
-        JA, *this, ResponseFileSupport::None(),
-        Args.MakeArgString(TC.GetProgramPath("llvm-exe2cmd")), CmdFileArgs,
-        Inputs, Output));
-  }
+  if (CPM)
+    addCMDFileJob(C, JA, *this, LinkOut, Output, Inputs, Args);
 }

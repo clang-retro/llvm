@@ -52,7 +52,12 @@ memory the program needs, and in an `.EXE` file it is the data group's
 paragraph, the one segment relocation allowed. `-max=N` is the most
 paragraphs (decimal) the data group may be given (default 4096, 64 KiB),
 and `-v` prints the groups. clang's `i8086-unknown-cpm` driver runs it
-after linking.
+after linking, with JWlink or with lld (`-fuse-ld=lld`).
+
+## omf-ld
+
+The lld linker for DOS. It links OMF objects into an MZ executable or a
+`.COM` file. See [DOS programs with lld](omf-lld.md).
 
 ## llvm-rc and llvm-windres for 16-bit Windows
 
