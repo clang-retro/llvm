@@ -79,6 +79,7 @@ llvm_config.feature_config(
                 "AMDGPU": "amdgpu",
                 "ARM": "arm",
                 "AVR": "avr",
+                "BPF": "bpf",
                 "Hexagon": "hexagon",
                 "IA64": "ia64",
                 "LoongArch": "loongarch",
