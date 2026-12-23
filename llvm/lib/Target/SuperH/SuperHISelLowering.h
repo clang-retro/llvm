@@ -176,6 +176,7 @@ private:
   SDValue lowerLoadF64(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerStoreF64(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerREM(SDValue Op, SelectionDAG &DAG) const;
+  SDValue lowerSMDIV(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerMUL(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerShift(SDValue Op, SelectionDAG &DAG) const;
   SDValue lowerRotate(SDValue Op, SelectionDAG &DAG) const;

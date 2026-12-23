@@ -83,8 +83,8 @@ void SuperHTargetLowering::initSHmedia() {
     setOperationAction(ISD::SELECT, VT, Legal);
     setOperationAction(ISD::SELECT_CC, VT, Expand);
 
-    // No divide instruction: the divisions and remainders call the
-    // library. GCC divides with the FPU; that is for a later change.
+    // No divide instruction: a 64-bit division calls the library
+    // (__divdi3, __udivdi3, __moddi3, __umoddi3).
     for (unsigned Op :
          {ISD::SDIV, ISD::UDIV, ISD::SREM, ISD::UREM, ISD::SDIVREM,
           ISD::UDIVREM, ISD::SMUL_LOHI, ISD::UMUL_LOHI, ISD::ROTL, ISD::ROTR,
@@ -92,6 +92,15 @@ void SuperHTargetLowering::initSHmedia() {
           ISD::SRA_PARTS})
       setOperationAction(Op, VT, Expand);
   }
+  // A 32-bit division uses the FPU (lowerSMDIV), as GCC does. With no FPU,
+  // it calls __sdivsi3 or __udivsi3. A remainder is a division, a multiply
+  // and a subtract (lowerREM).
+  if (Subtarget.hasFPRegs()) {
+    setOperationAction(ISD::SDIV, MVT::i32, Custom);
+    setOperationAction(ISD::UDIV, MVT::i32, Custom);
+  }
+  setOperationAction(ISD::SREM, MVT::i32, Custom);
+  setOperationAction(ISD::UREM, MVT::i32, Custom);
   // A branch on a boolean is "bne c,r63". It is Legal, so that a branch
   // on a floating-point compare is not made into an FP BR_CC.
   setOperationAction(ISD::BRCOND, MVT::Other, Legal);
@@ -508,4 +517,26 @@ SDValue SuperHTargetLowering::lowerSHmediaReturn(
   if (Glue)
     Ops.push_back(Glue);
   return DAG.getNode(SHISD::SM_RET, DL, MVT::Other, Ops);
+}
+
+/// A 32-bit division with the FPU: the two operands become doubles (exact),
+/// fdiv.d divides them, and ftrc rounds the quotient toward zero. The result
+/// is exact: for a = q * b + r with 0 < r < b < 2^32, the gap between a / b
+/// and q + 1 is at least 1 / b, more than half a unit of the last place of
+/// a double near q. An unsigned operand goes through a 64-bit integer, so
+/// that it stays positive.
+SDValue SuperHTargetLowering::lowerSMDIV(SDValue Op, SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  bool Signed = Op.getOpcode() == ISD::SDIV;
+  auto ToDouble = [&](SDValue V) {
+    if (!Signed)
+      V = DAG.getNode(ISD::ZERO_EXTEND, DL, MVT::i64, V);
+    return DAG.getNode(ISD::SINT_TO_FP, DL, MVT::f64, V);
+  };
+  SDValue Q = DAG.getNode(ISD::FDIV, DL, MVT::f64, ToDouble(Op.getOperand(0)),
+                          ToDouble(Op.getOperand(1)));
+  if (Signed)
+    return DAG.getNode(ISD::FP_TO_SINT, DL, MVT::i32, Q);
+  Q = DAG.getNode(ISD::FP_TO_SINT, DL, MVT::i64, Q);
+  return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Q);
 }

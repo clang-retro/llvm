@@ -292,6 +292,16 @@ A `switch` with five or more cases uses a jump table of block addresses.
 The assembler sets bit 0 of each address (the SHmedia mode bit), and
 `ptabs` and `blink` jump to the entry.
 
+A 32-bit division uses the FPU, as GCC does: the operands become doubles,
+`fdiv.d` divides them, and `ftrc` rounds the quotient toward zero. The
+result is exact for all 32-bit operands. A remainder is a division, a
+multiply and a subtract. A division by a constant is a multiply by its
+reciprocal. A 64-bit division calls the compiler-rt routines `__divdi3`,
+`__udivdi3`, `__moddi3` and `__umoddi3`. These routines compile in SHmedia
+mode. `clzdi2.c` and `ctzdi2.c` call `__clzsi2` and `__ctzsi2` there,
+because GCC makes `__builtin_clz` a call to `__clzdi2` on the SH-5 (the
+function then calls itself).
+
 SHmedia optimizations:
 
 - Branch target loads out of loops. A loop with no call gets a target
@@ -341,8 +351,6 @@ Limits (later work):
   soft-float routines of compiler-rt, which do not have an SHmedia version
   yet.
 - Complex numbers are not checked against GCC.
-- Division. The code calls the compiler-rt division routines, which do
-  not have an SHmedia version yet.
 - Calls between SHmedia and SHcompact functions.
 
 GCC 6.5 cannot make SHmedia code without a correction: GCC 6 inverted a
@@ -447,8 +455,11 @@ The script corrects a defect of the simulator: it converted the
 single-precision FPU registers between `float` and `double`. It also
 corrects the SHmedia constants of GCC 6.5. Then `run.sh` runs the ABI
 test. `MODE=media` runs the same test with SHmedia code. It also runs
-`fp.c`, which
-prints the results of floating-point arithmetic, conversions and compares:
+`fp.c`, which prints the results of floating-point arithmetic,
+conversions and compares, and `div.c`, which prints 32-bit and 64-bit
+quotients and remainders. GCC builds the reference with `-mdiv=fp` and
+the compiler-rt division routines; clang builds its own copy of the
+routines:
 
 ```sh
 llvm/utils/clang-retro/superh-sh5/build-tools.sh $HOME/sh5-tools

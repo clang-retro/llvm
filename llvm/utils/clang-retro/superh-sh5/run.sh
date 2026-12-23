@@ -10,7 +10,8 @@
 # orders. All the SHcompact programs use the SHcompact trampolines of
 # compiler-rt (superh/sh5_trampolines.S), which clang builds. In SHmedia
 # mode, the script also builds fp.c (floating-point arithmetic, conversions
-# and compares) with GCC and clang and compares the output.
+# and compares) and div.c (32-bit and 64-bit divisions) with GCC and clang
+# and compares the output.
 #
 # Environment:
 #   CLANG  the clang to test (default: clang in PATH)
@@ -23,7 +24,8 @@ CLANG=${CLANG:-clang}
 TOOLS=${TOOLS:-$HOME/sh5-tools}
 SEEDS=${SEEDS:-1 2 3 4 5}
 HERE=$(cd "$(dirname "$0")" && pwd)
-TRAMPOLINES=$HERE/../../../../compiler-rt/lib/builtins/superh/sh5_trampolines.S
+BUILTINS=$HERE/../../../../compiler-rt/lib/builtins
+TRAMPOLINES=$BUILTINS/superh/sh5_trampolines.S
 OUT=${OUT:-$(mktemp -d)}
 MODE=${MODE:-compact}
 GCC=$TOOLS/bin/sh64-elf-gcc
@@ -87,27 +89,48 @@ for endian in b l; do
   done
 done
 
-# The floating-point program (SHmedia mode).
+# The floating-point and division programs (SHmedia mode). The 64-bit
+# divisions of div.c call the compiler-rt routines. The GCC program (the
+# reference) links the routines that GCC builds, and the clang programs
+# link the routines that clang builds, so the test checks the clang code
+# of the routines too.
+DIVIDERS="divdi3 udivdi3 moddi3 umoddi3 udivmoddi4 clzdi2 ctzdi2 clzsi2 ctzsi2
+  ashldi3 lshrdi3"
 if [ $MODE = media ]; then
   for endian in b l; do
     if [ $endian = b ]; then GF="$MOPT -mb"; T=sheb-unknown-elf
     else GF="$MOPT -ml"; T=sh-unknown-elf; fi
-    d=$OUT/fp$endian
+    d=$OUT/prog$endian
     mkdir -p "$d"
-    EXTRA=
     $GCC $GF -c "$HERE/$CRT0" -o "$d/crt0.o" &&
-      $GCC $GF -O2 -c "$HERE/lib.c" -o "$d/lib.o" &&
-      $GCC $GF -O2 -fno-math-errno -c "$HERE/fp.c" -o "$d/fp.gcc.o" || exit 1
-    ref=$(link_run "$d" "$d/fp.gcc.o")
-    [ -n "$ref" ] || { echo "FAIL fp $endian: no reference output"; exit 1; }
-    for o in -O0 -O2; do
-      if $CLANG --target=$T $MOPT $o -fno-math-errno -c "$HERE/fp.c" \
-           -o "$d/fp$o.o" &&
-         [ "$(link_run "$d" "$d/fp$o.o")" == "$ref" ]; then
-        pass=$((pass + 1))
-      else
-        echo "FAIL fp $endian $o"; fail=$((fail + 1))
-      fi
+      $GCC $GF -O2 -c "$HERE/lib.c" -o "$d/lib.o" || exit 1
+    GDIV=
+    CDIV=
+    for f in $DIVIDERS; do
+      $GCC $GF -O2 -ffreestanding -c "$BUILTINS/$f.c" -o "$d/$f.gcc.o" &&
+        $CLANG --target=$T $MOPT -O2 -ffreestanding -c "$BUILTINS/$f.c" \
+          -o "$d/$f.clang.o" || exit 1
+      GDIV="$GDIV $d/$f.gcc.o"
+      CDIV="$CDIV $d/$f.clang.o"
+    done
+    for prog in fp div; do
+      # -mdiv=fp: GCC divides with the FPU, and does not use the division
+      # table of libgcc (the programs do not link libgcc).
+      $GCC $GF -O2 -mdiv=fp -fno-math-errno -c "$HERE/$prog.c" \
+        -o "$d/$prog.gcc.o" || exit 1
+      EXTRA=$GDIV
+      ref=$(link_run "$d" "$d/$prog.gcc.o")
+      EXTRA=$CDIV
+      [ -n "$ref" ] || { echo "FAIL $prog $endian: no reference output"; exit 1; }
+      for o in -O0 -O2; do
+        if $CLANG --target=$T $MOPT $o -fno-math-errno -c "$HERE/$prog.c" \
+             -o "$d/$prog$o.o" &&
+           [ "$(link_run "$d" "$d/$prog$o.o")" == "$ref" ]; then
+          pass=$((pass + 1))
+        else
+          echo "FAIL $prog $endian $o"; fail=$((fail + 1))
+        fi
+      done
     done
   done
 fi
