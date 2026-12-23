@@ -69,11 +69,18 @@ public:
   void emitFill(const MCExpr &NumValues, int64_t Size, int64_t Expr,
                 SMLoc Loc) override;
 
-  /// Write the ".cranges" entries and the section flags. The target streamer
-  /// calls this before the object file is written.
+  /// Write the ".cranges" entries and the section flags, and mark the
+  /// aliases of SHmedia code labels. The target streamer calls this before
+  /// the object file is written.
   void finishCodeRanges();
 
 private:
+  /// Mark each alias of an SHmedia code label (".set a, b", or an alias of
+  /// a function) with STO_SH5_ISA32, as GNU as does. Without the mark, the
+  /// linker gives the alias an even address, and a call through it runs
+  /// the SHmedia code in SHcompact mode.
+  void markSHmediaAliases();
+
   /// One code range: the labels at its start and its end, and its type.
   struct Range {
     MCSymbol *Start;
