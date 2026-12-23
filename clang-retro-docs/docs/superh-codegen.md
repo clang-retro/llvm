@@ -302,6 +302,13 @@ mode. `clzdi2.c` and `ctzdi2.c` call `__clzsi2` and `__ctzsi2` there,
 because GCC makes `__builtin_clz` a call to `__clzdi2` on the SH-5 (the
 function then calls itself).
 
+SHmedia and SHcompact functions can call each other, directly and
+through pointers, in the same program. The two modes use the same SH-5
+argument registers: an SHcompact caller loads them through the
+trampolines of compiler-rt, and an SHcompact callee reads them through
+the same trampolines. The address of an SHmedia function has bit 0 set,
+so `ptabs` and `blink` change the mode at the call and at the return.
+
 SHmedia optimizations:
 
 - Branch target loads out of loops. A loop with no call gets a target
@@ -351,7 +358,6 @@ Limits (later work):
   soft-float routines of compiler-rt, which do not have an SHmedia version
   yet.
 - Complex numbers are not checked against GCC.
-- Calls between SHmedia and SHcompact functions.
 
 GCC 6.5 cannot make SHmedia code without a correction: GCC 6 inverted a
 test in `sh_legitimate_constant_p`, and the compiler stops at each symbol
@@ -459,13 +465,17 @@ test. `MODE=media` runs the same test with SHmedia code. It also runs
 conversions and compares, and `div.c`, which prints 32-bit and 64-bit
 quotients and remainders. GCC builds the reference with `-mdiv=fp` and
 the compiler-rt division routines; clang builds its own copy of the
-routines:
+routines. `MODE=mixed` links an SHmedia caller with an SHcompact callee,
+and the reverse, and runs `ptr-main.c` and `ptr-lib.c` (direct calls and
+calls through pointers) with one file in each mode:
 
 ```sh
 llvm/utils/clang-retro/superh-sh5/build-tools.sh $HOME/sh5-tools
 CLANG=build/bin/clang TOOLS=$HOME/sh5-tools \
   llvm/utils/clang-retro/superh-sh5/run.sh
 CLANG=build/bin/clang TOOLS=$HOME/sh5-tools MODE=media \
+  llvm/utils/clang-retro/superh-sh5/run.sh
+CLANG=build/bin/clang TOOLS=$HOME/sh5-tools MODE=mixed \
   llvm/utils/clang-retro/superh-sh5/run.sh
 ```
 

@@ -224,5 +224,7 @@ jobs:
             llvm/utils/clang-retro/superh-sh5/run.sh
           CLANG=$PWD/build/bin/clang TOOLS=$HOME/sh5-tools MODE=media \
             llvm/utils/clang-retro/superh-sh5/run.sh
+          CLANG=$PWD/build/bin/clang TOOLS=$HOME/sh5-tools MODE=mixed \
+            llvm/utils/clang-retro/superh-sh5/run.sh
       - run: ccache -s
         if: always()
