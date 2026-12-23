@@ -288,6 +288,9 @@ SDValue SuperHTargetLowering::LowerOperation(SDValue Op,
   case ISD::SREM:
   case ISD::UREM:
     return lowerREM(Op, DAG);
+  case ISD::SDIV:
+  case ISD::UDIV:
+    return lowerSMDIV(Op, DAG);
   case ISD::MUL:
     return lowerMUL(Op, DAG);
   case ISD::SHL:
