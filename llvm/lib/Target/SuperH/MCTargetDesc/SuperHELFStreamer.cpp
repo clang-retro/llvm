@@ -11,6 +11,7 @@
 #include "SuperHMCTargetDesc.h"
 #include "llvm/BinaryFormat/ELF.h"
 #include "llvm/MC/MCAsmBackend.h"
+#include "llvm/MC/MCAssembler.h"
 #include "llvm/MC/MCCodeEmitter.h"
 #include "llvm/MC/MCContext.h"
 #include "llvm/MC/MCExpr.h"
@@ -102,7 +103,33 @@ void SuperHELFStreamer::emitFill(const MCExpr &NumValues, int64_t Size,
   MCELFStreamer::emitFill(NumValues, Size, Expr, Loc);
 }
 
+void SuperHELFStreamer::markSHmediaAliases() {
+  // An alias of an alias needs one more pass, so repeat until no symbol
+  // changes.
+  bool Changed = true;
+  while (Changed) {
+    Changed = false;
+    for (const MCSymbol &Sym : getAssembler().symbols()) {
+      if (!Sym.isVariable())
+        continue;
+      const auto *Ref = dyn_cast<MCSymbolRefExpr>(Sym.getVariableValue());
+      if (!Ref || Ref->getSpecifier())
+        continue;
+      const auto &Target = static_cast<const MCSymbolELF &>(Ref->getSymbol());
+      auto &ESym =
+          const_cast<MCSymbolELF &>(static_cast<const MCSymbolELF &>(Sym));
+      if ((Target.getOther() & ELF::STO_SH5_ISA32) &&
+          !(ESym.getOther() & ELF::STO_SH5_ISA32)) {
+        ESym.setOther(ESym.getOther() | ELF::STO_SH5_ISA32);
+        Changed = true;
+      }
+    }
+  }
+}
+
 void SuperHELFStreamer::finishCodeRanges() {
+  if (IsSH5)
+    markSHmediaAliases();
   if (Sections.empty())
     return;
   Finishing = true;

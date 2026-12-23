@@ -46,6 +46,7 @@ on:
       - 'llvm/lib/Object/ELFObjectFile.cpp'
       - 'llvm/lib/MC/ELFObjectWriter.cpp'
       - 'compiler-rt/lib/builtins/superh/**'
+      - 'compiler-rt/lib/builtins/fp_compare_impl.inc'
       - 'clang/lib/Basic/Targets/SuperH.*'
       - 'clang/lib/CodeGen/Targets/SuperH.cpp'
       - 'clang/lib/Driver/ToolChains/Arch/SuperH.*'
@@ -225,6 +226,8 @@ jobs:
           CLANG=$PWD/build/bin/clang TOOLS=$HOME/sh5-tools MODE=media \
             llvm/utils/clang-retro/superh-sh5/run.sh
           CLANG=$PWD/build/bin/clang TOOLS=$HOME/sh5-tools MODE=mixed \
+            llvm/utils/clang-retro/superh-sh5/run.sh
+          CLANG=$PWD/build/bin/clang TOOLS=$HOME/sh5-tools MODE=nofpu \
             llvm/utils/clang-retro/superh-sh5/run.sh
       - run: ccache -s
         if: always()

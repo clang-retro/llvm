@@ -93,12 +93,11 @@ void SuperHTargetLowering::initSHmedia() {
       setOperationAction(Op, VT, Expand);
   }
   // A 32-bit division uses the FPU (lowerSMDIV), as GCC does. With no FPU,
-  // it calls __sdivsi3 or __udivsi3. A remainder is a division, a multiply
-  // and a subtract (lowerREM).
-  if (Subtarget.hasFPRegs()) {
-    setOperationAction(ISD::SDIV, MVT::i32, Custom);
-    setOperationAction(ISD::UDIV, MVT::i32, Custom);
-  }
+  // it calls the GCC special routine __sdivsi3_1 or __udivsi3
+  // (lowerSMDIVCall). A remainder is a division, a multiply and a subtract
+  // (lowerREM).
+  setOperationAction(ISD::SDIV, MVT::i32, Custom);
+  setOperationAction(ISD::UDIV, MVT::i32, Custom);
   setOperationAction(ISD::SREM, MVT::i32, Custom);
   setOperationAction(ISD::UREM, MVT::i32, Custom);
   // A branch on a boolean is "bne c,r63". It is Legal, so that a branch
@@ -526,6 +525,8 @@ SDValue SuperHTargetLowering::lowerSHmediaReturn(
 /// a double near q. An unsigned operand goes through a 64-bit integer, so
 /// that it stays positive.
 SDValue SuperHTargetLowering::lowerSMDIV(SDValue Op, SelectionDAG &DAG) const {
+  if (!Subtarget.hasFPRegs())
+    return lowerSMDIVCall(Op, DAG);
   SDLoc DL(Op);
   bool Signed = Op.getOpcode() == ISD::SDIV;
   auto ToDouble = [&](SDValue V) {
@@ -538,5 +539,58 @@ SDValue SuperHTargetLowering::lowerSMDIV(SDValue Op, SelectionDAG &DAG) const {
   if (Signed)
     return DAG.getNode(ISD::FP_TO_SINT, DL, MVT::i32, Q);
   Q = DAG.getNode(ISD::FP_TO_SINT, DL, MVT::i64, Q);
+  return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Q);
+}
+
+/// A 32-bit division with no FPU: a call to a GCC special routine
+/// ("sfunc"), as "gcc -m5-32media-nofpu -mdiv=call" does. The operands are
+/// in r4 and r5, and the quotient is in r0. The routine changes only the
+/// registers that GCC names (sh.md, "udivsi3_i1_media" and
+/// "divsi3_i1_media"), so the values in the other registers stay live
+/// across the call:
+///   __udivsi3:   r0, r18, r20, r21, r22, tr0, tr1 and tr2.
+///   __sdivsi3_1: r0, r1, r18, r20, r21 and tr0.
+/// compiler-rt has the routines in superh/shmedia_divsi3.S.
+SDValue SuperHTargetLowering::lowerSMDIVCall(SDValue Op,
+                                             SelectionDAG &DAG) const {
+  SDLoc DL(Op);
+  MachineFunction &MF = DAG.getMachineFunction();
+  bool Signed = Op.getOpcode() == ISD::SDIV;
+  static const MCPhysReg UDivClobbers[] = {SH::R0,  SH::R18, SH::R20, SH::R21,
+                                           SH::R22, SH::TR0, SH::TR1, SH::TR2};
+  static const MCPhysReg SDivClobbers[] = {SH::R0,  SH::R1,  SH::R18,
+                                           SH::R20, SH::R21, SH::TR0};
+  ArrayRef<MCPhysReg> Clobbers =
+      Signed ? ArrayRef(SDivClobbers) : ArrayRef(UDivClobbers);
+
+  // The mask keeps all registers, except the clobbers and their aliases.
+  const TargetRegisterInfo *TRI = Subtarget.getRegisterInfo();
+  uint32_t *Mask = MF.allocateRegMask();
+  for (unsigned Reg = 1, E = TRI->getNumRegs(); Reg != E; ++Reg)
+    Mask[Reg / 32] |= 1u << (Reg % 32);
+  for (MCPhysReg Reg : Clobbers)
+    for (MCRegAliasIterator AI(Reg, TRI, /*IncludeSelf=*/true); AI.isValid();
+         ++AI)
+      Mask[*AI / 32] &= ~(1u << (*AI % 32));
+
+  // The operands are 32-bit values, sign-extended in the 64-bit registers.
+  SDValue Chain = DAG.getCALLSEQ_START(DAG.getEntryNode(), 0, 0, DL);
+  SDValue A = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, Op.getOperand(0));
+  SDValue B = DAG.getNode(ISD::SIGN_EXTEND, DL, MVT::i64, Op.getOperand(1));
+  Chain = DAG.getCopyToReg(Chain, DL, SH::R4, A, SDValue());
+  Chain = DAG.getCopyToReg(Chain, DL, SH::R5, B, Chain.getValue(1));
+  SDValue Callee = DAG.getTargetExternalSymbol(
+      Signed ? "__sdivsi3_1" : "__udivsi3", MVT::i32);
+  SDValue Ops[] = {Chain,
+                   Callee,
+                   DAG.getRegister(SH::R4, MVT::i64),
+                   DAG.getRegister(SH::R5, MVT::i64),
+                   DAG.getRegisterMask(Mask),
+                   Chain.getValue(1)};
+  Chain = DAG.getNode(SHISD::SM_CALL, DL, DAG.getVTList(MVT::Other, MVT::Glue),
+                      Ops);
+  Chain = DAG.getCALLSEQ_END(Chain, 0, 0, Chain.getValue(1), DL);
+  SDValue Q =
+      DAG.getCopyFromReg(Chain, DL, SH::R0, MVT::i64, Chain.getValue(1));
   return DAG.getNode(ISD::TRUNCATE, DL, MVT::i32, Q);
 }

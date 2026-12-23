@@ -309,6 +309,31 @@ trampolines of compiler-rt, and an SHcompact callee reads them through
 the same trampolines. The address of an SHmedia function has bit 0 set,
 so `ptabs` and `blink` change the mode at the call and at the return.
 
+With `-m5-32media-nofpu` (CPU `sh5-nofpu`), the floating-point operations
+are calls to the soft-float routines of compiler-rt, as with the SH-4 with
+no FPU. These routines compile in SHmedia mode. GCC returns the result of
+a soft-float compare (`__ledf2` and the other compares) in a 64-bit
+register, so `fp_compare_impl.inc` sets `CMP_RESULT` to `long long` for
+`__SHMEDIA__`.
+
+A 32-bit division with no FPU calls a GCC special routine, as
+`gcc -mdiv=call` does: `__udivsi3` or `__sdivsi3_1`. The dividend is in
+`r4`, the divisor is in `r5` and the quotient is in `r0`. The routine
+changes only `r0`, `r1`, `r18`, `r20` to `r22` and `tr0` to `tr2` (GCC
+names these registers in `sh.md`), so the values in the other registers
+stay live across the call. `compiler-rt/lib/builtins/superh/shmedia_divsi3.S`
+has the two routines. Each is a restoring division in 32 steps, with no
+branches. In an SHmedia build of compiler-rt, this file replaces
+`udivsi3.c`, `divsi3.c` and `superh/sdivsi3.c`, because their
+`__udivsi3` uses the C convention. GCC objects that divide must use
+`-mdiv=call`: the default of GCC (`-mdiv=inv`) uses the division table of
+libgcc (`__div_table`), which compiler-rt does not have.
+
+An alias of an SHmedia function (`.set`, or a C alias such as `__eqdf2`
+of `__ledf2` in compiler-rt) gets the `STO_SH5_ISA32` flag of its target,
+as with GNU as. Without the flag, a call through the alias runs the
+SHmedia code in SHcompact mode.
+
 SHmedia optimizations:
 
 - Branch target loads out of loops. A loop with no call gets a target
@@ -354,9 +379,6 @@ symbol flag are the same as for assembly code. Refer to
 
 Limits (later work):
 
-- `-m5-32media-nofpu`. The floating-point operations are calls to the
-  soft-float routines of compiler-rt, which do not have an SHmedia version
-  yet.
 - Complex numbers are not checked against GCC.
 
 GCC 6.5 cannot make SHmedia code without a correction: GCC 6 inverted a
@@ -464,10 +486,13 @@ test. `MODE=media` runs the same test with SHmedia code. It also runs
 `fp.c`, which prints the results of floating-point arithmetic,
 conversions and compares, and `div.c`, which prints 32-bit and 64-bit
 quotients and remainders. GCC builds the reference with `-mdiv=fp` and
-the compiler-rt division routines; clang builds its own copy of the
+the compiler-rt division routines (with no FPU, `-mdiv=call`); clang builds its own copy of the
 routines. `MODE=mixed` links an SHmedia caller with an SHcompact callee,
 and the reverse, and runs `ptr-main.c` and `ptr-lib.c` (direct calls and
-calls through pointers) with one file in each mode:
+calls through pointers) with one file in each mode. `MODE=nofpu` runs
+the ABI test, `fp.c` and `div.c` with `-m5-32media-nofpu`. The programs
+link the compiler-rt soft-float routines, `sqrt.c` (an exact square root
+for `fp.c`) and `superh/shmedia_divsi3.S`, which GCC and clang each build:
 
 ```sh
 llvm/utils/clang-retro/superh-sh5/build-tools.sh $HOME/sh5-tools
@@ -476,6 +501,8 @@ CLANG=build/bin/clang TOOLS=$HOME/sh5-tools \
 CLANG=build/bin/clang TOOLS=$HOME/sh5-tools MODE=media \
   llvm/utils/clang-retro/superh-sh5/run.sh
 CLANG=build/bin/clang TOOLS=$HOME/sh5-tools MODE=mixed \
+  llvm/utils/clang-retro/superh-sh5/run.sh
+CLANG=build/bin/clang TOOLS=$HOME/sh5-tools MODE=nofpu \
   llvm/utils/clang-retro/superh-sh5/run.sh
 ```
 
