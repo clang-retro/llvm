@@ -3838,13 +3838,16 @@ def isLongDoubleWideAndGlibc : RuntimeLibcallAvailability<
   (all_of (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128),
           IsGlibc)>;
 
-// clang-retro: the 32-bit BSD sysroots of the fork use picolibc as the C
-// library, and picolibc has roundeven and the fmaximum and fminimum families.
-// The libm of a 64-bit BSD does not have all of them.
+// clang-retro: the 32-bit BSD sysroots and the 32-bit GNU Windows sysroots
+// of the fork can use picolibc as the C library, and picolibc has roundeven
+// and the fmaximum and fminimum families. The libm of a 64-bit BSD and the
+// Microsoft C runtime do not have all of them.
 def IsArch32Bit : LibcallPredicate<[{TT.isArch32Bit()}]>;
+defvar IsRetroPicolibcBSD = (all_of IsOSBSD, IsArch32Bit);
+defvar IsRetroPicolibcWindows = (all_of IsOSWindows, IsGNUEnv, IsArch32Bit);
 defvar LibmLacksC23 =
-    (any_of (all_of IsOSBSD, (not IsArch32Bit)), IsPS, IsMusl, IsAndroid,
-            IsWindowsCRT);
+    (any_of (all_of IsOSBSD, (not IsRetroPicolibcBSD)), IsPS, IsMusl,
+            IsAndroid, (all_of IsWindowsCRT, (not IsRetroPicolibcWindows)));
 defvar HasC23RoundEven = (not LibmLacksC23);
 
 // FreeBSD 15.2 added the fmaximum and fminimum families, but not roundeven.

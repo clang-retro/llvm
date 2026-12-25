@@ -7,9 +7,12 @@
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-netbsd < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-openbsd < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-dragonfly < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
-; The 32-bit BSD sysroots of clang-retro use picolibc, which has the C23 functions.
+; The 32-bit BSD and GNU Windows sysroots of clang-retro can use picolibc, which
+; has the C23 functions.
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=i386-unknown-freebsd < %s | FileCheck -check-prefixes=ROUNDEVEN32,MINMAX32 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=i386-unknown-netbsd < %s | FileCheck -check-prefixes=ROUNDEVEN32,MINMAX32 %s
+; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=i386-pc-windows4.0-gnu < %s | FileCheck -check-prefixes=ROUNDEVEN32,MINMAX32 %s
+; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=i686-pc-windows-msvc < %s | FileCheck -check-prefixes=NONE %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-scei-ps5 < %s | FileCheck -check-prefixes=NONE,EXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-linux-musl < %s | FileCheck -check-prefixes=NONE,EXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-linux-android < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
