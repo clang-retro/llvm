@@ -908,6 +908,17 @@ public:
     return false;
   }
 
+  /// Returns true if the greedy register allocator should use the heuristics
+  /// from llvm-mos for targets with very few registers: the light spill stage
+  /// (RS_LightSpill), the eviction of unspillable live ranges that cannot be
+  /// widened, and the comparison of the spill and remat costs with the cost of
+  /// the first use of a callee-saved register at each stage. Other targets get
+  /// the upstream heuristics.
+  virtual bool
+  useLLVMMOSRegAllocHeuristics(const MachineFunction &MF) const {
+    return false;
+  }
+
   /// Returns true if the target requires (and can make use of) the register
   /// scavenger.
   virtual bool requiresRegisterScavenging(const MachineFunction &MF) const {

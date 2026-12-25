@@ -359,6 +359,13 @@ private:
                                    AllocationOrder &Order, MCRegister PhysReg,
                                    uint8_t &CostPerUseLimit,
                                    SmallVectorImpl<Register> &NewVRegs);
+  /// The upstream version of tryAssignCSRFirstTime, for targets that do not
+  /// use the llvm-mos heuristics.
+  MCRegister tryAssignCSRFirstTimeUpstream(const LiveInterval &VirtReg,
+                                           AllocationOrder &Order,
+                                           MCRegister PhysReg,
+                                           uint8_t &CostPerUseLimit,
+                                           SmallVectorImpl<Register> &NewVRegs);
   /// Return the rematerialization cost, or BlockFrequency::max() if
   /// rematerialization is not possible.
   BlockFrequency calcRematCost(const LiveInterval &VirtReg,

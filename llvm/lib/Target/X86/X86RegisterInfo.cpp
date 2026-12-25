@@ -1432,6 +1432,13 @@ unsigned X86RegisterInfo::getCSRFirstUseCost(const MachineFunction &MF) const {
   return 2;
 }
 
+/// Returns true for the i8086 target, which has few registers, so that the
+/// greedy register allocator uses the llvm-mos heuristics there.
+bool X86RegisterInfo::useLLVMMOSRegAllocHeuristics(
+    const MachineFunction &MF) const {
+  return MF.getSubtarget<X86Subtarget>().isTarget16BitABI();
+}
+
 unsigned X86RegisterInfo::getCSRCostScale(const MachineFunction &MF) const {
   // A push and pop are smaller than the spill or split that would avoid them.
   if (MF.getFunction().hasOptSize())

@@ -215,10 +215,11 @@ bool RegAllocEvictionAdvisor::isUrgentEviction(const LiveInterval &VirtReg,
               RegClassInfo.getNumAllocatableRegs(MRI->getRegClass(Intf.reg())) ||
           // Also urgent when VirtReg cannot be widened but the interference
           // can, or when VirtReg is zero-length and the interference is not.
-          (!canWiden(MRI, TII, TRI, VirtReg.reg()) &&
-           canWiden(MRI, TII, TRI, Intf.reg())) ||
-          (VirtReg.isZeroLength(LIS->getSlotIndexes()) &&
-           !Intf.isZeroLength(LIS->getSlotIndexes())));
+          (TRI->useLLVMMOSRegAllocHeuristics(MF) &&
+           ((!canWiden(MRI, TII, TRI, VirtReg.reg()) &&
+             canWiden(MRI, TII, TRI, Intf.reg())) ||
+            (VirtReg.isZeroLength(LIS->getSlotIndexes()) &&
+             !Intf.isZeroLength(LIS->getSlotIndexes())))));
 }
 
 /// shouldEvict - determine if A should evict the assigned live range B. The
@@ -303,7 +304,8 @@ bool DefaultEvictionAdvisor::canEvictInterferenceBasedOnCost(
   if (Matrix->checkInterference(VirtReg, PhysReg) > LiveRegMatrix::IK_VirtReg)
     return false;
 
-  bool IsLocal = LIS->intervalIsInOneMBB(VirtReg);
+  bool IsLocal = (!TRI->useLLVMMOSRegAllocHeuristics(MF) && VirtReg.empty()) ||
+                 LIS->intervalIsInOneMBB(VirtReg);
 
   // Find VirtReg's cascade number. This will be unassigned if VirtReg was never
   // involved in an eviction before. If a cascade number was assigned, deny
@@ -368,7 +370,8 @@ bool DefaultEvictionAdvisor::canEvictInterferenceBasedOnCost(
       // necessarily be evicted. In such cases, it's better to preemptively
       // evict the interferences, so long as there's something available to
       // reassign them to.
-      if (MRI->getRegClass(VirtReg.reg())->getNumRegs() == 1 &&
+      if (TRI->useLLVMMOSRegAllocHeuristics(MF) &&
+          MRI->getRegClass(VirtReg.reg())->getNumRegs() == 1 &&
           !canWiden(MRI, TII, TRI, VirtReg.reg()) &&
           canReassign(*Intf, PhysReg))
         continue;

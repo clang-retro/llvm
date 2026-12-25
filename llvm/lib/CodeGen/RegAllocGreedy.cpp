@@ -1211,7 +1211,9 @@ void RAGreedy::splitAroundRegion(LiveRangeEdit &LREdit,
     // Remainder interval. Don't try splitting again, spill if it doesn't
     // allocate.
     if (IntvMap[I] == 0) {
-      ExtraInfo->setStage(Reg, RS_LightSpill);
+      ExtraInfo->setStage(Reg, TRI->useLLVMMOSRegAllocHeuristics(*MF)
+                                   ? RS_LightSpill
+                                   : RS_Spill);
       continue;
     }
 
@@ -1529,7 +1531,9 @@ MCRegister RAGreedy::tryBlockSplit(const LiveInterval &VirtReg,
   for (unsigned I = 0, E = LREdit.size(); I != E; ++I) {
     const LiveInterval &LI = LIS->getInterval(LREdit.get(I));
     if (ExtraInfo->getOrInitStage(LI.reg()) == RS_New && IntvMap[I] == 0)
-      ExtraInfo->setStage(LI, RS_LightSpill);
+      ExtraInfo->setStage(LI, TRI->useLLVMMOSRegAllocHeuristics(*MF)
+                                  ? RS_LightSpill
+                                  : RS_Spill);
   }
 
   if (VerifyEnabled)
@@ -2476,6 +2480,57 @@ BlockFrequency RAGreedy::calcRematCost(const LiveInterval &VirtReg,
   return HasUse ? RematCost : BlockFrequency::max();
 }
 
+
+/// The upstream version of tryAssignCSRFirstTime, for targets that do not use
+/// the llvm-mos heuristics. Returns the physical register if we decide to use
+/// the CSR; otherwise return MCRegister().
+MCRegister RAGreedy::tryAssignCSRFirstTimeUpstream(
+    const LiveInterval &VirtReg, AllocationOrder &Order, MCRegister PhysReg,
+    uint8_t &CostPerUseLimit, SmallVectorImpl<Register> &NewVRegs) {
+  LiveRangeStage Stage = ExtraInfo->getStage(VirtReg);
+
+  if (Stage == RS_Spill && VirtReg.isSpillable()) {
+    // We choose spill or rematerialize over using the CSR for the first time if
+    // the spill cost is lower than CSRCost.
+    SA->analyze(&VirtReg);
+    if (calcSpillCost(VirtReg) >= CSRCost &&
+        calcRematCost(VirtReg, Order) >= CSRCost) {
+      return PhysReg;
+    }
+
+    // We are going to spill or rematerialize, set CostPerUseLimit to 1 to make
+    // sure that we will not use a callee-saved register in tryEvict.
+    CostPerUseLimit = 1;
+    return MCRegister();
+  }
+  if (Stage < RS_Split) {
+    // We choose pre-splitting over using the CSR for the first time if
+    // the cost of splitting is lower than CSRCost.
+    SA->analyze(&VirtReg);
+    unsigned NumCands = 0;
+    BlockFrequency BestCost = CSRCost; // Don't modify CSRCost.
+    unsigned BestCand = calculateRegionSplitCost(VirtReg, Order, BestCost,
+                                                 NumCands, true /*IgnoreCSR*/);
+    if (BestCand == NoCand) {
+      if (calcRematCost(VirtReg, Order) < CSRCost) {
+        CostPerUseLimit = 1;
+        return MCRegister();
+      }
+      // Use the CSR if we can't find a region split below CSRCost.
+      return PhysReg;
+    }
+
+    // Perform the actual pre-splitting.
+    doRegionSplit(VirtReg, BestCand, false/*HasCompact*/, NewVRegs);
+    return MCRegister();
+  }
+  if (calcRematCost(VirtReg, Order) < CSRCost) {
+    CostPerUseLimit = 1;
+    return MCRegister();
+  }
+  return PhysReg;
+}
+
 /// Using a CSR for the first time has a cost because it causes push|pop
 /// to be added to prologue|epilogue. Splitting a cold section of the live
 /// range can have lower cost than using the CSR for the first time;
@@ -2485,6 +2540,9 @@ BlockFrequency RAGreedy::calcRematCost(const LiveInterval &VirtReg,
 MCRegister RAGreedy::tryAssignCSRFirstTime(
     const LiveInterval &VirtReg, AllocationOrder &Order, MCRegister PhysReg,
     uint8_t &CostPerUseLimit, SmallVectorImpl<Register> &NewVRegs) {
+  if (!TRI->useLLVMMOSRegAllocHeuristics(*MF))
+    return tryAssignCSRFirstTimeUpstream(VirtReg, Order, PhysReg,
+                                         CostPerUseLimit, NewVRegs);
   if (ExtraInfo->getStage(VirtReg) < RS_Split) {
     // We choose pre-splitting over using the CSR for the first time if
     // the cost of splitting is lower than CSRCost.

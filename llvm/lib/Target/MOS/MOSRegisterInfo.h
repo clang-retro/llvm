@@ -55,6 +55,12 @@ public:
     return true;
   }
 
+  /// The 6502 has very few registers: use the llvm-mos register allocator
+  /// heuristics.
+  bool useLLVMMOSRegAllocHeuristics(const MachineFunction &MF) const override {
+    return true;
+  }
+
   bool requiresRegisterScavenging(const MachineFunction &MF) const override {
     // Saving/restoring to stack may require temporary registers.
     return true;
