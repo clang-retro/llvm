@@ -7,6 +7,9 @@
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-netbsd < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-openbsd < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-dragonfly < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
+; The 32-bit BSD sysroots of clang-retro use picolibc, which has the C23 functions.
+; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=i386-unknown-freebsd < %s | FileCheck -check-prefixes=ROUNDEVEN32,MINMAX32 %s
+; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=i386-unknown-netbsd < %s | FileCheck -check-prefixes=ROUNDEVEN32,MINMAX32 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-scei-ps5 < %s | FileCheck -check-prefixes=NONE,EXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-linux-musl < %s | FileCheck -check-prefixes=NONE,EXP10 %s
 ; RUN: opt -S -passes=declare-runtime-libcalls -mtriple=x86_64-unknown-linux-android < %s | FileCheck -check-prefixes=NONE,NOEXP10 %s
@@ -38,3 +41,10 @@
 ; ROUNDEVEN-DAG: declare double @roundeven(double) {{.*}}
 ; ROUNDEVEN-DAG: declare float @roundevenf(float) {{.*}}
 ; ROUNDEVEN-DAG: declare x86_fp80 @roundevenl(x86_fp80) {{.*}}
+
+; ROUNDEVEN32-DAG: declare double @roundeven(double) {{.*}}
+; ROUNDEVEN32-DAG: declare float @roundevenf(float) {{.*}}
+; ROUNDEVEN32-DAG: declare x86_fp80 @roundevenl(x86_fp80) {{.*}}
+
+; MINMAX32-DAG: declare double @fmaximum(double, double) {{.*}}
+; MINMAX32-DAG: declare double @fminimum_num(double, double) {{.*}}
