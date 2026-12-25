@@ -122,12 +122,27 @@ M68k::CondCode getUserCond(const MachineInstr &MI) {
   return getCondFromSetOpc(MI.getOpcode());
 }
 
-class M68kSaveCCR : public MachineFunctionPass {
+/// Lowers the saves of CCR on the 68000. The legacy and the new pass manager
+/// passes both use this class.
+class M68kSaveCCRImpl {
+public:
+  bool run(MachineFunction &MF);
+
+private:
+  bool lowerSave(MachineInstr &Save, MachineRegisterInfo &MRI,
+                 const M68kInstrInfo &TII);
+};
+
+/// The legacy pass manager wrapper of M68kSaveCCRImpl.
+class M68kSaveCCRLegacy : public MachineFunctionPass {
 public:
   static char ID;
-  M68kSaveCCR() : MachineFunctionPass(ID) {}
+  M68kSaveCCRLegacy() : MachineFunctionPass(ID) {}
 
-  bool runOnMachineFunction(MachineFunction &MF) override;
+  /// Runs the lowering on the function MF.
+  bool runOnMachineFunction(MachineFunction &MF) override {
+    return M68kSaveCCRImpl().run(MF);
+  }
   StringRef getPassName() const override { return PASS_NAME; }
 
   /// The pass changes no block and no edge.
@@ -135,10 +150,6 @@ public:
     AU.setPreservesCFG();
     MachineFunctionPass::getAnalysisUsage(AU);
   }
-
-private:
-  bool lowerSave(MachineInstr &Save, MachineRegisterInfo &MRI,
-                 const M68kInstrInfo &TII);
 };
 
 /// Collects in USERS the users of CCR after the restore RESTORE, up to the
@@ -167,7 +178,7 @@ bool collectUsers(MachineInstr &Restore, SmallVectorImpl<MachineInstr *> &Users)
 
 /// Replaces the save SAVE (%x = COPY $ccr) and its restores ($ccr = COPY %x)
 /// with Scc and compares. Returns true if it did.
-bool M68kSaveCCR::lowerSave(MachineInstr &Save, MachineRegisterInfo &MRI,
+bool M68kSaveCCRImpl::lowerSave(MachineInstr &Save, MachineRegisterInfo &MRI,
                             const M68kInstrInfo &TII) {
   Register Saved = Save.getOperand(0).getReg();
   SmallVector<MachineInstr *, 4> Restores, Users;
@@ -215,7 +226,7 @@ bool M68kSaveCCR::lowerSave(MachineInstr &Save, MachineRegisterInfo &MRI,
 }
 
 /// Lowers each save of CCR in a 68000 function that the pass can lower.
-bool M68kSaveCCR::runOnMachineFunction(MachineFunction &MF) {
+bool M68kSaveCCRImpl::run(MachineFunction &MF) {
   const auto &STI = MF.getSubtarget<M68kSubtarget>();
   if (!STI.isM68000())
     return false;
@@ -235,9 +246,21 @@ bool M68kSaveCCR::runOnMachineFunction(MachineFunction &MF) {
 
 } // namespace
 
-char M68kSaveCCR::ID = 0;
+char M68kSaveCCRLegacy::ID = 0;
 
-INITIALIZE_PASS(M68kSaveCCR, DEBUG_TYPE, PASS_NAME, false, false)
+INITIALIZE_PASS(M68kSaveCCRLegacy, DEBUG_TYPE, PASS_NAME, false, false)
+
+/// Runs the lowering on the function MF in the new pass manager.
+PreservedAnalyses M68kSaveCCRPass::run(MachineFunction &MF,
+                                       MachineFunctionAnalysisManager &) {
+  if (!M68kSaveCCRImpl().run(MF))
+    return PreservedAnalyses::all();
+  PreservedAnalyses PA = getMachineFunctionPassPreservedAnalyses();
+  PA.preserveSet<CFGAnalyses>();
+  return PA;
+}
 
 /// Returns a new pass that saves CCR without MOVE from SR on the 68000.
-FunctionPass *llvm::createM68kSaveCCRPass() { return new M68kSaveCCR(); }
+FunctionPass *llvm::createM68kSaveCCRLegacyPass() {
+  return new M68kSaveCCRLegacy();
+}

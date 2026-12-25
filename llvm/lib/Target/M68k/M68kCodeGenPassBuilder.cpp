@@ -46,6 +46,7 @@ protected:
   Error addRegBankSelect(PassManagerWrapper &PMW) override;
   Error addGlobalInstructionSelect(PassManagerWrapper &PMW) override;
 
+  void addPreRegAlloc(PassManagerWrapper &PMW) override;
   void addPreSched2(PassManagerWrapper &PMW) override;
   void addPreEmitPass(PassManagerWrapper &PMW) override;
   void addAsmPrinterBegin(PassManagerWrapper &PMW) override;
@@ -85,6 +86,11 @@ Error M68kCodeGenPassBuilder::addGlobalInstructionSelect(
     PassManagerWrapper &PMW) {
   addMachineFunctionPass(InstructionSelectPass(getOptLevel()), PMW);
   return Error::success();
+}
+
+/// Adds the passes that run on SSA machine code before register allocation.
+void M68kCodeGenPassBuilder::addPreRegAlloc(PassManagerWrapper &PMW) {
+  addMachineFunctionPass(M68kSaveCCRPass(), PMW);
 }
 
 void M68kCodeGenPassBuilder::addPreSched2(PassManagerWrapper &PMW) {

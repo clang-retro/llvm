@@ -78,7 +78,13 @@ FunctionPass *createM68kCollapseMOVEMLegacyPass();
 /// On the 68000, replaces saves of CCR (MOVE from SR, which is privileged on
 /// the 68010 and later) with Scc where the users are Bcc or Scc. This pass
 /// runs on SSA machine code, before register allocation.
-FunctionPass *createM68kSaveCCRPass();
+class M68kSaveCCRPass : public RequiredPassInfoMixin<M68kSaveCCRPass> {
+public:
+  PreservedAnalyses run(MachineFunction &MF,
+                        MachineFunctionAnalysisManager &MFAM);
+};
+
+FunctionPass *createM68kSaveCCRLegacyPass();
 
 InstructionSelector *
 createM68kInstructionSelector(const M68kTargetMachine &, const M68kSubtarget &,
@@ -89,7 +95,7 @@ void initializeM68kDAGToDAGISelLegacyPass(PassRegistry &);
 void initializeM68kExpandPseudoLegacyPass(PassRegistry &);
 void initializeM68kGlobalBaseRegLegacyPass(PassRegistry &);
 void initializeM68kCollapseMOVEMLegacyPass(PassRegistry &);
-void initializeM68kSaveCCRPass(PassRegistry &);
+void initializeM68kSaveCCRLegacyPass(PassRegistry &);
 
 } // namespace llvm
 
