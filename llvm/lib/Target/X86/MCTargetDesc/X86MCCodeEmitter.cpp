@@ -1239,6 +1239,16 @@ PrefixKind X86MCCodeEmitter::emitVEXOpcodePrefix(
     Prefix.setX(MI, CurOp, 4);
     ++CurOp;
     Prefix.set4VV2(MI, CurOp++);
+    if (TSFlags & X86II::EVEX_B) {
+      if (HasEVEX_RC) {
+        unsigned NumOps = Desc.getNumOperands();
+        unsigned RcOperand = NumOps - 1;
+        assert(RcOperand >= CurOp);
+        EVEX_rc = MI.getOperand(RcOperand).getImm();
+        assert(EVEX_rc <= 3 && "Invalid rounding control!");
+      }
+      EncodeRC = true;
+    }
     break;
   }
   case X86II::MRMSrcRegOp4: {
@@ -1765,6 +1775,9 @@ void X86MCCodeEmitter::encodeInstruction(const MCInst &MI,
                      getX86RegNum(MI.getOperand(CurOp)), CB);
     CurOp = SrcRegNum + 1;
     ++CurOp; // Encoded in VEX.VVVV
+    // Do not count the rounding control operand.
+    if (HasEVEX_RC)
+      --NumOps;
     break;
   }
   case X86II::MRMSrcRegOp4: {

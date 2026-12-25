@@ -23,11 +23,14 @@ def IsOSWindowsNT : LibcallPredicate<[{TT.isOSWindowsNT()}]>;
 def IsOSLinux : LibcallPredicate<[{TT.isOSLinux()}]>;
 def IsOSFreeBSD : LibcallPredicate<[{TT.isOSFreeBSD()}]>;
 def IsOSNetBSD : LibcallPredicate<[{TT.isOSNetBSD()}]>;
+def IsOSDragonFly : LibcallPredicate<[{TT.isOSDragonFly()}]>;
 def IsOSSolaris : LibcallPredicate<[{TT.isOSSolaris()}]>;
 def IsOSHaiku : LibcallPredicate<[{TT.isOSHaiku()}]>;
 def IsOSMSVCRT : LibcallPredicate<[{TT.isOSMSVCRT()}]>;
 def IsPS : LibcallPredicate<[{TT.isPS()}]>;
 def IsMacOSX : LibcallPredicate<[{TT.isMacOSX()}]>;
+
+defvar IsOSBSD = (any_of IsOSFreeBSD, IsOSNetBSD, IsOSOpenBSD, IsOSDragonFly);
 
 def IsWindowsMSVCEnv : LibcallPredicate<[{TT.isWindowsMSVCEnvironment()}]>;
 def IsWindowsItaniumEnv
@@ -36,8 +39,13 @@ def IsWindowsArm64EC : LibcallPredicate<[{TT.isWindowsArm64EC()}]>;
 def IsWindowsCygwinEnv
   : LibcallPredicate<[{TT.isWindowsCygwinEnvironment()}]>;
 
+defvar IsWindowsCRT = (all_of IsOSWindows, (not IsWindowsCygwinEnv));
+
 def IsAndroid : LibcallPredicate<[{TT.isAndroid()}]>;
+def IsMusl : LibcallPredicate<[{TT.isMusl()}]>;
 def IsGNUEnv : LibcallPredicate<[{TT.isGNUEnvironment()}]>;
+def IsGlibc
+  : LibcallPredicate<[{TT.isOSLinux() && TT.isGNUEnvironment()}]>;
 def IsOSFuchsia : LibcallPredicate<[{TT.isOSFuchsia()}]>;
 
 def IsTargetAEABI : LibcallPredicate<[{TT.isTargetAEABI()}]>;
@@ -210,7 +218,8 @@ def darwinHasMemsetPattern : RuntimeLibcallAvailability<
           (all_of IsIsiOS, OSVersionAtLeast<3, 0>),
           IsWatchOS)>;
 
-def hasExp10 : RuntimeLibcallAvailability<(not IsOSDarwin)>;
+defvar HasExp10 = (none_of IsOSDarwin, IsOSBSD, IsAndroid, IsWindowsCRT);
+def hasExp10 : RuntimeLibcallAvailability<HasExp10>;
 
 def hasSinCos
   : RuntimeLibcallAvailability<(any_of IsGNUEnv, IsOSFuchsia, IsAndroid)>;
@@ -2944,11 +2953,7 @@ defm fdim : LibmLibcallImpls;
 defm floor : LibmLibcallImpls;
 defm fma : LibmLibcallImpls;
 defm fmax : LibmLibcallImpls;
-defm fmaximum : LibmLibcallImpls; // C23
-defm fmaximum_num : LibmLibcallImpls; // C23
 defm fmin : LibmLibcallImpls;
-defm fminimum : LibmLibcallImpls; // C23
-defm fminimum_num : LibmLibcallImpls; // C23
 defm fmod : LibmLibcallImpls<"REM">;
 defm frexp : LibmLibcallImpls;
 defm hypot : LibmLibcallImpls;
@@ -2973,7 +2978,6 @@ defm remainder : LibmLibcallImpls;
 defm remquo : LibmLibcallImpls;
 defm rint : LibmLibcallImpls;
 defm round : LibmLibcallImpls;
-defm roundeven : LibmLibcallImpls; // C23
 defm scalbln : LibmLibcallImpls;
 defm scalbn : LibmLibcallImpls;
 defm sin : LibmLibcallImpls;
@@ -2983,16 +2987,6 @@ defm tan : LibmLibcallImpls;
 defm tanh : LibmLibcallImpls;
 defm tgamma : LibmLibcallImpls;
 defm trunc : LibmLibcallImpls;
-
-/* math.h extensions */
-
-// Extensions for -ffinite-math-only
-defm __exp2_finite : LibmLibcallImpls<"EXP2_FINITE", "__exp2<typesuffix>_finite">;
-defm __exp_finite : LibmLibcallImpls<"EXP_FINITE", "__exp<typesuffix>_finite">;
-defm __log10_finite : LibmLibcallImpls<"LOG10_FINITE", "__log10<typesuffix>_finite">;
-defm __log2_finite : LibmLibcallImpls<"LOG2_FINITE", "__log2<typesuffix>_finite">;
-defm __log_finite : LibmLibcallImpls<"LOG_FINITE", "__log<typesuffix>_finite">;
-defm __pow_finite : LibmLibcallImpls<"POW_FINITE", "__pow<typesuffix>_finite">;
 
 /* Standard complex.h routines */
 
@@ -3011,6 +3005,30 @@ def fesetenv : RuntimeLibcallImpl<FESETENV>;
 def fegetmode : RuntimeLibcallImpl<FEGETMODE>;
 def fesetmode : RuntimeLibcallImpl<FESETMODE>;
 } // End defset LibmCoreImpls
+
+// The math functions added in C23 are missing from many math runtimes.
+defset list<RuntimeLibcallImpl> LibmC23RoundEvenImpls = {
+defm roundeven : LibmLibcallImpls;
+} // End defset LibmC23RoundEvenImpls
+
+defset list<RuntimeLibcallImpl> LibmC23MinMaxImpls = {
+defm fmaximum : LibmLibcallImpls;
+defm fmaximum_num : LibmLibcallImpls;
+defm fminimum : LibmLibcallImpls;
+defm fminimum_num : LibmLibcallImpls;
+} // End defset LibmC23MinMaxImpls
+
+/* math.h extensions */
+
+// The -ffinite-math-only entry points from math-finite.h only exist in glibc.
+defset list<RuntimeLibcallImpl> LibmFiniteImpls = {
+defm __exp2_finite : LibmLibcallImpls<"EXP2_FINITE", "__exp2<typesuffix>_finite">;
+defm __exp_finite : LibmLibcallImpls<"EXP_FINITE", "__exp<typesuffix>_finite">;
+defm __log10_finite : LibmLibcallImpls<"LOG10_FINITE", "__log10<typesuffix>_finite">;
+defm __log2_finite : LibmLibcallImpls<"LOG2_FINITE", "__log2<typesuffix>_finite">;
+defm __log_finite : LibmLibcallImpls<"LOG_FINITE", "__log<typesuffix>_finite">;
+defm __pow_finite : LibmLibcallImpls<"POW_FINITE", "__pow<typesuffix>_finite">;
+} // End defset LibmFiniteImpls
 
 //--------------------------------------------------------------------
 // libc
@@ -3771,7 +3789,7 @@ defvar LibmCoreImpls_core = !listremove(LibmCoreImpls, LibmCoreImpls_ldbl);
 defvar LibmFrexpLdexpF32 = [frexpf, ldexpf];
 defvar LibmFrexpLdexpLDbl = [frexpl, ldexpl];
 
-// exp10 is absent from the Darwin math runtime, which uses __exp10 instead.
+// exp10 is missing from many math runtimes. Darwin uses __exp10 instead.
 defvar LibmExp10F32F64 = [exp10f, exp10];
 defvar LibmExp10LDbl = [exp10l];
 
@@ -3783,11 +3801,27 @@ defvar LibmC89F32 = [acosf, asinf, atan2f, atanf, ceilf, cosf, coshf, expf,
                      floorf, fmodf, log10f, logf, modff, powf, sinf, sinhf,
                      sqrtf, tanf, tanhf];
 
-defvar LibmCoreImpls_core_noFrexpLdexp =
+defvar LibmFiniteLDbl =
+    !filter(entry, LibmFiniteImpls, !isa<LongDoubleLibcallImpl>(entry));
+defvar LibmFiniteF32F64 = !listremove(LibmFiniteImpls, LibmFiniteLDbl);
+
+defvar LibmC23RoundEvenLDbl =
+    !filter(entry, LibmC23RoundEvenImpls, !isa<LongDoubleLibcallImpl>(entry));
+defvar LibmC23RoundEvenF32F64 =
+    !listremove(LibmC23RoundEvenImpls, LibmC23RoundEvenLDbl);
+
+defvar LibmC23MinMaxLDbl =
+    !filter(entry, LibmC23MinMaxImpls, !isa<LongDoubleLibcallImpl>(entry));
+defvar LibmC23MinMaxF32F64 =
+    !listremove(LibmC23MinMaxImpls, LibmC23MinMaxLDbl);
+
+// The functions with no restrictions beyond the long double format. Everything
+// removed here is re-added in LibmImpls under its own availability predicate.
+defvar LibmCommonImpls_core =
     !listremove(LibmCoreImpls_core,
                 !listconcat(LibmFrexpLdexpF32, LibmExp10F32F64,
                             LibmC89F32));
-defvar LibmCoreImpls_ldbl_noFrexpLdexp =
+defvar LibmCommonImpls_ldbl =
     !listremove(!listremove(LibmCoreImpls_ldbl, LibmFrexpLdexpLDbl),
                 LibmExp10LDbl);
 
@@ -3799,23 +3833,59 @@ def isLongDoubleF128NotWinMath : RuntimeLibcallAvailability<
 
 def isNotX86_32WindowsMSVCOrItanium : RuntimeLibcallAvailability<
   (not (all_of IsX86_32, (any_of IsWindowsMSVCEnv, IsWindowsItaniumEnv)))>;
-
-def isLongDoubleWideNotDarwin : RuntimeLibcallAvailability<
+def isGlibc : RuntimeLibcallAvailability<(all_of IsGlibc)>;
+def isLongDoubleWideAndGlibc : RuntimeLibcallAvailability<
   (all_of (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128),
-          (not IsOSDarwin))>;
-def isLongDoubleF128NotDarwin : RuntimeLibcallAvailability<
-  (all_of IsLongDoubleF128, (not IsOSDarwin))>;
+          IsGlibc)>;
+
+// clang-retro: the 32-bit BSD sysroots and the 32-bit GNU Windows sysroots
+// of the fork can use picolibc as the C library, and picolibc has roundeven
+// and the fmaximum and fminimum families. The libm of a 64-bit BSD and the
+// Microsoft C runtime do not have all of them.
+def IsArch32Bit : LibcallPredicate<[{TT.isArch32Bit()}]>;
+defvar IsRetroPicolibcBSD = (all_of IsOSBSD, IsArch32Bit);
+defvar IsRetroPicolibcWindows = (all_of IsOSWindows, IsGNUEnv, IsArch32Bit);
+defvar LibmLacksC23 =
+    (any_of (all_of IsOSBSD, (not IsRetroPicolibcBSD)), IsPS, IsMusl,
+            IsAndroid, (all_of IsWindowsCRT, (not IsRetroPicolibcWindows)));
+defvar HasC23RoundEven = (not LibmLacksC23);
+
+// FreeBSD 15.2 added the fmaximum and fminimum families, but not roundeven.
+defvar HasC23MinMax =
+    (any_of HasC23RoundEven, (all_of IsOSFreeBSD, OSVersionAtLeast<15, 2>));
+defvar IsLongDoubleWide =
+    (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128);
+
+def hasC23RoundEven : RuntimeLibcallAvailability<HasC23RoundEven>;
+def hasC23MinMax : RuntimeLibcallAvailability<HasC23MinMax>;
+def isLongDoubleWideAndHasC23RoundEven
+  : RuntimeLibcallAvailability<(all_of IsLongDoubleWide, HasC23RoundEven)>;
+def isLongDoubleWideAndHasC23MinMax
+  : RuntimeLibcallAvailability<(all_of IsLongDoubleWide, HasC23MinMax)>;
+
+def isLongDoubleWideAndHasExp10 : RuntimeLibcallAvailability<
+  (all_of (any_of IsLongDoubleX87, IsLongDoubleF128, IsLongDoublePPCF128),
+          HasExp10)>;
+def isLongDoubleF128AndHasExp10 : RuntimeLibcallAvailability<
+  (all_of IsLongDoubleF128, HasExp10)>;
 
 // The libm body shared by every libm variant. The `l`-suffixed functions are
 // selected by the module's long double format.
 defvar LibmImpls =
-  (add LibmCoreImpls_core_noFrexpLdexp,
+  (add LibmCommonImpls_core,
        LibcallImpls<(add LibmFrexpLdexpF32), isNotOSWindowsOrIsCygwinMinGW>,
        LibcallImpls<(add LibmExp10F32F64), hasExp10>,
-       LibcallImpls<(add LibmCoreImpls_ldbl_noFrexpLdexp), isLongDoubleWide>,
+       LibcallImpls<(add LibmCommonImpls_ldbl), isLongDoubleWide>,
        LibcallImpls<(add LibmFrexpLdexpLDbl), isLongDoubleWideNotWinMath>,
-       LibcallImpls<(add LibmExp10LDbl), isLongDoubleWideNotDarwin>,
+       LibcallImpls<(add LibmExp10LDbl), isLongDoubleWideAndHasExp10>,
        LibcallImpls<(add LibmC89F32), isNotX86_32WindowsMSVCOrItanium>,
+       LibcallImpls<(add LibmFiniteF32F64), isGlibc>,
+       LibcallImpls<(add LibmFiniteLDbl), isLongDoubleWideAndGlibc>,
+       LibcallImpls<(add LibmC23RoundEvenF32F64), hasC23RoundEven>,
+       LibcallImpls<(add LibmC23RoundEvenLDbl),
+                    isLongDoubleWideAndHasC23RoundEven>,
+       LibcallImpls<(add LibmC23MinMaxF32F64), hasC23MinMax>,
+       LibcallImpls<(add LibmC23MinMaxLDbl), isLongDoubleWideAndHasC23MinMax>,
        LibcallImpls<(add sincosf, sincos), hasSinCos>,
        LibcallImpls<(add sincosl), isLongDoubleWideAndHasSinCos>);
 
@@ -3980,7 +4050,7 @@ def AArch64Libm : LibcallLibrary<"libm",
        LibcallImpls<(add AArch64LongDoubleF128Body), isLongDoubleF128>,
        LibmHasExp10F32, LibmHasExp10F64,
        // exp10l is fp128 only when long double is.
-       LibcallImpls<(add exp10l), isLongDoubleF128NotDarwin>),
+       LibcallImpls<(add exp10l), isLongDoubleF128AndHasExp10>),
   isAArch64_ExceptArm64EC>;
 
 // AArch64 outline atomics and streaming-mode mem* helpers.
@@ -5097,7 +5167,11 @@ def PPCLibc : LibcallLibrary<"libc",
 
 // PPC's f128 and ppcf128 math.
 def PPCLibm : LibcallLibrary<"libm",
-  (add LibmF128Libcalls, LibmCoreImpls_ldbl), isPPC>;
+  (add LibmF128Libcalls, !listremove(LibmCoreImpls_ldbl, LibmExp10LDbl),
+       LibcallImpls<(add LibmExp10LDbl), hasExp10>,
+       LibcallImpls<(add LibmC23RoundEvenLDbl), hasC23RoundEven>,
+       LibcallImpls<(add LibmC23MinMaxLDbl), hasC23MinMax>),
+  isPPC>;
 
 // PPC's stack protector, which uses __ssp_canary_word on AIX.
 def PPCStackProtectorLibc : LibcallLibrary<"libc",
@@ -5328,7 +5402,7 @@ def darwinHas__bzero : RuntimeLibcallAvailability<
   (all_of IsMacOSX, MacOSXVersionAtLeast<10, 6>)>;
 
 // Use the f128 variants of math functions on x86
-defvar X86_F128_Libcalls = LibcallImpls<(add LibmF128Libcalls, LibmF128FiniteLibcalls), isGNUEnvironment>;
+defvar X86_F128_Libcalls = LibcallImpls<(add LibmF128Libcalls), isGNUEnvironment>;
 
 defvar MemChkLibcalls = [__memcpy_chk, __memset_chk, __memmove_chk];
 
@@ -5365,6 +5439,7 @@ def X86Libc : LibcallLibrary<"libc",
 // X86's libm extras.
 def X86Libm : LibcallLibrary<"libm",
   (add X86_F128_Libcalls,
+       LibcallImpls<(add LibmF128FiniteLibcalls), isGlibc>,
        LibcallImpls<(add sincosf, sincos), hasSinCos_f32_f64>,
        // frexpl/ldexpl are available on Windows too.
        LibcallImpls<(add frexpl, ldexpl), isLongDoubleWide>), isX86>;
