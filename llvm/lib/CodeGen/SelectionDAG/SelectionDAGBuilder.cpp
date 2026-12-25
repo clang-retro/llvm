@@ -10638,6 +10638,15 @@ computeConstraintToUse(ConstraintDecisionInfo &Info, const CallBase &Call,
   return false;
 }
 
+/// Returns the type of the flag word of a matched or immediate inline asm
+/// operand: the pointer type, as upstream uses, but at least i32. On a target
+/// with 16-bit pointers (i8086) the matched operand number does not fit in the
+/// pointer type.
+static MVT getInlineAsmFlagVT(SelectionDAG &DAG, const TargetLowering &TLI) {
+  MVT PtrVT = TLI.getPointerTy(DAG.getDataLayout());
+  return PtrVT.getSizeInBits() < 32 ? MVT::i32 : PtrVT;
+}
+
 /// Prepare DAG-level operands. As part of this, assign virtual and physical
 /// registers for inputs and output.
 static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
@@ -10780,11 +10789,8 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
         // See InlineAsm.h isUseOperandTiedToDef.
         Flag.clearMemConstraint();
         Flag.setMatchingOp(OpInfo.getMatchedOperand());
-        // The flag word has 32 bits, as the other operand flags have: on a
-        // target with 16-bit pointers the matched operand number does not fit
-        // in the pointer type.
         Info.AsmNodeOperands.push_back(
-            DAG.getTargetConstant(Flag, DL, MVT::i32));
+            DAG.getTargetConstant(Flag, DL, getInlineAsmFlagVT(DAG, TLI)));
         Info.AsmNodeOperands.push_back(Info.AsmNodeOperands[CurOp + 1]);
         break;
       }
@@ -10814,8 +10820,8 @@ static bool prepareDAGLevelOperands(ConstraintDecisionInfo &Info,
 
         // Add information to the INLINEASM node to know about this input.
         InlineAsm::Flag ResOpType(InlineAsm::Kind::Imm, Ops.size());
-        Info.AsmNodeOperands.push_back(
-            DAG.getTargetConstant(ResOpType, DL, MVT::i32));
+        Info.AsmNodeOperands.push_back(DAG.getTargetConstant(
+            ResOpType, DL, getInlineAsmFlagVT(DAG, TLI)));
         llvm::append_range(Info.AsmNodeOperands, Ops);
         break;
       }

@@ -184,6 +184,10 @@ public:
   unsigned getCSRFirstUseCost(const MachineFunction &MF) const override;
   unsigned getCSRCostScale(const MachineFunction &MF) const override;
 
+  /// The i8086 target has few registers: use the llvm-mos register allocator
+  /// heuristics there. 32-bit and 64-bit code uses the upstream heuristics.
+  bool useLLVMMOSRegAllocHeuristics(const MachineFunction &MF) const override;
+
   const TargetRegisterClass *
   getRegClassToMinimizeDomainCrossings() const override {
     return &X86::VR128XRegClass;
