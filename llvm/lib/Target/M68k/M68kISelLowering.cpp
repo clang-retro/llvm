@@ -171,6 +171,8 @@ M68kTargetLowering::M68kTargetLowering(const M68kTargetMachine &TM,
   setOperationAction(ISD::BlockAddress, MVT::i32, Custom);
 
   setOperationAction(ISD::VASTART, MVT::Other, Custom);
+  setOperationAction(ISD::RETURNADDR, MVT::i32, Custom);
+  setOperationAction(ISD::FRAMEADDR, MVT::i32, Custom);
   setOperationAction(ISD::VAEND, MVT::Other, Expand);
   setOperationAction(ISD::VAARG, MVT::Other, Expand);
   setOperationAction(ISD::VACOPY, MVT::Other, Expand);
@@ -1589,7 +1591,58 @@ SDValue M68kTargetLowering::LowerOperation(SDValue Op,
     return LowerATOMICFENCE(Op, DAG);
   case ISD::GlobalTLSAddress:
     return LowerGlobalTLSAddress(Op, DAG);
+  case ISD::RETURNADDR:
+    return LowerRETURNADDR(Op, DAG);
+  case ISD::FRAMEADDR:
+    return LowerFRAMEADDR(Op, DAG);
   }
+}
+
+/// Lower llvm.frameaddress: read the frame pointer register, and follow the
+/// saved frame pointers for a depth above zero.
+///
+/// \param Op  the FRAMEADDR node. Operand 0 is the depth.
+/// \param DAG the selection DAG.
+SDValue M68kTargetLowering::LowerFRAMEADDR(SDValue Op,
+                                           SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setFrameAddressIsTaken(true);
+  EVT VT = Op.getValueType();
+  SDLoc DL(Op);
+  unsigned Depth = Op.getConstantOperandVal(0);
+  // The frame pointer depends on the system (A6, or A5 on AmigaOS and OS-9).
+  Register FrameReg = Subtarget.getRegisterInfo()->getFrameRegister(MF);
+  SDValue FrameAddr =
+      DAG.getCopyFromReg(DAG.getEntryNode(), DL, FrameReg, VT);
+  // Each frame starts with the frame pointer of its caller (LINK).
+  while (Depth--)
+    FrameAddr = DAG.getLoad(VT, DL, DAG.getEntryNode(), FrameAddr,
+                            MachinePointerInfo());
+  return FrameAddr;
+}
+
+/// Lower llvm.returnaddress. For depth zero, load the return address from
+/// its fixed stack slot. For a larger depth, load it from the frame of that
+/// caller, where it is one slot above the saved frame pointer.
+///
+/// \param Op  the RETURNADDR node. Operand 0 is the depth.
+/// \param DAG the selection DAG.
+SDValue M68kTargetLowering::LowerRETURNADDR(SDValue Op,
+                                            SelectionDAG &DAG) const {
+  MachineFunction &MF = DAG.getMachineFunction();
+  MF.getFrameInfo().setReturnAddressIsTaken(true);
+  EVT PtrVT = getPointerTy(DAG.getDataLayout());
+  SDLoc DL(Op);
+  if (Op.getConstantOperandVal(0) > 0) {
+    SDValue FrameAddr = LowerFRAMEADDR(Op, DAG);
+    SDValue Offset = DAG.getConstant(Subtarget.getSlotSize(), DL, PtrVT);
+    return DAG.getLoad(PtrVT, DL, DAG.getEntryNode(),
+                       DAG.getNode(ISD::ADD, DL, PtrVT, FrameAddr, Offset),
+                       MachinePointerInfo());
+  }
+  SDValue RetAddrFI = getReturnAddressFrameIndex(DAG);
+  return DAG.getLoad(PtrVT, DL, DAG.getEntryNode(), RetAddrFI,
+                     MachinePointerInfo());
 }
 
 SDValue M68kTargetLowering::LowerExternalSymbolCall(SelectionDAG &DAG,

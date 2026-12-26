@@ -818,8 +818,8 @@ void M68kInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
   // Code for the 68000 also has to run on the 68010 and later, where MOVE
   // from SR is privileged, and the 68000 has no MOVE from CCR. MOVEM and LEA
   // don't change the condition codes, so copy the whole register through the
-  // stack with them instead.
-  if (STI.isM68000()) {
+  // stack with them instead. When the source is SP, PEA pushes it.
+  auto CopyViaStack = [&]() {
     auto Full = [&](Register R) -> Register {
       if (M68k::XR32RegClass.contains(R))
         return R;
@@ -830,13 +830,19 @@ void M68kInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     };
     Register SrcFull = Full(SrcReg), DstFull = Full(DstReg);
     Register SP = RI.getStackRegister();
-    M68k::addRegIndirectWithDisp(BuildMI(MBB, MI, DL, get(M68k::LEA32p), SP),
-                                 SP, false, -4);
-    BuildMI(MBB, MI, DL, get(M68k::MOVM32pm))
-        .addImm(0)
-        .addReg(SP)
-        .addImm(1 << RI.getSpillRegisterOrder(SrcFull))
-        .addReg(SrcFull, RegState::Implicit | getKillRegState(KillSrc));
+    if (SrcFull == SP) {
+      // MOVEM after the LEA would store SP - 4. PEA pushes the old SP.
+      M68k::addRegIndirectWithDisp(BuildMI(MBB, MI, DL, get(M68k::PEA32p)),
+                                   SP, false, 0);
+    } else {
+      M68k::addRegIndirectWithDisp(
+          BuildMI(MBB, MI, DL, get(M68k::LEA32p), SP), SP, false, -4);
+      BuildMI(MBB, MI, DL, get(M68k::MOVM32pm))
+          .addImm(0)
+          .addReg(SP)
+          .addImm(1 << RI.getSpillRegisterOrder(SrcFull))
+          .addReg(SrcFull, RegState::Implicit | getKillRegState(KillSrc));
+    }
     BuildMI(MBB, MI, DL, get(M68k::MOVM32mp))
         .addImm(1 << RI.getSpillRegisterOrder(DstFull))
         .addImm(0)
@@ -844,6 +850,9 @@ void M68kInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
         .addReg(DstFull, RegState::ImplicitDefine);
     M68k::addRegIndirectWithDisp(BuildMI(MBB, MI, DL, get(M68k::LEA32p), SP),
                                  SP, false, 4);
+  };
+  if (STI.isM68000()) {
+    CopyViaStack();
     return;
   }
 
@@ -861,6 +870,12 @@ void M68kInstrInfo::copyPhysReg(MachineBasicBlock &MBB,
     }
   }
 
+  // Pushing CCR moves SP, so a copy of SP must not come between the push
+  // and the pop.
+  if (RI.regsOverlap(SrcReg, RI.getStackRegister())) {
+    CopyViaStack();
+    return;
+  }
   BuildMI(MBB, MI, DL, get(M68k::MOV16ec))
       .addReg(RI.getStackRegister())
       .addReg(M68k::CCR);

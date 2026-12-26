@@ -59,6 +59,11 @@ class M68kMCCodeEmitter : public MCCodeEmitter {
                       APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                       const MCSubtargetInfo &STI) const;
 
+  void encodePCRelFullExtBD(const MCInst &MI, unsigned OpIdx,
+                            unsigned InsertPos, APInt &Value,
+                            SmallVectorImpl<MCFixup> &Fixups,
+                            const MCSubtargetInfo &STI) const;
+
   void encodeFPSYSSelect(const MCInst &MI, unsigned OpIdx, unsigned InsertPos,
                          APInt &Value, SmallVectorImpl<MCFixup> &Fixups,
                          const MCSubtargetInfo &STI) const;
@@ -189,6 +194,33 @@ void M68kMCCodeEmitter::encodePCRelImm(const MCInst &MI, unsigned OpIdx,
     addFixup(Fixups, InsertByte, Expr, MCFixup::getDataKindForSize(Size / 8),
              true);
   }
+}
+
+/// Encode the 32-bit base displacement of a PC-relative full extension
+/// word, as in (bd.l,%pc,Xn).
+/// \param MI The instruction.
+/// \param OpIdx Index of the displacement operand.
+/// \param InsertPos Bit position of the displacement in the encoding.
+/// \param Value The encoding to update.
+/// \param Fixups Receives the fixup for a symbolic displacement.
+/// \param STI The subtarget.
+///
+/// For this mode, the PC value is the address of the extension word. The base
+/// displacement comes 2 bytes after the extension word, so a symbolic
+/// displacement needs 2 more bytes than the fixup location gives.
+void M68kMCCodeEmitter::encodePCRelFullExtBD(const MCInst &MI, unsigned OpIdx,
+                                             unsigned InsertPos, APInt &Value,
+                                             SmallVectorImpl<MCFixup> &Fixups,
+                                             const MCSubtargetInfo &STI) const {
+  const MCOperand &MCO = MI.getOperand(OpIdx);
+  if (!MCO.isExpr()) {
+    encodePCRelImm<32>(MI, OpIdx, InsertPos, Value, Fixups, STI);
+    return;
+  }
+  const MCExpr *Expr = MCBinaryExpr::createAdd(
+      MCO.getExpr(), MCConstantExpr::create(2, Ctx), Ctx);
+  addFixup(Fixups, getBytePosition<32>(InsertPos), Expr,
+           MCFixup::getDataKindForSize(4), true);
 }
 
 void M68kMCCodeEmitter::encodeFPSYSSelect(const MCInst &MI, unsigned OpIdx,

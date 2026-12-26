@@ -540,6 +540,24 @@ def LEA32 # AM : MxLEA<!cast<MxOpBundle>("MxOp32AddrMode_"#AM),
                        !cast<MxEncMemOp>("MxMoveSrcOpEnc_"#AM)>;
 
 //===----------------------------------------------------------------------===//
+// PEA
+//===----------------------------------------------------------------------===//
+
+/// PEA pushes an effective address. It does not change the condition codes.
+/// The CPU calculates the address before it decrements SP, so PEA (0,SP)
+/// pushes the old value of SP on all CPU models.
+/// ----------------------------------------------------
+///  0  1  0  0  1  0  0  0  0  1 |   MODE  |   REG
+/// ----------------------------------------------------
+let Uses = [SP], Defs = [SP], mayStore = 1 in
+def PEA32p : MxInst<(outs), (ins MxOp32AddrMode_p.Op:$src), "pea\t$src", []> {
+  let Inst = (ascend
+    (descend 0b0100100001, MxMoveSrcOpEnc_p.EA),
+    MxMoveSrcOpEnc_p.Supplement
+  );
+}
+
+//===----------------------------------------------------------------------===//
 // LINK/UNLK
 //===----------------------------------------------------------------------===//
 
