@@ -38,3 +38,32 @@ loop:
 done:
   ret i32 %n
 }
+
+; A copy of SP must give the value of SP before the copy. On the 68000, PEA
+; pushes SP. A MOVEM store after the LEA would store SP - 4.
+declare ptr @llvm.stacksave.p0()
+declare void @use(ptr, i32)
+
+define i32 @save_sp(i32 %a, i32 %b) {
+; CHECK-LABEL: save_sp:
+; CHECK: cmp.l (20,%sp), %d0
+; CHECK-NEXT: pea (0,%sp)
+; CHECK-NEXT: movem.l (0,%sp), %d0
+; CHECK-NEXT: lea (4,%sp), %sp
+; CHECK-NEXT: bne
+; M020-LABEL: save_sp:
+; M020: cmp.l (20,%sp), %d0
+; M020-NEXT: move.w %ccr, %d1
+; M020-NEXT: move.l %sp, %d0
+; M020-NEXT: move.w %d1, %ccr
+; M020-NEXT: bne
+  %c = icmp eq i32 %a, %b
+  %sp = call ptr @llvm.stacksave.p0()
+  br i1 %c, label %t, label %e
+t:
+  call void @use(ptr %sp, i32 1)
+  ret i32 1
+e:
+  call void @use(ptr %sp, i32 2)
+  ret i32 0
+}

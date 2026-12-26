@@ -3,7 +3,8 @@
 ; RUN: llvm-mc -triple m68k --mcpu=M68020 --position-independent -show-encoding %s -o - \
 ; RUN:   | FileCheck -check-prefix=INSTR %s
 
-; RELOC: R_68K_PLT32 target 0x0
+; The base displacement is 2 bytes after the extension word, which is the PC.
+; RELOC: R_68K_PLT32 target 0x2
 ; INSTR: jsr     (target@PLT,%pc)
 jsr	(target@PLT,%pc)
 
