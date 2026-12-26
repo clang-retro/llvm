@@ -38,8 +38,6 @@ struct M68kCCState : public CCState {
 inline bool CC_M68k_Any_AssignToReg(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
                                     CCValAssign::LocInfo &LocInfo,
                                     ISD::ArgFlagsTy &ArgFlags, CCState &State) {
-  const M68kCCState &CCInfo = static_cast<M68kCCState &>(State);
-
   static const MCPhysReg DataRegList[] = {M68k::D0, M68k::D1, M68k::A0,
                                           M68k::A1};
 
@@ -51,15 +49,11 @@ inline bool CC_M68k_Any_AssignToReg(unsigned &ValNo, MVT &ValVT, MVT &LocVT,
       M68k::D1,
   };
 
-  const auto &ArgTypes = CCInfo.ArgTypeList;
-  auto I = ArgTypes.begin(), End = ArgTypes.end();
-  int No = ValNo;
-  while (No > 0 && I != End) {
-    No -= (*I)->isIntegerTy(64) ? 2 : 1;
-    ++I;
-  }
-
-  bool IsPtr = I != End && (*I)->isPointerTy();
+  // Use the argument flags, not the IR argument list. A return value that
+  // does not fit in registers becomes a hidden sret pointer argument. The
+  // caller has it in its argument list, but the callee has not. Then an index
+  // into the IR list gives different registers in the caller and the callee.
+  bool IsPtr = ArgFlags.isPointer() || ArgFlags.isSRet();
 
   unsigned Reg =
       IsPtr ? State.AllocateReg(AddrRegList) : State.AllocateReg(DataRegList);
