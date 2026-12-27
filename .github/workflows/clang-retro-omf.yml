@@ -83,7 +83,7 @@ jobs:
             -DLLVM_INCLUDE_BENCHMARKS=OFF \
             -DLLVM_INCLUDE_EXAMPLES=OFF
       - name: Build
-        run: ninja -C build llvm-mc llvm-readobj llvm-objdump llvm-nm llvm-ar lld clang FileCheck not count split-file llvm-config
+        run: ninja -C build llvm-mc llvm-as llvm-readobj llvm-objdump llvm-nm llvm-ar lld clang FileCheck not count split-file llvm-config
       - name: Test
         run: |
           build/bin/llvm-lit -sv lld/test/OMF lld/test/COFF/lldlayout.s \

@@ -470,6 +470,17 @@ void LinkerDriver::linkELF(opt::InputArgList &args) {
     case OPT_library_path:
       elfArgs.push_back(std::string("-L") + arg->getValue());
       break;
+    // The ELF linker does the LTO.
+    case OPT_mllvm:
+      elfArgs.push_back("-mllvm");
+      elfArgs.push_back(arg->getValue());
+      break;
+    case OPT_plugin_opt_eq:
+    case OPT_lto_opt:
+    case OPT_thinlto_opt:
+    case OPT_fat_lto_objects:
+      elfArgs.push_back(arg->getAsString(args));
+      break;
     }
   }
   for (auto [name, target] : readAliases(args))
@@ -564,6 +575,12 @@ void LinkerDriver::linkerMain(ArrayRef<const char *> argsArr) {
     linkCOFF(args);
     return;
   }
+
+  for (const opt::Arg *arg :
+       args.filtered(OPT_mllvm, OPT_plugin_opt_eq, OPT_lto_opt,
+                     OPT_thinlto_opt, OPT_fat_lto_objects))
+    warn(arg->getAsString(args) +
+         ": ignored: LTO needs --format=le or --format=lx");
 
   ctx.symtab = make<SymbolTable>();
   addImports(args);

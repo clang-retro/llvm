@@ -63,3 +63,16 @@
 // LELLD-SAME: "{{.*}}msdos32_tree{{/|\\\\}}lib{{/|\\\\}}crt0.o" "--entry=_start"
 // LELLD-SAME: "{{.*}}msdos32_tree{{/|\\\\}}lib{{/|\\\\}}libc.a"
 // LELLD-SAME: "{{.*}}msdos32_tree{{/|\\\\}}lib{{/|\\\\}}libclang_rt.builtins.a"
+
+// With -flto, omf-ld gets the CPU and the optimization level for the LTO,
+// which its ELF linker does.
+// RUN: %clang --target=i386-pc-msdos --sysroot=%S/Inputs/msdos32_tree \
+// RUN:   -flto -O2 -### %s 2>&1 | FileCheck %s --check-prefix=LTO
+// RUN: %clang --target=i386-pc-msdos --sysroot=%S/Inputs/msdos32_tree \
+// RUN:   -flto=thin -Os -### %s 2>&1 | FileCheck %s --check-prefix=LTO
+// LTO:      "-cc1" {{.*}}"-flto
+// LTO:      "{{.*}}omf-ld{{(.exe)?}}" "--format=le"
+// LTO-SAME: "-plugin-opt=mcpu=i386" "-plugin-opt=O2"
+// RUN: %clang --target=i386-pc-msdos --sysroot=%S/Inputs/msdos32_tree \
+// RUN:   -### %s 2>&1 | FileCheck %s --check-prefix=NOLTO
+// NOLTO-NOT: -plugin-opt

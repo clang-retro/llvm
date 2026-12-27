@@ -112,6 +112,7 @@ void msdos32::Linker::ConstructJob(Compilation &C, const JobAction &JA,
     if (llvm::sys::fs::exists(Stub))
       CmdArgs.push_back(Args.MakeArgString("--stub=" + Stub));
     CmdArgs.push_back("--stack=65536");
+    watcom::addLLDLTOOptions(TC, Args, CmdArgs);
     for (const Arg *A : Args.filtered(options::OPT_L))
       CmdArgs.push_back(Args.MakeArgString("-L" + Twine(A->getValue())));
     for (const std::string &Dir : TC.getFilePaths())

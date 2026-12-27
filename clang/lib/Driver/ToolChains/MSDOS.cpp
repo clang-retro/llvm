@@ -12,6 +12,7 @@
 #include "clang/Driver/Compilation.h"
 #include "clang/Driver/Driver.h"
 #include "clang/Driver/InputInfo.h"
+#include "clang/Frontend/CompilerInvocation.h"
 #include "clang/Options/Options.h"
 #include "llvm/Option/ArgList.h"
 #include "llvm/Support/FileSystem.h"
@@ -307,6 +308,20 @@ void tools::watcom::addLLDInputs(const ToolChain &TC, const ArgList &Args,
       continue;
     }
     A.renderAsInput(Args, CmdArgs);
+  }
+}
+
+void tools::watcom::addLLDLTOOptions(const ToolChain &TC, const ArgList &Args,
+                                     ArgStringList &CmdArgs) {
+  const Driver &D = TC.getDriver();
+  if (TC.getLTOMode(Args) == LTOK_None)
+    return;
+  std::string CPU = getCPUName(D, Args, TC.getTriple());
+  if (!CPU.empty())
+    CmdArgs.push_back(Args.MakeArgString("-plugin-opt=mcpu=" + CPU));
+  if (Args.getLastArg(options::OPT_O_Group)) {
+    unsigned Level = getOptimizationLevel(Args, InputKind(), D.getDiags());
+    CmdArgs.push_back(Args.MakeArgString("-plugin-opt=O" + Twine(Level)));
   }
 }
 

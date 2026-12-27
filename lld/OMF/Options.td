@@ -53,6 +53,19 @@ defm gc_sections: B<"gc-sections",
 
 def help: F<"help">, HelpText<"Print option help">;
 
+// LTO, for LE and LX output. The ELF linker does the LTO, so omf-ld gives
+// these options to it as they are.
+def mllvm: Separate<["-"], "mllvm">, MetaVarName<"<arg>">,
+  HelpText<"LE, LX: give an option to LLVM, also for LTO">;
+def plugin_opt_eq: J<"plugin-opt=">, MetaVarName<"<option>">,
+  HelpText<"LE, LX: an LTO option, as for ld.lld">;
+def lto_opt: J<"lto-">, MetaVarName<"<option>">,
+  HelpText<"LE, LX: an --lto- option of ld.lld">;
+def thinlto_opt: J<"thinlto-">, MetaVarName<"<option>">,
+  HelpText<"LE, LX: a --thinlto- option of ld.lld">;
+def fat_lto_objects: F<"fat-lto-objects">,
+  HelpText<"LE, LX: use the bitcode in the .llvm.lto section of objects">;
+
 // NE output.
 def alignment: J<"alignment=">, MetaVarName<"<bytes>">,
   HelpText<"NE: the file alignment of segments and resources, a power of 2 "
