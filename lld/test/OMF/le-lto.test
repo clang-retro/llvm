@@ -1,0 +1,20 @@
+# omf-ld gives LTO to its ELF linker for LE output. The bitcode and the
+# ELF object link together, and the LTO options go to the ELF linker.
+
+# RUN: rm -rf %t && mkdir %t && cd %t
+# RUN: llvm-as %S/Inputs/le-lto.ll -o lto.o
+# RUN: llvm-mc -triple=i386-pc-msdos -filetype=obj %S/Inputs/le-lto-start.s -o start.o
+# RUN: omf-ld --format=le --gc-sections -o le.exe start.o lto.o \
+# RUN:   -plugin-opt=mcpu=i386 -plugin-opt=O2 --lto-O2 -mllvm -x86-asm-syntax=att \
+# RUN:   --thinlto-jobs=1 --Map=le.map
+# RUN: FileCheck %s --input-file=le.map
+
+# The LTO keeps value, which start.o needs, and removes unused.
+# CHECK: value
+# CHECK-NOT: unused
+
+# A 16-bit format cannot take bitcode or the LTO options.
+# RUN: not omf-ld -o mz.exe lto.o -plugin-opt=O2 2>&1 \
+# RUN:   | FileCheck %s --check-prefix=MZ
+# MZ: warning: -plugin-opt=O2: ignored: LTO needs --format=le or --format=lx
+# MZ: error: lto.o: LLVM bitcode (LTO) needs --format=le or --format=lx

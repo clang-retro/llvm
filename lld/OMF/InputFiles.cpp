@@ -245,6 +245,10 @@ InputFile *lld::omf::createInputFile(MemoryBufferRef mb) {
     return make<ArchiveFile>(mb);
   case file_magic::omf_object:
     return make<ObjFile>(mb);
+  case file_magic::bitcode:
+    error(mb.getBufferIdentifier() + ": LLVM bitcode (LTO) needs "
+                                     "--format=le or --format=lx");
+    return nullptr;
   default:
     error(mb.getBufferIdentifier() + ": unknown file type; the OMF linker "
                                      "takes OMF objects and archives of them");

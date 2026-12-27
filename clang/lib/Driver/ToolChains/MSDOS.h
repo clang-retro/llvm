@@ -101,6 +101,11 @@ std::string getLLDPath(const ToolChain &TC, const llvm::opt::ArgList &Args);
 void addLLDInputs(const ToolChain &TC, const llvm::opt::ArgList &Args,
                   const InputInfoList &Inputs,
                   llvm::opt::ArgStringList &CmdArgs);
+/// Add the LTO options for omf-ld when -flto is on: the CPU and the
+/// optimization level. omf-ld gives them to its ELF linker, which does the
+/// LTO for LE and LX output.
+void addLLDLTOOptions(const ToolChain &TC, const llvm::opt::ArgList &Args,
+                      llvm::opt::ArgStringList &CmdArgs);
 } // end namespace watcom
 
 namespace msdos {

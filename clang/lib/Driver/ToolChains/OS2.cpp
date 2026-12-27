@@ -163,6 +163,7 @@ void os2::Linker::ConstructJob(Compilation &C, const JobAction &JA,
                           ? "--app-type=pm"
                           : "--app-type=compatible",
                       "--stack=65536"});
+    watcom::addLLDLTOOptions(TC, Args, CmdArgs);
     for (const Arg *A : Args.filtered(options::OPT_L))
       CmdArgs.push_back(Args.MakeArgString("-L" + Twine(A->getValue())));
     for (const std::string &Dir : TC.getFilePaths())
