@@ -47,3 +47,43 @@ int get_int(int n, ...) {
   va_end(ap);
   return v;
 }
+
+// A record that the caller passes byval has its bytes in the argument
+// slots. va_arg reads the record from there and does not read a pointer
+// (issue 183). The next argument comes after the record, rounded up to a
+// whole slot.
+struct big {
+  int a[10];
+};
+
+// CHECK-LABEL: define{{.*}} i32 @get_big(
+// CHECK: %argp.cur = load ptr, ptr %{{.*}}
+// CHECK: %argp.next = getelementptr inbounds i8, ptr %argp.cur, i32 40
+// CHECK-NOT: load ptr, ptr %argp.cur
+// CHECK: call void @llvm.memcpy{{.*}}(ptr {{.*}}, ptr {{.*}}%argp.cur, i32 40,
+int get_big(int n, ...) {
+  va_list ap;
+  va_start(ap, n);
+  struct big b = va_arg(ap, struct big);
+  int last = va_arg(ap, int);
+  va_end(ap);
+  return b.a[0] * 1000 + last;
+}
+
+struct three {
+  char c[3];
+};
+
+// A 3-byte record is at the start of its slot, as the caller puts it, and
+// the next argument is 4 bytes on.
+// CHECK-LABEL: define{{.*}} i32 @get_three(
+// CHECK: %argp.next = getelementptr inbounds i8, ptr %argp.cur, i32 4
+// CHECK-NOT: getelementptr inbounds i8, ptr %argp.cur, i32 1
+// CHECK: call void @llvm.memcpy{{.*}}(ptr {{.*}}, ptr {{.*}}%argp.cur, i32 3,
+int get_three(int n, ...) {
+  va_list ap;
+  va_start(ap, n);
+  struct three t = va_arg(ap, struct three);
+  va_end(ap);
+  return t.c[0] + t.c[2];
+}
