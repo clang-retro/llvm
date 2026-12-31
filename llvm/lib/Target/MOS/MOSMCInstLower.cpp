@@ -894,7 +894,10 @@ MCOperand MOSMCInstLower::lowerSymbolOperand(const MachineOperand &MO,
     break;
   case MOS::MO_HI:
     if (ZP) {
-      Expr = MCConstantExpr::create(0, Ctx);
+      // The high byte of a zero page address is the page of the zero page:
+      // $00 on the 6502, $20 on the HuC6280.
+      const auto &STI = MO.getParent()->getMF()->getSubtarget<MOSSubtarget>();
+      Expr = MCConstantExpr::create(STI.getZeroPageOffset() >> 8, Ctx);
     } else {
       Expr = MOSMCExpr::create(MOSMCExpr::VK_ADDR16_HI, Expr,
                                /*isNegated=*/false, Ctx);
