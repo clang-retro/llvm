@@ -42,10 +42,17 @@ public:
   /// (PARM_BOUNDARY is 32). Thus a double or long long, which NetBSD and
   /// Linux align to 8 bytes in memory, is read from a 4-byte slot. The LLVM
   /// va_arg instruction would align it to 8 bytes and read the wrong words.
+  /// A record that the caller passes byval has its bytes in the slots, at
+  /// the start of the first slot, so va_arg reads it from there. Only a
+  /// record that the caller passes by address (a C++ record that is not
+  /// trivial for calls) is read through a pointer.
   RValue EmitVAArg(CodeGenFunction &CGF, Address VAListAddr, QualType Ty,
                    AggValueSlot Slot) const override {
-    if (isAggregateTypeForABI(Ty))
-      return DefaultABIInfo::EmitVAArg(CGF, VAListAddr, Ty, Slot);
+    if (isAggregateTypeForABI(Ty)) {
+      ABIArgInfo AI = classifyArgumentType(Ty);
+      if (!AI.isIndirect() || !AI.getIndirectByVal())
+        return DefaultABIInfo::EmitVAArg(CGF, VAListAddr, Ty, Slot);
+    }
     const CharUnits SlotSize = CharUnits::fromQuantity(4);
     TypeInfoChars Info = getContext().getTypeInfoInChars(Ty);
     Address Addr = emitVoidPtrDirectVAArg(

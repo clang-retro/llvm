@@ -84,6 +84,12 @@ def CC_M68k_Fast : CallingConv<[
   /// The 'nest' parameter, if any, is passed in A1.
   CCIfNest<CCAssignToReg<[A1]>>, // FIXME verify if this is correct
 
+  /// A byval argument goes on the stack, as in the C convention. The byval
+  /// pointer is i32, so the register rule below would otherwise put the
+  /// pointer itself in a register, and the callee would change the caller's
+  /// memory instead of its copy.
+  CCIfByVal<CCPassByVal<4, 4>>,
+
   /// Since M68k uses %An for pointers and we want them be passed in regs
   /// too we have to use custom function.
   CCIfType<[i32], CCCustom<"CC_M68k_Any_AssignToReg">>,
