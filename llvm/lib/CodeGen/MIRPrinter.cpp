@@ -135,9 +135,8 @@ static DenseMap<const uint32_t *, unsigned>
 initRegisterMaskIds(const MachineFunction &MF) {
   DenseMap<const uint32_t *, unsigned> RegisterMaskIds;
   const auto *TRI = MF.getSubtarget().getRegisterInfo();
-  unsigned I = 0;
-  for (const uint32_t *Mask : TRI->getRegMasks())
-    RegisterMaskIds.insert(std::make_pair(Mask, I++));
+  for (unsigned I = 0, N = TRI->getNumRegMasks(); I != N; I++)
+    RegisterMaskIds.insert({TRI->getRegMask(I), I});
   return RegisterMaskIds;
 }
 
@@ -577,17 +576,21 @@ static void convertCallSiteObjects(yaml::MachineFunction &YMF,
     CallLocation.Offset = std::distance(MBB.instr_begin(), CallI);
     YmlCS.CallLocation = CallLocation;
 
-    auto [ArgRegPairs, CalleeTypeIds, _] = CallSiteInfo;
     // Construct call arguments and theirs forwarding register info.
-    for (auto ArgReg : ArgRegPairs) {
+    for (auto ArgReg : CallSiteInfo.ArgRegPairs) {
       yaml::CallSiteInfo::ArgRegPair YmlArgReg;
       YmlArgReg.ArgNo = ArgReg.ArgNo;
       printRegMIR(ArgReg.Reg, YmlArgReg.Reg, TRI);
       YmlCS.ArgForwardingRegs.emplace_back(YmlArgReg);
     }
     // Get type ids.
-    for (auto *CalleeTypeId : CalleeTypeIds) {
+    for (auto *CalleeTypeId : CallSiteInfo.CalleeTypeIds) {
       YmlCS.CalleeTypeIds.push_back(CalleeTypeId->getZExtValue());
+    }
+    // Get the callees. An unnamed callee is printed as its slot number.
+    for (const Function *Callee : CallSiteInfo.Callees) {
+      raw_string_ostream OS(YmlCS.Callees.emplace_back().Value);
+      Callee->printAsOperand(OS, /*PrintType=*/false, MST);
     }
     Entries.push_back(
         {{MBB.getNumber(), CallLocation.Offset}, std::move(YmlCS)});
@@ -1065,7 +1068,7 @@ static void printMIOperand(raw_ostream &OS, MFPrintState &State,
     const auto &RegisterMaskIds = State.RegisterMaskIds;
     auto RegMaskInfo = RegisterMaskIds.find(Op.getRegMask());
     if (RegMaskInfo != RegisterMaskIds.end())
-      OS << StringRef(TRI->getRegMaskNames()[RegMaskInfo->second]).lower();
+      OS << TRI->getRegMaskName(RegMaskInfo->second);
     else
       printCustomRegMask(Op.getRegMask(), OS, TRI);
     break;

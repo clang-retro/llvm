@@ -521,6 +521,9 @@ struct CallSiteInfo {
   std::vector<ArgRegPair> ArgForwardingRegs;
   /// Numeric callee type identifiers for the callgraph section.
   std::vector<uint64_t> CalleeTypeIds;
+  /// The functions that an indirect call can call, as global value references
+  /// such as '@foo', or '@0' for an unnamed function.
+  std::vector<FlowStringValue> Callees;
 
   bool operator==(const CallSiteInfo &Other) const {
     return CallLocation.Block == Other.CallLocation.Block &&
@@ -551,6 +554,7 @@ template <> struct MappingTraits<CallSiteInfo> {
     YamlIO.mapOptional("fwdArgRegs", CSInfo.ArgForwardingRegs,
                        std::vector<CallSiteInfo::ArgRegPair>());
     YamlIO.mapOptional("calleeTypeIds", CSInfo.CalleeTypeIds);
+    YamlIO.mapOptional("callees", CSInfo.Callees);
   }
 
   static const bool flow = true;
