@@ -226,6 +226,20 @@ multiclass MxBiArOp_DF<string MN, SDNode NODE, bit isComm,
                                       !cast<MxType>("MxType"#SZ).JOp,
                                       !cast<MxType>("MxType"#SZ).JPat,
                                       CMD, MxEncAddrMode_j<"opd">>;
+    // op (An)+, $reg and op -(An), $reg, for the assembler only.
+    let Pattern = [(null_frag)] in {
+    def NAME#SZ#"do"  : MxBiArOp_R_RM<MN, NODE,
+                                      !cast<MxType>("MxType"#SZ#"d"),
+                                      !cast<MxType>("MxType"#SZ).OOp,
+                                      !cast<MxType>("MxType"#SZ).OPat,
+                                      CMD, MxEncAddrMode_o<"opd">>;
+
+    def NAME#SZ#"de"  : MxBiArOp_R_RM<MN, NODE,
+                                      !cast<MxType>("MxType"#SZ#"d"),
+                                      !cast<MxType>("MxType"#SZ).EOp,
+                                      !cast<MxType>("MxType"#SZ).EPat,
+                                      CMD, MxEncAddrMode_e<"opd">>;
+    } // Pattern
     // op $imm, $reg
     def NAME#SZ#"di"  : MxBiArOp_R_RI_xEA<MN, NODE,
                                           !cast<MxType>("MxType"#SZ#"d"),
@@ -245,6 +259,17 @@ multiclass MxBiArOp_DF<string MN, SDNode NODE, bit isComm,
                                     !cast<MxType>("MxType"#SZ#"d"),
                                     !cast<MxType>("MxType"#SZ).JOp,
                                     CMD, MxEncAddrMode_j<"dst">>;
+    // op $reg, (An)+ and op $reg, -(An). The assembler uses them; codegen
+    // does not select them.
+    def NAME#SZ#"od"  : MxBiArOp_MR<MN,
+                                    !cast<MxType>("MxType"#SZ#"d"),
+                                    !cast<MxType>("MxType"#SZ).OOp,
+                                    CMD, MxEncAddrMode_o<"dst">>;
+
+    def NAME#SZ#"ed"  : MxBiArOp_MR<MN,
+                                    !cast<MxType>("MxType"#SZ#"d"),
+                                    !cast<MxType>("MxType"#SZ).EOp,
+                                    CMD, MxEncAddrMode_e<"dst">>;
     // op $imm, $mem
     def NAME#SZ#"pi"  : MxBiArOp_MI<MN,
                                     !cast<MxType>("MxType"#SZ),
@@ -626,6 +651,25 @@ class MxDiMuOp_DI<string MN, bits<4> CMD, bit SIGNED = false,
 } // let Constraints
 } // Defs = [CCR]
 
+/// The 68020 forms with a register pair, for the assembler only:
+///   MULS.L/MULU.L Dn, Dh:Dl   Dh:Dl <- Dl * Dn (64-bit product)
+///   DIVS.L/DIVU.L Dn, Dr:Dq   Dr:Dq / Dn (64-bit dividend), remainder to Dr
+/// The second word is 0 Dl/Dq | S | 1 | 0000000 | Dh/Dr (M68000 Family
+/// Programmer's Reference Manual, MULS, MULU, DIVS and DIVU).
+class MxDiMuOp_DD_Pair<string MN, bits<10> CMD, bit SIGNED>
+    : MxInst<(outs MxDRD32:$dh, MxDRD32:$dl),
+             (ins MxDRD32:$src, MxDRD32:$opd),
+             MN#"\t$opd, $dh:$dl", []> {
+  let Constraints = "$src = $dl";
+  let Defs = [CCR];
+  let Predicates = [AtLeastM68020];
+  let Inst = (ascend
+    (descend CMD, /*MODE*/0b000, /*REGISTER*/(operand "$opd", 3)),
+    (descend 0b0, (operand "$dl", 3), SIGNED, /*SIZE*/0b1, 0b0000000,
+             (operand "$dh", 3))
+  );
+}
+
 multiclass MxDiMuOp<string MN, bits<4> CMD> {
   def "S"#NAME#"d32d16" : MxDiMuOp_DD<MN#"s", CMD, /*SIGNED*/true, MxDRD32, MxDRD16>;
   def "U"#NAME#"d32d16" : MxDiMuOp_DD<MN#"u", CMD, /*SIGNED*/false, MxDRD32, MxDRD16>;
@@ -737,6 +781,11 @@ defm MUL : MxDiMuOp<"mul", 0xC>;
 
 def SMULd32d32 : MxDiMuOp_DD_Long<"muls.l", MxSMul, 0x130, /*SIGNED*/true>;
 def UMULd32d32 : MxDiMuOp_DD_Long<"mulu.l", MxUMul, 0x130, /*SIGNED*/false>;
+
+def SMULd64d32 : MxDiMuOp_DD_Pair<"muls.l", 0x130, /*SIGNED*/true>;
+def UMULd64d32 : MxDiMuOp_DD_Pair<"mulu.l", 0x130, /*SIGNED*/false>;
+def SDIVd64d32 : MxDiMuOp_DD_Pair<"divs.l", 0x131, /*SIGNED*/true>;
+def UDIVd64d32 : MxDiMuOp_DD_Pair<"divu.l", 0x131, /*SIGNED*/false>;
 
 // RR
 def : Pat<(mul i16:$dst, i16:$opd),

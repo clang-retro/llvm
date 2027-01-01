@@ -27,6 +27,8 @@
 using namespace llvm;
 
 namespace {
+struct M68kMemOp;
+
 /// Parses M68k assembly from a stream.
 class M68kAsmParser : public MCTargetAsmParser {
   const M68kMCOptions &CLOpts;
@@ -50,7 +52,13 @@ class M68kAsmParser : public MCTargetAsmParser {
   bool isExpr();
   ParseStatus parseImm(OperandVector &Operands);
   ParseStatus parseMemOp(OperandVector &Operands);
+  ParseStatus parseMITMemOp(OperandVector &Operands, M68kMemOp &MemOp,
+                            SMLoc Start);
   ParseStatus parseRegOrMoveMask(OperandVector &Operands);
+
+  // Mnemonics.
+  StringRef findMnemonic(StringRef Name) const;
+  StringRef getCanonicalMnemonic(StringRef Name) const;
 
 public:
   M68kAsmParser(const MCSubtargetInfo &STI, MCAsmParser &Parser,
@@ -833,8 +841,14 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   MemOp.AtLeast68020 = STI->hasFeature(M68k::FeatureISA20);
   MemOp.Scale = 1;
 
+  // Check for the MIT syntax of GNU as: %a0@, %a0@+, %a0@-, %a0@(d) and
+  // %a0@(d,%d0:l:4).
+  ParseStatus Result = parseMITMemOp(Operands, MemOp, Start);
+  if (!Result.isNoMatch())
+    return Result;
+
   // Check for a plain register or register mask.
-  ParseStatus Result = parseRegOrMoveMask(Operands);
+  Result = parseRegOrMoveMask(Operands);
   if (!Result.isNoMatch())
     return Result;
 
@@ -949,6 +963,82 @@ ParseStatus M68kAsmParser::parseMemOp(OperandVector &Operands) {
   return ParseStatus::Success;
 }
 
+/// Parses a memory operand in the MIT syntax of GNU as, which the lexer
+/// reads as a register name that ends in '@':
+///   %An@           (An)
+///   %An@+          (An)+
+///   %An@-          -(An)
+///   %An@(d)        (d,An)
+///   %An@(d,Xn:s:f) (d,An,Xn.s*f), where the size s (w or l) and the scale f
+///                  are optional
+/// \param Operands the list that gets the operand.
+/// \param MemOp the operand, with its defaults already set.
+/// \param Start the location of the operand.
+/// \returns NoMatch if the operand is not in the MIT syntax.
+ParseStatus M68kAsmParser::parseMITMemOp(OperandVector &Operands,
+                                         M68kMemOp &MemOp, SMLoc Start) {
+  if (getTok().isNot(AsmToken::Percent) ||
+      getLexer().peekTok().isNot(AsmToken::Identifier))
+    return ParseStatus::NoMatch;
+  StringRef Name = getLexer().peekTok().getString();
+  if (!Name.ends_with("@") ||
+      !parseRegisterName(MemOp.OuterReg, Start, Name.drop_back()))
+    return ParseStatus::NoMatch;
+  Lex(); // The '%'.
+  Lex(); // The register name and '@'.
+
+  MemOp.Op = M68kMemOp::Kind::RegIndirect;
+  if (parseOptionalToken(AsmToken::Plus)) {
+    MemOp.Op = M68kMemOp::Kind::RegPostIncrement;
+  } else if (parseOptionalToken(AsmToken::Minus)) {
+    MemOp.Op = M68kMemOp::Kind::RegPreDecrement;
+  } else if (parseOptionalToken(AsmToken::LParen)) {
+    if (Parser.parseExpression(MemOp.OuterDisp))
+      return ParseStatus::Failure;
+    MemOp.Op = M68kMemOp::Kind::RegIndirectDisplacement;
+
+    if (parseOptionalToken(AsmToken::Comma)) {
+      ParseStatus Result = parseRegister(MemOp.InnerReg);
+      if (!Result.isSuccess())
+        return Error(getLexer().getLoc(), "expected register");
+
+      // The size of the index (w or l, the default), then the scale.
+      if (parseOptionalToken(AsmToken::Colon)) {
+        if (getTok().is(AsmToken::Identifier) &&
+            getTok().getString().equals_insensitive("w")) {
+          MemOp.InnerReg =
+              MRI->getSubReg(MemOp.InnerReg, M68k::MxSubRegIndex16Lo);
+          Lex();
+        } else if (getTok().is(AsmToken::Identifier) &&
+                   getTok().getString().equals_insensitive("l")) {
+          Lex();
+        } else if (getTok().isNot(AsmToken::Integer)) {
+          return Error(getLexer().getLoc(), "expected w, l or a scale");
+        }
+        if (getTok().is(AsmToken::Colon))
+          Lex();
+        if (getTok().is(AsmToken::Integer)) {
+          int64_t ScaleVal = getTok().getIntVal();
+          if (ScaleVal < 1 || ScaleVal > 8 || !isPowerOf2_32(ScaleVal))
+            return Error(getLexer().getLoc(),
+                         "expected scale to be 1, 2, 4, or 8");
+          MemOp.Scale = static_cast<uint8_t>(ScaleVal);
+          Lex();
+        }
+      }
+      MemOp.InnerDisp = MCConstantExpr::create(0, Parser.getContext(), true, 4);
+      MemOp.Op = M68kMemOp::Kind::RegIndirectDisplacementIndex;
+    }
+
+    if (!parseOptionalToken(AsmToken::RParen))
+      return Error(getLexer().getLoc(), "expected )");
+  }
+
+  Operands.push_back(
+      M68kOperand::createMemOp(MemOp, Start, getLexer().getLoc()));
+  return ParseStatus::Success;
+}
+
 ParseStatus M68kAsmParser::parseRegOrMoveMask(OperandVector &Operands) {
   SMLoc Start = getLexer().getLoc();
   M68kMemOp MemOp(M68kMemOp::Kind::RegMask);
@@ -1020,10 +1110,56 @@ void M68kAsmParser::eatComma() {
   }
 }
 
+/// Returns the mnemonic Name as the match table spells it, or an empty
+/// string if no instruction has this mnemonic. The string is in the static
+/// mnemonic table.
+StringRef M68kAsmParser::findMnemonic(StringRef Name) const {
+  auto Range = std::equal_range(std::begin(MatchTable0), std::end(MatchTable0),
+                                Name, LessOpcode());
+  if (Range.first == Range.second)
+    return StringRef();
+  return Range.first->getMnemonic();
+}
+
+/// Returns the Motorola mnemonic for Name, which can also be in the syntax of
+/// GNU as: in capital letters, with the size and no dot ("movel" for
+/// "move.l"), or with "mov" for "move" ("movl", "movml"). Returns an empty
+/// string if no instruction has the mnemonic.
+StringRef M68kAsmParser::getCanonicalMnemonic(StringRef Name) const {
+  std::string Lower = Name.lower();
+  if (StringRef Found = findMnemonic(Lower); !Found.empty())
+    return Found;
+
+  // "mov" is "move" in GNU as, also before a size ("movl") or in "movml".
+  std::string Move = Lower;
+  if (StringRef(Lower).starts_with("mov") &&
+      !StringRef(Lower).starts_with("move"))
+    Move = "move" + Lower.substr(3);
+
+  for (const std::string &Candidate : {Lower, Move}) {
+    if (StringRef Found = findMnemonic(Candidate); !Found.empty())
+      return Found;
+    // A size suffix without its dot.
+    if (Candidate.size() > 1 && StringRef("bwls").contains(Candidate.back()) &&
+        Candidate.find('.') == std::string::npos) {
+      std::string Dotted =
+          Candidate.substr(0, Candidate.size() - 1) + "." + Candidate.back();
+      if (StringRef Found = findMnemonic(Dotted); !Found.empty())
+        return Found;
+    }
+  }
+  return StringRef();
+}
+
 bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
                                      SMLoc NameLoc, OperandVector &Operands) {
   SMLoc Start = getLexer().getLoc();
-  Operands.push_back(M68kOperand::createToken(Name, Start, Start));
+  StringRef Mnemonic = getCanonicalMnemonic(Name);
+  if (Mnemonic.empty()) {
+    Parser.eatToEndOfStatement();
+    return Error(NameLoc, "invalid instruction");
+  }
+  Operands.push_back(M68kOperand::createToken(Mnemonic, Start, Start));
 
   bool First = true;
   while (Parser.getTok().isNot(AsmToken::EndOfStatement)) {
@@ -1033,9 +1169,30 @@ bool M68kAsmParser::parseInstruction(ParseInstructionInfo &Info, StringRef Name,
       First = false;
     }
 
-    ParseStatus MatchResult = MatchOperandParserImpl(Operands, Name);
+    // The ':' between the two registers of a pair ("%d1:%d2").
+    if (Parser.getTok().is(AsmToken::Colon)) {
+      SMLoc ColonLoc = getLexer().getLoc();
+      Operands.push_back(M68kOperand::createToken(":", ColonLoc, ColonLoc));
+      Parser.Lex();
+      First = true;
+      continue;
+    }
+
+    ParseStatus MatchResult = MatchOperandParserImpl(Operands, Mnemonic);
+    // The table has no parser for this operand when the CPU does not have
+    // the instruction. Parse the operand anyway, so that the matcher can
+    // tell which feature is missing.
+    if (MatchResult.isNoMatch()) {
+      MatchResult = parseImm(Operands);
+      if (MatchResult.isNoMatch())
+        MatchResult = parseMemOp(Operands);
+    }
     if (MatchResult.isSuccess())
       continue;
+    if (MatchResult.isFailure()) {
+      Parser.eatToEndOfStatement();
+      return true;
+    }
 
     // Add custom operand formats here...
     SMLoc Loc = getLexer().getLoc();

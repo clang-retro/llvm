@@ -125,6 +125,8 @@ def M68kAsmParser : AsmParser {
 
 def M68kAsmParserVariant : AsmParserVariant {
   int Variant = 0;
+  // ':' separates the two registers of a pair, as in "mulu.l %d0, %d1:%d2".
+  let TokenizingCharacters = "[]*!:";
 }
 
 //===----------------------------------------------------------------------===//
@@ -134,5 +136,6 @@ def M68kAsmParserVariant : AsmParserVariant {
 def M68k : Target {
   let InstructionSet = M68kInstrInfo;
   let AssemblyParsers = [M68kAsmParser];
+  let AssemblyParserVariants = [M68kAsmParserVariant];
   let AssemblyWriters = [M68kAsmWriter];
 }
