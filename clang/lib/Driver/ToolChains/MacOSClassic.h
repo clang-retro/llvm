@@ -17,8 +17,10 @@ namespace driver {
 namespace toolchains {
 
 /// Classic Mac OS (System 7 to Mac OS 9), on 68k and PowerPC. Headers and
-/// libraries come from a sysroot, by default <bin>/../<arch>-apple-macos.
-/// Linking runs <triple>-ld, as Retro68's toolchain provides it.
+/// libraries come from a sysroot: --sysroot, else
+/// <bin>/../sysroots/macos-classic (the clang-retro sysroot of mac-sdk), else
+/// <bin>/../<arch>-apple-macos (the Retro68 layout). Linking runs <triple>-ld,
+/// as Retro68's toolchain provides it.
 class LLVM_LIBRARY_VISIBILITY MacOSClassic : public ToolChain {
 public:
   MacOSClassic(const Driver &D, const llvm::Triple &Triple,
@@ -63,6 +65,10 @@ public:
 protected:
   Tool *buildLinker() const override;
   std::string computeSysRoot() const override;
+
+private:
+  llvm::StringRef getSysRootTargetName() const;
+  std::string getLibIncludeDir() const;
 };
 
 } // end namespace toolchains

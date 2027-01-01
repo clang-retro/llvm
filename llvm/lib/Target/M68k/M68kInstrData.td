@@ -13,7 +13,7 @@
 ///
 ///  Machine:
 ///
-///     EXG   [ ]     FMOVE [ ]     FSMOVE [ ]     FDMOVE [ ]     FMOVEM [ ]
+///     EXG   [~]     FMOVE [ ]     FSMOVE [ ]     FDMOVE [ ]     FMOVEM [ ]
 ///     LEA   [~]     PEA   [ ]     MOVE   [~]     MOVE16 [ ]     MOVEA  [ ]
 ///     MOVEM [ ]     MOVEP [ ]     MOVEQ  [ ]     LINK   [~]     UNLK   [~]
 ///
@@ -289,6 +289,30 @@ def MOVQ : MxInst<(outs MxDRD32:$dst), (ins Mxi8imm:$imm),
                   [(null_frag)]> {
   let Inst = (descend 0b0111, (operand "$dst", 3), 0b0, (operand "$imm", 8));
 }
+
+//===----------------------------------------------------------------------===//
+// EXG
+//===----------------------------------------------------------------------===//
+
+/// ------------+---------+---+---------------+---------
+///  F  E  D  C | B  A  9 | 8 | 7  6  5  4  3 | 2  1  0
+/// ------------+---------+---+---------------+---------
+///  1  1  0  0 |   Rx    | 1 |    OPMODE     |   Ry
+/// ------------+---------+---+---------------+---------
+/// OPMODE: 01000 two data registers, 01001 two address registers,
+/// 10001 a data register (Rx) and an address register (Ry). For the
+/// assembler only.
+class MxExg<MxOperand RX, MxOperand RY, bits<5> OPMODE>
+    : MxInst<(outs RX:$rx, RY:$ry), (ins RX:$srcx, RY:$srcy),
+             "exg\t$rx, $ry", []> {
+  let Constraints = "$srcx = $rx, $srcy = $ry";
+  let Inst = (descend 0b1100, (operand "$rx", 3), 0b1, OPMODE,
+                      (operand "$ry", 3));
+}
+
+def EXGdd : MxExg<MxDRD32, MxDRD32, 0b01000>;
+def EXGaa : MxExg<MxARD32, MxARD32, 0b01001>;
+def EXGda : MxExg<MxDRD32, MxARD32, 0b10001>;
 
 //===----------------------------------------------------------------------===//
 // MOVEM
