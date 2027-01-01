@@ -306,9 +306,14 @@ X86TargetLowering::X86TargetLowering(const X86TargetMachine &TM,
   }
   // Though legal, no ISel exists for i8/i16 ?MUL_LOHI, and the i32 form is
   // faster anyway.
-  for (auto VT : {MVT::i8, MVT::i16}) {
-    setOperationPromotedToType(ISD::SMUL_LOHI, VT, MVT::i32);
-    setOperationPromotedToType(ISD::UMUL_LOHI, VT, MVT::i32);
+  // The 16-bit ABI keeps them legal: i32 is not a legal type before the 386,
+  // and X86ISelDAGToDAG selects the i8 and i16 forms as MUL/IMUL with the
+  // high half in AH or DX.
+  if (!Subtarget.isTarget16BitABI()) {
+    for (auto VT : {MVT::i8, MVT::i16}) {
+      setOperationPromotedToType(ISD::SMUL_LOHI, VT, MVT::i32);
+      setOperationPromotedToType(ISD::UMUL_LOHI, VT, MVT::i32);
+    }
   }
 
   setOperationAction(ISD::BR_JT            , MVT::Other, Expand);
