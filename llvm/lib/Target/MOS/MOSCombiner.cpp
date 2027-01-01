@@ -753,8 +753,11 @@ void MOSCombiner::getAnalysisUsage(AnalysisUsage &AU) const {
 MOSCombiner::MOSCombiner() : MachineFunctionPass(ID) {
   initializeMOSCombinerPass(*PassRegistry::getPassRegistry());
 
-  if (!RuleConfig.parseCommandLineOption())
-    report_fatal_error("Invalid rule identifier");
+  // Upstream moved the -*-only-enable-rule options into the per-target
+  // Options.td files (#256898). MOS has no Options.td, so it does not give
+  // the option; all rules stay on.
+  if (!RuleConfig.parseCommandLineOption(std::nullopt))
+    reportFatalUsageError("Invalid rule identifier");
 }
 
 bool MOSCombiner::runOnMachineFunction(MachineFunction &MF) {
