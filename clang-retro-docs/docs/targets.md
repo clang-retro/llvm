@@ -173,8 +173,13 @@ the other 68k targets.
 ## Classic Mac OS
 
 `m68k-apple-macos` and `powerpc-apple-macos9` use the headers and
-libraries of a sysroot (by default `<bin>/../<arch>-apple-macos`) and link
-with `<triple>-ld`, as Retro68's toolchain provides it. On 68k, `pascal`
+libraries of a sysroot: `--sysroot`, or else `<bin>/../sysroots/macos-classic`
+(the sysroot of mac-sdk, where the install script puts it), or else
+`<bin>/../<arch>-apple-macos` (the layout of Retro68). In the mac-sdk
+sysroot, clang finds the Toolbox headers, picolibc, and libc++ (or
+libstdc++ with `-stdlib=libstdc++`). The driver links with `<triple>-ld`,
+as Retro68's toolchain provides it. With the mac-sdk sysroot, link with
+its `macapp.py`. On 68k, `pascal`
 functions use the Pascal calling convention, and Toolbox calls compile to
 their trap words with `__attribute__((raw_inline(...)))`.
 
